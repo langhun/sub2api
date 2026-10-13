@@ -523,6 +523,10 @@ type ContentModerationService struct {
 	moderationProxyCache     atomic.Pointer[moderationProxyURLCacheEntry]
 	asyncQueue               chan contentModerationTask
 	workerCount              int
+	workerCtx                context.Context
+	workerCancel             context.CancelFunc
+	workerWG                 sync.WaitGroup
+	stopOnce                 sync.Once
 	apiKeyCursor             atomic.Uint64
 	asyncActive              atomic.Int64
 	asyncEnqueued            atomic.Int64
@@ -594,6 +598,24 @@ func NewContentModerationService(
 	authCacheInvalidator APIKeyAuthCacheInvalidator,
 	emailService *EmailService,
 ) *ContentModerationService {
+	return newContentModerationService(settingRepo, repo, hashCache, groupRepo, userRepo, proxyRepo, authCacheInvalidator, emailService, maxContentModerationWorkerCount)
+}
+
+func newContentModerationService(
+	settingRepo SettingRepository,
+	repo ContentModerationRepository,
+	hashCache ContentModerationHashCache,
+	groupRepo GroupRepository,
+	userRepo UserRepository,
+	proxyRepo ProxyRepository,
+	authCacheInvalidator APIKeyAuthCacheInvalidator,
+	emailService *EmailService,
+	workerCount int,
+) *ContentModerationService {
+	if workerCount < 1 {
+		workerCount = 1
+	}
+	workerCtx, workerCancel := context.WithCancel(context.Background())
 	svc := &ContentModerationService{
 		settingRepo:          settingRepo,
 		repo:                 repo,
@@ -604,17 +626,39 @@ func NewContentModerationService(
 		authCacheInvalidator: authCacheInvalidator,
 		emailService:         emailService,
 		httpClient:           servertiming.InstrumentClient(nil),
-		workerCount:          maxContentModerationWorkerCount,
+		workerCount:          workerCount,
+		workerCtx:            workerCtx,
+		workerCancel:         workerCancel,
 		asyncQueue:           make(chan contentModerationTask, maxContentModerationQueueSize),
 		keyHealth:            make(map[string]*contentModerationKeyHealth),
 	}
 	if settingRepo != nil && repo != nil {
 		for i := 0; i < svc.workerCount; i++ {
-			go svc.worker(i)
+			svc.workerWG.Add(1)
+			go func(id int) {
+				defer svc.workerWG.Done()
+				svc.worker(id)
+			}(i)
 		}
-		go svc.cleanupWorker()
+		svc.workerWG.Add(1)
+		go func() {
+			defer svc.workerWG.Done()
+			svc.cleanupWorker()
+		}()
 	}
 	return svc
+}
+
+func (s *ContentModerationService) Stop() {
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		if s.workerCancel != nil {
+			s.workerCancel()
+		}
+		s.workerWG.Wait()
+	})
 }
 
 func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModerationConfigView, error) {
@@ -1255,11 +1299,25 @@ func (s *ContentModerationService) enqueueRecord(input ContentModerationCheckInp
 
 func (s *ContentModerationService) worker(id int) {
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), maxContentModerationTimeoutMS*time.Millisecond+10*time.Second)
+		if s.workerCtx == nil {
+			return
+		}
+		select {
+		case <-s.workerCtx.Done():
+			return
+		default:
+		}
+		ctx, cancel := context.WithTimeout(s.workerCtx, maxContentModerationTimeoutMS*time.Millisecond+10*time.Second)
 		runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
 		if err != nil || runtimeSnapshot == nil || runtimeSnapshot.config == nil || id >= runtimeSnapshot.config.WorkerCount {
 			cancel()
-			time.Sleep(time.Second)
+			timer := time.NewTimer(time.Second)
+			select {
+			case <-s.workerCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 			continue
 		}
 		cfg := runtimeSnapshot.config
@@ -1485,7 +1543,14 @@ func (s *ContentModerationService) cleanupWorker() {
 	timer := time.NewTimer(contentModerationCleanupDelay)
 	defer timer.Stop()
 	for {
-		<-timer.C
+		if s.workerCtx == nil {
+			return
+		}
+		select {
+		case <-s.workerCtx.Done():
+			return
+		case <-timer.C:
+		}
 		s.runCleanupOnce()
 		timer.Reset(contentModerationCleanupInterval)
 	}
@@ -1495,7 +1560,11 @@ func (s *ContentModerationService) runCleanupOnce() {
 	if s == nil || s.repo == nil || s.settingRepo == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), contentModerationCleanupTimeout)
+	workerCtx := s.workerCtx
+	if workerCtx == nil {
+		workerCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(workerCtx, contentModerationCleanupTimeout)
 	defer cancel()
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
