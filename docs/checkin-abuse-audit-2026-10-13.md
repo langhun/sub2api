@@ -25,15 +25,23 @@
 2. 账号近 30 天最近四次成功签到均为 24 小时 ±30 秒，且当前请求预测间隔也满足时，才进入第二信号判断。
 3. 第二信号是同一账号在 10 秒滑动窗口内至少 10 次普通/幸运签到空请求失败（400/429，空 body 或 `{}`）。两个信号同时满足才创建 24 小时 Redis 账号冷却。
 4. 冷却由 Redis Lua 原子检查/创建；重复请求不会延长 TTL，缺失 TTL 会修复，依赖查询失败则拒绝签到并返回服务不可用。
-5. 前端签到入口统一打开验证码门控。无服务商、配置不完整、配置冲突或设置加载失败时按钮不可用；Turnstile 过期后需重新验证，动作式验证码 SDK 失败时不提交空凭证，允许重试验证。
+5. 前端签到入口保持兼容：未启用验证码服务商时不显示验证码控件，但会把空凭证请求交给后端最终拒绝；已启用服务商但配置不完整、配置冲突或设置加载失败时按钮不可用。Turnstile 过期后需重新验证，动作式验证码 SDK 失败时不提交空凭证。
 6. 普通签到和幸运签到均在发奖前执行相同保护；命中冷却返回 429、`Retry-After` 和剩余秒数元数据。
 
 ## 验证结果
 
 - Go：`go test -vet=off ./internal/custom/...` 通过；签到模块与 `TestVerifyCaptcha` 专项测试通过。
-- 前端：activity Overlay 12 个测试文件、60 项测试通过（其中验证码门控/签到入口/签到页面 3 文件、30 项）；`vue-tsc --noEmit`、ESLint、i18n 检查和 Vite 生产构建通过。
+- 前端：activity Overlay 17 个测试文件、77 项测试通过（包含验证码兼容、门控、签到入口和签到页面回归）；`vue-tsc --noEmit`、ESLint、i18n 检查和 Vite 生产构建通过。
 - 真实 PostgreSQL：原始 cadence/probe SQL 在只读事务中通过语法、执行计划和结果验证；未执行任何写操作。
 - 未完成项：未跑本轮全仓 Go 默认/unit/integration、Go race 或全量前端测试；Go 测试使用 `-vet=off`，不能等同于 Go lint 通过。IAB/Chrome 连接器不可用，未完成浏览器登录态验收；本地页面 HTTP 200 不等于浏览器验收。未部署生产。
+
+### 前端兼容补测（2026-10-13）
+
+- 按用户确认恢复“验证码未启用时隐藏控件、由后端统一拒绝”的兼容路径；不是把已启用的验证码隐藏到后台，也不增加静默取票逻辑。
+- 新增使用真实签到 store 的普通/幸运弹窗回归：后端拒绝后余额、签到状态、奖励及盲盒状态不变，不触发成功提示或关闭弹窗。配置尚未加载、加载失败、已启用但配置不完整及验证码错误仍不提交空凭证。
+- `pnpm exec vitest run src/custom/modules/activity --maxWorkers=1 --minWorkers=1`：17 文件、77 项通过；`pnpm typecheck`、`pnpm lint:check`、`pnpm check:i18n`、`pnpm build` 通过。
+- `go test ./internal/custom/modules/activity/checkin -count=1` 和 `go test -tags=unit ./internal/service -run '^TestVerifyCaptcha' -count=1` 通过；本次专项补测未关闭默认 vet，但不等同于全仓 Go lint。使用 Go 1.27.2、`GOMAXPROCS=1`、`GOFLAGS=-p=1` 和 `GOMEMLIMIT=1200MiB` 控制本机编译内存。
+- 本轮浏览器连接器返回无可用浏览器，未完成浏览器验收；未连接或部署生产。未来发布必须与已强制拒绝的后端配套，不单独向旧的可选验证码后端发布此兼容前端。
 
 ## 限制与后续
 

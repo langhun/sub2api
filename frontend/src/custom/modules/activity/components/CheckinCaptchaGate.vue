@@ -17,7 +17,7 @@
       @expire="handleExpired"
       @error="handleError"
     />
-    <p v-if="active && settingsReady && !captchaConfigured" class="text-sm text-red-600 dark:text-red-400" role="alert">
+    <p v-if="active && settingsReady && captchaEnabled && !captchaConfigured" class="text-sm text-red-600 dark:text-red-400" role="alert">
       {{ t('checkin.verificationUnavailable') }}
     </p>
     <div v-else-if="active && !settingsReady" class="space-y-2" role="status">
@@ -82,6 +82,7 @@ const captchaConfigured = computed(() => {
 const ready = computed(() => {
   if (!props.active) return false
   if (!settingsReady.value) return false
+  if (!captchaEnabled.value) return true
   if (!captchaConfigured.value) return false
   if (turnstileEnabled.value) return Boolean(token.value)
   return true
@@ -141,6 +142,8 @@ function handleError(): void {
 async function resolveProof(): Promise<CheckinCaptchaProof | null> {
   errorMessage.value = ''
   if (!props.active || !settingsReady.value) return null
+  // Keep the disabled-provider UI compatible; the backend still requires proof.
+  if (!captchaEnabled.value) return {}
   if (!captchaConfigured.value) {
     errorMessage.value = t('checkin.verificationUnavailable')
     return null

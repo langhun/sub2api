@@ -120,15 +120,30 @@ describe('CheckinHeaderActions', () => {
     expect(appStore.fetchPublicSettings).toHaveBeenCalledWith(true)
   })
 
-  it('does not submit a header lucky check-in without a configured captcha provider', async () => {
+  it.each(['normal', 'luck'])('leaves disabled-provider %s rejection to the backend without showing success', async (kind) => {
+    const submit = kind === 'normal' ? checkinStore.doCheckin : checkinStore.doLuckCheckin
+    submit.mockResolvedValueOnce(null)
     const wrapper = mountActions()
-    await wrapper.get('[data-testid="header-luck-checkin"]').trigger('click')
+    await wrapper.get(`[data-testid="header-${kind}-checkin"]`).trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="luck-bet-input"]').setValue('5')
-    expect(wrapper.get('[data-testid="luck-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(CaptchaChallengeStub).exists()).toBe(false)
+    const submitSelector = kind === 'luck' ? '[data-testid="luck-submit"]' : '[data-testid="normal-checkin-confirm"]'
+    if (kind === 'luck') await wrapper.get('[data-testid="luck-bet-input"]').setValue('5')
+    expect(wrapper.get(submitSelector).attributes('disabled')).toBeUndefined()
+    await wrapper.get(submitSelector).trigger('click')
     await flushPromises()
 
-    expect(checkinStore.doLuckCheckin).not.toHaveBeenCalled()
+    if (kind === 'luck') {
+      expect(checkinStore.doLuckCheckin).toHaveBeenCalledTimes(1)
+      expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(5, false, {})
+      expect(checkinStore.doCheckin).not.toHaveBeenCalled()
+    } else {
+      expect(checkinStore.doCheckin).toHaveBeenCalledTimes(1)
+      expect(checkinStore.doCheckin).toHaveBeenCalledWith({})
+      expect(checkinStore.doLuckCheckin).not.toHaveBeenCalled()
+    }
+    expect(wrapper.find(submitSelector).exists()).toBe(true)
+    expect(checkinStore.canCheckin).toBe(true)
     expect(appStore.showSuccess).not.toHaveBeenCalled()
   })
 
@@ -175,10 +190,12 @@ describe('CheckinHeaderActions', () => {
   })
 
   it('does not submit normal check-in while verification is unavailable', async () => {
+    appStore.cachedPublicSettings = { turnstile_enabled: true, turnstile_site_key: '' }
     const wrapper = mountActions()
     await wrapper.get('[data-testid="header-normal-checkin"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="normal-checkin-confirm"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="normal-checkin-confirm"]').attributes('disabled')).toBeDefined()
     expect(checkinStore.doCheckin).not.toHaveBeenCalled()
     expect(appStore.showSuccess).not.toHaveBeenCalled()
   })

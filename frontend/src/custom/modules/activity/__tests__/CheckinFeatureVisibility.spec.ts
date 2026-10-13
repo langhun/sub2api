@@ -158,7 +158,7 @@ describe('CheckinView feature visibility', () => {
   })
 
   it('keeps lucky check-in disabled when captcha is unavailable', async () => {
-    appStore.cachedPublicSettings = { checkin_blindbox_enabled: false }
+    appStore.cachedPublicSettings = { checkin_blindbox_enabled: false, tencent_captcha_enabled: true, tencent_captcha_app_id: '' }
     checkinStore.status.enabled = false
     checkinStore.status.luck_enabled = true
     checkinStore.normalEnabled = false

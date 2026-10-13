@@ -84,14 +84,25 @@ describe('CheckinCaptchaGate', () => {
     expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
   })
 
-  it('does not allow check-in when no captcha provider is configured', async () => {
-    appStore.cachedPublicSettings = {}
+  it.each([
+    {},
+    { turnstile_enabled: false, tencent_captcha_enabled: false, aliyun_captcha_enabled: false },
+  ])('hides disabled providers and leaves rejection to the backend after settings resolve: %j', async (settings) => {
+    appStore.cachedPublicSettings = settings
     const wrapper = mountGate()
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain('checkin.verificationUnavailable')
+    expect(wrapper.findComponent(CaptchaChallengeStub).exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([true])
+    await expect(wrapper.vm.resolveProof()).resolves.toEqual({})
+    expect(verifyAction).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ active: false })
     expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
-    await expect((wrapper.vm as unknown as { resolveProof: () => Promise<unknown> }).resolveProof()).resolves.toBeNull()
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
   })
 
   it('waits for public settings before allowing a check-in', async () => {
@@ -122,6 +133,17 @@ describe('CheckinCaptchaGate', () => {
     await flushPromises()
     expect(wrapper.get('[role="status"]').text()).toContain('checkin.verificationSettingsFailed')
     expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+  })
+
+  it('does not use disabled-provider compatibility when the settings refresh fails', async () => {
+    appStore.cachedPublicSettings = { turnstile_enabled: false }
+    appStore.fetchPublicSettings.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountGate()
+    await flushPromises()
+
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    expect(wrapper.get('[role="status"]').text()).toContain('checkin.verificationSettingsFailed')
     await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
   })
 
