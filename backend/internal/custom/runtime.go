@@ -163,7 +163,7 @@ func NewRuntime(
 		RedeemRecords: redeemRecords,
 		BalanceCache:  balanceCache,
 	}, activityrewards.WorkerOptions{})
-	checkinProtector, err := newCheckinProtector(authService, redisClient)
+	checkinProtector, err := newCheckinProtector(authService, redisClient, db)
 	if err != nil {
 		return nil, err
 	}

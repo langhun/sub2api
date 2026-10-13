@@ -647,18 +647,25 @@ func (s *AuthService) VerifyCaptchaForRegister(ctx context.Context, proof Captch
 }
 
 func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string) error {
-	return s.verifyCaptcha(ctx, proof, remoteIP, "")
+	return s.verifyCaptcha(ctx, proof, remoteIP, "", false)
 }
 
 // VerifyCaptchaForAction verifies the configured provider and binds Turnstile
 // proofs to an endpoint-specific action. Other providers retain their native
 // one-time proof semantics.
 func (s *AuthService) VerifyCaptchaForAction(ctx context.Context, proof CaptchaProof, remoteIP, expectedAction string) error {
-	return s.verifyCaptcha(ctx, proof, remoteIP, strings.TrimSpace(expectedAction))
+	return s.verifyCaptcha(ctx, proof, remoteIP, strings.TrimSpace(expectedAction), false)
 }
 
-func (s *AuthService) verifyCaptcha(ctx context.Context, proof CaptchaProof, remoteIP, expectedAction string) error {
-	required := s.cfg != nil && s.cfg.Server.Mode == "release" && s.cfg.Turnstile.Required
+// VerifyCaptchaForActionRequired is used by reward-bearing custom actions that
+// must fail closed when no CAPTCHA provider is configured. Ordinary actions
+// retain VerifyCaptchaForAction's compatibility semantics.
+func (s *AuthService) VerifyCaptchaForActionRequired(ctx context.Context, proof CaptchaProof, remoteIP, expectedAction string) error {
+	return s.verifyCaptcha(ctx, proof, remoteIP, strings.TrimSpace(expectedAction), true)
+}
+
+func (s *AuthService) verifyCaptcha(ctx context.Context, proof CaptchaProof, remoteIP, expectedAction string, forceRequired bool) error {
+	required := forceRequired || (s.cfg != nil && s.cfg.Server.Mode == "release" && s.cfg.Turnstile.Required)
 	if s.settingService == nil {
 		if required {
 			return ErrTurnstileNotConfigured

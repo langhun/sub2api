@@ -27,6 +27,7 @@ const (
 
 var (
 	ErrCheckinRateLimited           = infraerrors.TooManyRequests("CHECKIN_RATE_LIMITED", "too many check-in attempts; please try again later")
+	ErrCheckinAutomationSuspected   = infraerrors.TooManyRequests("CHECKIN_AUTOMATION_SUSPECTED", "check-in requires a different interaction")
 	ErrCheckinProtectionUnavailable = infraerrors.ServiceUnavailable(
 		"CHECKIN_PROTECTION_UNAVAILABLE",
 		"check-in protection is temporarily unavailable",
@@ -52,23 +53,35 @@ type ProtectionLimiter interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration) (LimitResult, error)
 }
 
+// CadenceRiskStore detects high-confidence, near-exact daily automation for a
+// single account. It is advisory risk control, not an IP/User-Agent quota or
+// a permanent account ban.
+type CadenceRiskStore interface {
+	Suspicious(ctx context.Context, userID int64, now time.Time) (bool, error)
+}
+
 type CheckinProtector interface {
 	Verify(ctx context.Context, userID int64, remoteIP string, proof CaptchaProof) error
 }
 
 type Protector struct {
-	captcha CaptchaVerifier
-	limiter ProtectionLimiter
+	captcha     CaptchaVerifier
+	limiter     ProtectionLimiter
+	cadenceRisk CadenceRiskStore
 }
 
-func NewProtector(captcha CaptchaVerifier, limiter ProtectionLimiter) (*Protector, error) {
+func NewProtector(captcha CaptchaVerifier, limiter ProtectionLimiter, cadenceRisk ...CadenceRiskStore) (*Protector, error) {
 	if captcha == nil {
 		return nil, fmt.Errorf("check-in captcha verifier is required")
 	}
 	if limiter == nil {
 		return nil, fmt.Errorf("check-in rate limiter is required")
 	}
-	return &Protector{captcha: captcha, limiter: limiter}, nil
+	var riskStore CadenceRiskStore
+	if len(cadenceRisk) > 0 {
+		riskStore = cadenceRisk[0]
+	}
+	return &Protector{captcha: captcha, limiter: limiter, cadenceRisk: riskStore}, nil
 }
 
 func (p *Protector) Verify(ctx context.Context, userID int64, remoteIP string, proof CaptchaProof) error {
@@ -90,6 +103,15 @@ func (p *Protector) Verify(ctx context.Context, userID int64, remoteIP string, p
 	}
 	if err := p.captcha.VerifyCaptchaForAction(ctx, proof, remoteIP, checkinCaptchaAction); err != nil {
 		return err
+	}
+	if p.cadenceRisk != nil {
+		suspicious, err := p.cadenceRisk.Suspicious(ctx, userID, time.Now().UTC())
+		if err != nil {
+			return ErrCheckinProtectionUnavailable.WithCause(err)
+		}
+		if suspicious {
+			return ErrCheckinAutomationSuspected
+		}
 	}
 	if ipIdentity == "" {
 		return nil

@@ -37,6 +37,15 @@ type protectionLimiterStub struct {
 	err     error
 }
 
+type cadenceRiskStub struct {
+	suspicious bool
+	err        error
+}
+
+func (s cadenceRiskStub) Suspicious(context.Context, int64, time.Time) (bool, error) {
+	return s.suspicious, s.err
+}
+
 func (s *protectionLimiterStub) Allow(_ context.Context, key string, limit int, window time.Duration) (LimitResult, error) {
 	s.calls = append(s.calls, limiterCall{key: key, limit: limit, window: window})
 	if s.err != nil {
@@ -132,4 +141,15 @@ func TestProtectorFailsClosedWhenLimiterIsUnavailable(t *testing.T) {
 
 	require.Equal(t, http.StatusServiceUnavailable, infraerrors.Code(err))
 	require.ErrorIs(t, err, limiterErr)
+}
+
+func TestProtectorRejectsHighConfidenceCadenceAfterCaptcha(t *testing.T) {
+	limiter := &protectionLimiterStub{}
+	protector, err := NewProtector(&captchaVerifierStub{}, limiter, cadenceRiskStub{suspicious: true})
+	require.NoError(t, err)
+
+	err = protector.Verify(context.Background(), 12, "1.0.0.1", CaptchaProof{})
+
+	require.ErrorIs(t, err, ErrCheckinAutomationSuspected)
+	require.Len(t, limiter.calls, 2)
 }

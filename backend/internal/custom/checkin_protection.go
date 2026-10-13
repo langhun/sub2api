@@ -2,6 +2,7 @@ package custom
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -21,7 +22,7 @@ func (a checkinCaptchaAdapter) VerifyCaptchaForAction(
 	remoteIP string,
 	expectedAction string,
 ) error {
-	return a.auth.VerifyCaptchaForAction(ctx, service.CaptchaProof{
+	return a.auth.VerifyCaptchaForActionRequired(ctx, service.CaptchaProof{
 		TurnstileToken: proof.TurnstileToken,
 		TencentTicket:  proof.TencentTicket,
 		TencentRandstr: proof.TencentRandstr,
@@ -37,7 +38,7 @@ func (a checkinLimiterAdapter) Allow(ctx context.Context, key string, limit int,
 	return activitycheckin.LimitResult{Allowed: result.Allowed, RetryAfter: result.RetryAfter}, err
 }
 
-func newCheckinProtector(authService *service.AuthService, redisClient *redis.Client) (*activitycheckin.Protector, error) {
+func newCheckinProtector(authService *service.AuthService, redisClient *redis.Client, db *sql.DB) (*activitycheckin.Protector, error) {
 	if authService == nil {
 		return nil, fmt.Errorf("check-in auth service is required")
 	}
@@ -47,5 +48,6 @@ func newCheckinProtector(authService *service.AuthService, redisClient *redis.Cl
 	return activitycheckin.NewProtector(
 		checkinCaptchaAdapter{auth: authService},
 		checkinLimiterAdapter{limiter: coremiddleware.NewRateLimiter(redisClient)},
+		activitycheckin.NewSQLCadenceRiskStore(db),
 	)
 }

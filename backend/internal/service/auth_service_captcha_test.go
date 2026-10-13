@@ -91,6 +91,14 @@ func TestVerifyCaptchaForActionRejectsMismatchedTurnstileAction(t *testing.T) {
 	require.ErrorIs(t, err, ErrTurnstileVerificationFailed)
 }
 
+func TestVerifyCaptchaForActionRequiredFailsClosedWhenNoProviderIsConfigured(t *testing.T) {
+	svc := newAuthServiceForCaptchaTest(map[string]string{}, false, nil, nil)
+
+	err := svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{}, "203.0.113.10", "checkin")
+
+	require.ErrorIs(t, err, ErrTurnstileNotConfigured)
+}
+
 func TestVerifyCaptchaRejectsDirtyDoubleEnabledSettings(t *testing.T) {
 	settings := tencentCaptchaSettings()
 	settings[SettingKeyTurnstileEnabled] = "true"
