@@ -4,6 +4,7 @@ import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
 
@@ -433,6 +434,7 @@ describe('PaymentView recharge bonus settings', () => {
     const amountInput = wrapper.getComponent(AmountInput)
     expect(amountInput.props('bonusTiers')).toEqual(tiers)
     expect(amountInput.props('bonusMode')).toBe('bonus')
+    expect(wrapper.getComponent(PaymentMethodSelector).props('compact')).toBe(true)
   })
 })
 

@@ -108,7 +108,7 @@ describe('PaymentMethodSelector', () => {
     expect(wrapper.emitted('select')).toEqual([['alipay']])
   })
 
-  it('reserves detail space so changing amount limits does not resize method cards', () => {
+  it('reserves detail space in the default subscription selector', () => {
     const wrapper = mount(PaymentMethodSelector, {
       props: {
         selected: 'alipay',
@@ -118,5 +118,29 @@ describe('PaymentMethodSelector', () => {
 
     expect(wrapper.get('button').classes()).toContain('min-h-28')
     expect(wrapper.get('.payment-method-details').classes()).toContain('min-h-12')
+    expect(wrapper.get('[data-testid="payment-method-grid"]').classes()).not.toContain('payment-method-grid-compact')
+  })
+
+  it('shows only the icon and name in compact mode while retaining availability', async () => {
+    const wrapper = mount(PaymentMethodSelector, {
+      props: {
+        compact: true,
+        selected: 'alipay',
+        methods: [{ type: 'alipay', display_name: 'Alipay', fee_rate: 2.9, minimum_amount: 10, maximum_amount: 5000, available: false }],
+      },
+    })
+
+    expect(wrapper.get('button').text()).toBe('Alipay')
+    expect(wrapper.get('img').exists()).toBe(true)
+    expect(wrapper.find('.payment-method-details').exists()).toBe(false)
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button').classes()).toContain('payment-method-compact')
+    expect(wrapper.get('[data-testid="payment-method-grid"]').classes()).toContain('payment-method-grid-compact')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('select')).toBeUndefined()
+
+    await wrapper.setProps({ methods: [{ type: 'alipay', display_name: 'Alipay', fee_rate: 2.9, available: true }] })
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['alipay']])
   })
 })

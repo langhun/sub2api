@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto w-full min-w-0 max-w-6xl space-y-5">
+    <div class="mx-auto w-full min-w-0 max-w-6xl space-y-4">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
@@ -43,26 +43,31 @@
           </div>
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
             <template v-else>
             <section class="recharge-panel overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card dark:border-dark-700 dark:bg-dark-800/80">
-              <header class="px-5 pb-7 pt-8 sm:px-10 lg:px-11">
-                <h2 class="text-2xl font-bold text-gray-950 dark:text-white">{{ t('payment.rechargeTitle') }}</h2>
-                <p class="mt-1.5 max-w-2xl text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('payment.rechargeSubtitle') }}</p>
+              <header class="flex flex-wrap items-end justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-dark-700 sm:px-6 lg:py-5">
+                <div class="min-w-0">
+                  <h2 class="text-xl font-bold text-gray-950 dark:text-white">{{ t('payment.rechargeTitle') }}</h2>
+                  <p class="mt-1 max-w-2xl text-sm leading-5 text-gray-500 dark:text-gray-400">{{ t('payment.rechargeSubtitle') }}</p>
+                </div>
+                <div class="flex w-full min-w-0 items-start justify-between gap-4 text-xs leading-5 text-gray-500 dark:text-gray-400 lg:w-auto lg:gap-6">
+                  <div class="min-w-0">
+                    <p>{{ t('payment.rechargeAccount') }}</p>
+                    <p class="break-words font-medium text-gray-700 dark:text-gray-200">{{ user?.username || '' }}</p>
+                  </div>
+                  <div class="min-w-0 text-right">
+                    <p>{{ t('payment.currentBalance') }}</p>
+                    <p class="break-words font-semibold tabular-nums text-green-600 dark:text-green-400">${{ user?.balance?.toFixed(2) || '0.00' }}</p>
+                  </div>
+                </div>
               </header>
-              <div class="mx-5 border-t border-gray-200 dark:border-dark-700 sm:mx-10 lg:mx-11"></div>
 
-              <div class="px-5 py-8 sm:px-10 lg:px-11">
+              <div class="px-4 py-3 sm:px-6 sm:py-4 lg:py-5">
                 <div class="recharge-workspace">
-                  <div class="recharge-fields space-y-6">
+                  <div class="recharge-fields space-y-3">
                     <div
                       v-if="renderedBonusNotice"
                       class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
@@ -81,20 +86,20 @@
                       :error="amountError"
                     />
                     <PaymentMethodSelector
+                      compact
                       :methods="methodOptions"
                       :selected="selectedMethod"
                       @select="selectedMethod = $event"
                     />
                   </div>
 
-                  <aside data-testid="recharge-summary" class="recharge-summary border-t border-gray-200 bg-gray-50/80 px-5 py-6 dark:border-dark-700 dark:bg-dark-900/35 sm:px-7 lg:border-l lg:border-t-0">
+                  <aside data-testid="recharge-summary" class="recharge-summary border-t border-gray-200 bg-gray-50/80 px-4 py-4 dark:border-dark-700 dark:bg-dark-900/35 lg:border-l lg:border-t-0 lg:px-6">
                     <div class="flex items-center gap-2">
                       <Icon name="creditCard" size="sm" class="text-primary-600 dark:text-primary-400" />
                       <h3 class="text-base font-semibold text-gray-950 dark:text-white">{{ t('payment.orderSummary') }}</h3>
                     </div>
-                    <p class="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">{{ t('payment.summaryAccount', { username: user?.username || '' }) }}</p>
 
-                    <div class="mt-7 space-y-4 text-sm">
+                    <div class="mt-3 space-y-3 text-sm">
                       <div class="flex items-center justify-between gap-4">
                         <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
                         <span data-testid="summary-payment-amount" :class="['font-medium tabular-nums', discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white']">{{ formatSelectedPaymentAmount(validAmount) }}</span>
@@ -118,7 +123,7 @@
                       <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
                         <div class="flex items-end justify-between gap-4">
                           <span class="font-semibold text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                          <span data-testid="summary-total-amount" class="text-2xl font-bold tabular-nums text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
+                          <span data-testid="summary-total-amount" class="text-xl font-bold tabular-nums text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                         </div>
                       </div>
                     </div>
@@ -127,7 +132,7 @@
                   <div class="recharge-action">
                     <button
                       data-testid="recharge-submit"
-                      :class="['btn w-full rounded-md py-3.5 text-base font-semibold', paymentButtonClass]"
+                      :class="['btn w-full rounded-md px-5 py-2.5 text-sm font-semibold lg:w-auto', paymentButtonClass]"
                       :disabled="!canSubmit || submitting"
                       @click="handleSubmitRecharge"
                     >
@@ -1301,7 +1306,7 @@ onMounted(async () => {
     'fields'
     'summary'
     'action';
-  gap: 2rem;
+  gap: 0.5rem;
 }
 
 .recharge-fields {
@@ -1325,7 +1330,7 @@ onMounted(async () => {
 }
 
 .recharge-action button {
-  min-height: 3.25rem;
+  min-height: 2.75rem;
   overflow-wrap: anywhere;
 }
 
@@ -1339,8 +1344,8 @@ onMounted(async () => {
     grid-template-areas:
       'fields summary'
       'action summary';
-    column-gap: 2rem;
-    row-gap: 1.5rem;
+    column-gap: 1.5rem;
+    row-gap: 1.25rem;
   }
 }
 </style>

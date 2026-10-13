@@ -5,7 +5,7 @@
     </label>
     <div
       data-testid="payment-method-grid"
-      class="payment-method-grid grid gap-3"
+      :class="['payment-method-grid grid gap-3', compact && 'payment-method-grid-compact']"
     >
       <button
         v-for="method in sortedMethods"
@@ -16,6 +16,7 @@
         :aria-pressed="selected === method.type && method.available"
         :class="[
           'payment-method relative flex min-h-28 min-w-0 items-start justify-start rounded-md border px-3.5 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
+          compact && 'payment-method-compact',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
@@ -25,12 +26,12 @@
         @click="method.available && emit('select', method.type)"
       >
         <span class="flex w-full min-w-0 items-start gap-2.5 pr-3">
-          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
+          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" :class="['shrink-0 object-contain', compact ? 'h-6 w-6' : 'h-7 w-7']" />
           <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span data-testid="payment-method-label" class="block w-full whitespace-normal break-words text-sm font-semibold leading-5">
               {{ methodLabel(method) }}
             </span>
-            <span class="payment-method-details flex min-h-12 w-full flex-col justify-start">
+            <span v-if="!compact" class="payment-method-details flex min-h-12 w-full flex-col justify-start">
               <span
                 v-if="method.fee_rate > 0"
                 class="text-xs leading-4 text-gray-500 dark:text-gray-400"
@@ -96,8 +97,10 @@ const props = withDefaults(defineProps<{
   methods: PaymentMethodOption[]
   selected: string
   showLabel?: boolean
+  compact?: boolean
 }>(), {
   showLabel: true,
+  compact: false,
 })
 
 const emit = defineEmits<{
@@ -149,11 +152,39 @@ function methodSelectedClass(type: string): string {
 <style scoped>
 .payment-method-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  /* Keep method cards the same height while amount-limit hints appear/disappear. */
+}
+
+.payment-method-grid:not(.payment-method-grid-compact) {
   grid-auto-rows: minmax(7rem, 1fr);
+}
+
+.payment-method-grid-compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+@media (max-width: 1023px) {
+  .payment-method-grid-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 360px) {
+  .payment-method-grid-compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .payment-method {
   min-height: 7rem;
+}
+
+.payment-method-compact {
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.payment-method-compact > span:first-child {
+  align-items: center;
 }
 </style>

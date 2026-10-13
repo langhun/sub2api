@@ -1,11 +1,11 @@
 <template>
-  <div class="space-y-4">
+  <div class="space-y-3">
     <!-- Quick Amount Buttons -->
     <div>
       <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
         {{ t('payment.quickAmounts') }}
       </label>
-      <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
+      <div class="grid grid-cols-3 gap-x-3 gap-y-3 pt-1 [@media(max-width:359px)]:grid-cols-2">
         <button
           v-for="amt in filteredAmounts"
           :key="amt"
@@ -13,7 +13,7 @@
           :data-testid="`quick-amount-${amt}`"
           :aria-pressed="modelValue === amt"
           :class="[
-            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
+            'relative min-h-11 min-w-0 rounded-md border px-2 py-1.5 text-center text-sm font-medium transition-colors',
             modelValue === amt
               ? 'border-primary-500 bg-primary-50 text-primary-700 shadow-sm dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
               : quoteFor(amt).percent > 0
@@ -40,7 +40,7 @@
           <span
             v-if="showSecondLine"
             :class="[
-              'mt-0.5 block text-[11px] font-normal leading-tight',
+              'mt-0.5 block break-words text-[11px] font-normal leading-tight',
               quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
             ]"
             data-testid="quick-amount-credited"
@@ -64,7 +64,7 @@
           inputmode="decimal"
           :value="customText"
           :placeholder="placeholderText"
-          class="input w-full py-3 pl-8 pr-16"
+          class="input w-full py-2.5 pl-8 pr-16"
           :aria-label="t('payment.amountLabel')"
           :aria-invalid="!!error"
           @input="handleInput"
