@@ -60,6 +60,13 @@ const BaseDialogStub = defineComponent({
   props: { show: Boolean },
   template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
 })
+const CaptchaChallengeStub = defineComponent({
+  setup(_, { expose }) {
+    expose({ reset: vi.fn(), verifyAction: async () => ({ token: 'ticket', randstr: 'rand' }) })
+    return {}
+  },
+  template: '<div />',
+})
 
 function mountActions() {
   return mount(CheckinHeaderActions, {
@@ -67,6 +74,7 @@ function mountActions() {
       plugins: [createI18n({ legacy: false, locale: 'en', missingWarn: false, fallbackWarn: false, messages: { en: {} } })],
       stubs: {
         BaseDialog: BaseDialogStub,
+        CaptchaChallenge: CaptchaChallengeStub,
         Icon: true,
       },
     },
@@ -99,7 +107,7 @@ describe('CheckinHeaderActions', () => {
     })
   })
 
-  it('renders both header actions and keeps normal check-in one-click when captcha is disabled', async () => {
+  it('renders both header actions and opens the verification gate for normal check-in', async () => {
     const wrapper = mountActions()
     await flushPromises()
 
@@ -107,22 +115,21 @@ describe('CheckinHeaderActions', () => {
     expect(wrapper.find('[data-testid="header-luck-checkin"]').exists()).toBe(true)
     await wrapper.get('[data-testid="header-normal-checkin"]').trigger('click')
     await flushPromises()
-    expect(checkinStore.doCheckin).toHaveBeenCalledOnce()
-    expect(checkinStore.doCheckin).toHaveBeenCalledWith({})
+    expect(wrapper.find('[data-testid="normal-checkin-confirm"]').exists()).toBe(true)
+    expect(checkinStore.doCheckin).not.toHaveBeenCalled()
     expect(appStore.fetchPublicSettings).toHaveBeenCalledWith(true)
   })
 
-  it('submits a header lucky check-in directly after entering an amount', async () => {
+  it('does not submit a header lucky check-in without a configured captcha provider', async () => {
     const wrapper = mountActions()
     await wrapper.get('[data-testid="header-luck-checkin"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="luck-bet-input"]').setValue('5')
-    await wrapper.get('[data-testid="luck-submit"]').trigger('click')
+    expect(wrapper.get('[data-testid="luck-submit"]').attributes('disabled')).toBeDefined()
     await flushPromises()
 
-    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(5, false, {})
-    expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success checkin.luckSuccess')
-    expect(wrapper.find('[data-testid="header-checkin-tip"]').exists()).toBe(false)
+    expect(checkinStore.doLuckCheckin).not.toHaveBeenCalled()
+    expect(appStore.showSuccess).not.toHaveBeenCalled()
   })
 
   it('opens verification instead of submitting when captcha is enabled', async () => {
@@ -167,17 +174,37 @@ describe('CheckinHeaderActions', () => {
     expect(wrapper.find('[data-testid="header-luck-checkin"]').exists()).toBe(false)
   })
 
-  it('shows a success toast without an inline reward tip', async () => {
+  it('does not submit normal check-in while verification is unavailable', async () => {
     const wrapper = mountActions()
     await wrapper.get('[data-testid="header-normal-checkin"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-testid="normal-checkin-confirm"]').exists()).toBe(true)
+    expect(checkinStore.doCheckin).not.toHaveBeenCalled()
+    expect(appStore.showSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each(['normal', 'luck'])('submits verified %s check-in and shows the success toast', async (kind) => {
+    appStore.cachedPublicSettings = { tencent_captcha_enabled: true, tencent_captcha_app_id: 'app-id' }
+    const wrapper = mountActions()
+    await wrapper.get(`[data-testid="header-${kind}-checkin"]`).trigger('click')
+    await flushPromises()
+    const proof = { tencent_captcha_ticket: 'ticket', tencent_captcha_randstr: 'rand' }
+    if (kind === 'luck') {
+      await wrapper.get('[data-testid="luck-bet-input"]').setValue('5')
+      await wrapper.get('[data-testid="luck-submit"]').trigger('click')
+      await flushPromises()
+      expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(5, false, proof)
+      expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success checkin.luckSuccess')
+    } else {
+      await wrapper.get('[data-testid="normal-checkin-confirm"]').trigger('click')
+      await flushPromises()
+      expect(checkinStore.doCheckin).toHaveBeenCalledWith(proof)
+      expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success +$1.00')
+    }
     wrapper.vm.$forceUpdate()
     await wrapper.vm.$nextTick()
-
     expect(wrapper.find('[data-testid="header-normal-checkin"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="header-luck-checkin"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="header-checkin-tip"]').exists()).toBe(false)
-    expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success +$1.00')
   })
 
 })

@@ -38,12 +38,12 @@ type protectionLimiterStub struct {
 }
 
 type cadenceRiskStub struct {
-	suspicious bool
+	retryAfter time.Duration
 	err        error
 }
 
-func (s cadenceRiskStub) Suspicious(context.Context, int64, time.Time) (bool, error) {
-	return s.suspicious, s.err
+func (s cadenceRiskStub) Check(context.Context, int64, time.Time) (time.Duration, error) {
+	return s.retryAfter, s.err
 }
 
 func (s *protectionLimiterStub) Allow(_ context.Context, key string, limit int, window time.Duration) (LimitResult, error) {
@@ -143,13 +143,28 @@ func TestProtectorFailsClosedWhenLimiterIsUnavailable(t *testing.T) {
 	require.ErrorIs(t, err, limiterErr)
 }
 
-func TestProtectorRejectsHighConfidenceCadenceAfterCaptcha(t *testing.T) {
+func TestProtectorRejectsAutomationBeforeConsumingCaptcha(t *testing.T) {
 	limiter := &protectionLimiterStub{}
-	protector, err := NewProtector(&captchaVerifierStub{}, limiter, cadenceRiskStub{suspicious: true})
+	captcha := &captchaVerifierStub{}
+	protector, err := NewProtector(captcha, limiter, cadenceRiskStub{retryAfter: time.Hour})
 	require.NoError(t, err)
 
 	err = protector.Verify(context.Background(), 12, "1.0.0.1", CaptchaProof{})
 
 	require.ErrorIs(t, err, ErrCheckinAutomationSuspected)
 	require.Len(t, limiter.calls, 2)
+	require.Empty(t, captcha.expectedAction)
+	retryAfter, ok := retryAfterFromError(err)
+	require.True(t, ok)
+	require.Equal(t, time.Hour, retryAfter)
+	require.Equal(t, "3600", infraerrors.FromError(err).Metadata["retry_after_seconds"])
+}
+
+func TestProtectorFailsClosedOnRiskLookupFailure(t *testing.T) {
+	cause := errors.New("risk store unavailable")
+	protector, err := NewProtector(&captchaVerifierStub{}, &protectionLimiterStub{}, cadenceRiskStub{err: cause})
+	require.NoError(t, err)
+	err = protector.Verify(context.Background(), 12, "1.0.0.1", CaptchaProof{})
+	require.ErrorIs(t, err, cause)
+	require.Equal(t, http.StatusServiceUnavailable, infraerrors.Code(err))
 }

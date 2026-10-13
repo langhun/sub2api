@@ -20,6 +20,7 @@ const appStore = vi.hoisted((): {
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStore }))
 
 const reset = vi.fn()
+const verifyAction = vi.fn()
 const CaptchaChallengeStub = defineComponent({
   props: {
     action: String,
@@ -28,7 +29,7 @@ const CaptchaChallengeStub = defineComponent({
   },
   emits: ['verify', 'expire', 'error'],
   setup(_, { expose }) {
-    expose({ reset, verifyAction: vi.fn() })
+    expose({ reset, verifyAction })
     return {}
   },
   template: '<button data-testid="captcha-verify" @click="$emit(\'verify\', \'proof-token\', \'\')">verify</button>',
@@ -47,6 +48,7 @@ function mountGate() {
 describe('CheckinCaptchaGate', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    verifyAction.mockReset()
     appStore.cachedPublicSettings = {
       turnstile_enabled: true,
       turnstile_site_key: 'site-key',
@@ -82,6 +84,16 @@ describe('CheckinCaptchaGate', () => {
     expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
   })
 
+  it('does not allow check-in when no captcha provider is configured', async () => {
+    appStore.cachedPublicSettings = {}
+    const wrapper = mountGate()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('checkin.verificationUnavailable')
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    await expect((wrapper.vm as unknown as { resolveProof: () => Promise<unknown> }).resolveProof()).resolves.toBeNull()
+  })
+
   it('waits for public settings before allowing a check-in', async () => {
     appStore.cachedPublicSettings = null
     const wrapper = mountGate()
@@ -89,6 +101,68 @@ describe('CheckinCaptchaGate', () => {
     expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
     await flushPromises()
     expect(appStore.fetchPublicSettings).toHaveBeenCalledWith(true)
+  })
+
+  it('rejects conflicting providers and stale proofs before settings resolve', async () => {
+    appStore.cachedPublicSettings = {
+      turnstile_enabled: true, turnstile_site_key: 'site-key',
+      tencent_captcha_enabled: true, tencent_captcha_app_id: 'app-id',
+    }
+    const wrapper = mountGate()
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+    await flushPromises()
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    expect(wrapper.get('[role="alert"]').text()).toContain('checkin.verificationUnavailable')
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+  })
+
+  it('fails closed when settings reject even with cached enabled settings', async () => {
+    appStore.fetchPublicSettings.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountGate()
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('checkin.verificationSettingsFailed')
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+  })
+
+  it.each(['expire', 'error'])('invalidates a verified Turnstile proof on %s', async (event) => {
+    const wrapper = mountGate()
+    await flushPromises()
+    await wrapper.get('[data-testid="captcha-verify"]').trigger('click')
+    wrapper.getComponent(CaptchaChallengeStub).vm.$emit(event)
+    await flushPromises()
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+  })
+
+  it.each(['tencent', 'aliyun'])('resolves %s action proofs without an empty fallback', async (provider) => {
+    appStore.cachedPublicSettings = provider === 'tencent'
+      ? { tencent_captcha_enabled: true, tencent_captcha_app_id: 'app-id' }
+      : { aliyun_captcha_enabled: true, aliyun_captcha_scene_id: 'scene', aliyun_captcha_prefix: 'prefix' }
+    verifyAction.mockResolvedValue({ token: 'action-token', randstr: 'rand' })
+    const wrapper = mountGate()
+    await flushPromises()
+    await expect(wrapper.vm.resolveProof()).resolves.toEqual(provider === 'tencent'
+      ? { tencent_captcha_ticket: 'action-token', tencent_captcha_randstr: 'rand' }
+      : { turnstile_token: 'action-token' })
+    verifyAction.mockResolvedValue({ token: '', randstr: '' })
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+    verifyAction.mockRejectedValue(new Error('SDK failed'))
+    await expect(wrapper.vm.resolveProof()).resolves.toBeNull()
+    expect(wrapper.get('[role="alert"]').text()).toContain('checkin.verificationFailed')
+  })
+
+  it('discards an action proof when the dialog closes during verification', async () => {
+    appStore.cachedPublicSettings = { tencent_captcha_enabled: true, tencent_captcha_app_id: 'app-id' }
+    let resolve!: (proof: { token: string; randstr: string }) => void
+    verifyAction.mockReturnValue(new Promise((done) => { resolve = done }))
+    const wrapper = mountGate()
+    await flushPromises()
+    const pending = wrapper.vm.resolveProof()
+    await wrapper.setProps({ active: false })
+    resolve({ token: 'late-token', randstr: 'rand' })
+    await expect(pending).resolves.toBeNull()
+    expect(wrapper.emitted('readyChange')?.at(-1)).toEqual([false])
   })
 
   it('shows retry when loading public settings fails', async () => {

@@ -91,6 +91,71 @@ func TestVerifyCaptchaForActionRejectsMismatchedTurnstileAction(t *testing.T) {
 	require.ErrorIs(t, err, ErrTurnstileVerificationFailed)
 }
 
+func TestVerifyCaptchaForActionRequiredValidatesTurnstileResponse(t *testing.T) {
+	settings := map[string]string{
+		SettingKeyTurnstileEnabled:   "true",
+		SettingKeyTurnstileSecretKey: "turnstile-secret",
+	}
+	for _, tt := range []struct {
+		name    string
+		result  *TurnstileVerifyResponse
+		allowed bool
+	}{
+		{"valid", &TurnstileVerifyResponse{Success: true, Action: "checkin"}, true},
+		{"wrong_action", &TurnstileVerifyResponse{Success: true, Action: "login"}, false},
+		{"missing_action", &TurnstileVerifyResponse{Success: true}, false},
+		{"rejected", &TurnstileVerifyResponse{Success: false, Action: "checkin"}, false},
+		{"empty_response", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier := &turnstileVerifierSpy{result: tt.result}
+			svc := newAuthServiceForCaptchaTest(settings, false, verifier, nil)
+			err := svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{TurnstileToken: "proof"}, "203.0.113.10", "checkin")
+			if tt.allowed {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrTurnstileVerificationFailed)
+			}
+			require.Equal(t, 1, verifier.called)
+		})
+	}
+}
+
+func TestVerifyCaptchaForActionRequiredFailsClosedOnMissingSettings(t *testing.T) {
+	svc := newAuthServiceForCaptchaRepoTest(&settingRepoStub{err: errors.New("settings offline")}, false, nil, nil)
+	require.ErrorIs(t, svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{}, "", "checkin"), ErrServiceUnavailable)
+	svc.settingService = nil
+	require.ErrorIs(t, svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{}, "", "checkin"), ErrTurnstileNotConfigured)
+	// Registration/login compatibility stays optional when no provider is configured.
+	require.NoError(t, svc.VerifyCaptchaForAction(context.Background(), CaptchaProof{}, "", "login"))
+}
+
+func TestVerifyCaptchaForActionRequiredRejectsMissingTurnstileToken(t *testing.T) {
+	settings := map[string]string{
+		SettingKeyTurnstileEnabled:   "true",
+		SettingKeyTurnstileSecretKey: "turnstile-secret",
+	}
+	verifier := &turnstileVerifierSpy{}
+	svc := newAuthServiceForCaptchaTest(settings, false, verifier, nil)
+
+	err := svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{}, "203.0.113.10", "checkin")
+
+	require.ErrorIs(t, err, ErrTurnstileVerificationFailed)
+	require.Zero(t, verifier.called)
+}
+
+func TestVerifyCaptchaForActionRequiredRejectsMissingTurnstileService(t *testing.T) {
+	settings := map[string]string{
+		SettingKeyTurnstileEnabled:   "true",
+		SettingKeyTurnstileSecretKey: "turnstile-secret",
+	}
+	svc := newAuthServiceForCaptchaTest(settings, false, nil, nil)
+
+	err := svc.VerifyCaptchaForActionRequired(context.Background(), CaptchaProof{TurnstileToken: "proof"}, "203.0.113.10", "checkin")
+
+	require.ErrorIs(t, err, ErrTurnstileNotConfigured)
+}
+
 func TestVerifyCaptchaForActionRequiredFailsClosedWhenNoProviderIsConfigured(t *testing.T) {
 	svc := newAuthServiceForCaptchaTest(map[string]string{}, false, nil, nil)
 

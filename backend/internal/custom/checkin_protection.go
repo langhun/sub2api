@@ -45,9 +45,12 @@ func newCheckinProtector(authService *service.AuthService, redisClient *redis.Cl
 	if redisClient == nil {
 		return nil, fmt.Errorf("check-in redis client is required")
 	}
+	if db == nil {
+		return nil, fmt.Errorf("check-in risk database is required")
+	}
 	return activitycheckin.NewProtector(
 		checkinCaptchaAdapter{auth: authService},
 		checkinLimiterAdapter{limiter: coremiddleware.NewRateLimiter(redisClient)},
-		activitycheckin.NewSQLCadenceRiskStore(db),
+		activitycheckin.NewSQLCadenceRiskStore(db, redisClient),
 	)
 }

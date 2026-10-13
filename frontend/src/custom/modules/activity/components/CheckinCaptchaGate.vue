@@ -17,7 +17,7 @@
       @expire="handleExpired"
       @error="handleError"
     />
-    <p v-if="active && settingsReady && captchaEnabled && !captchaConfigured" class="text-sm text-red-600 dark:text-red-400" role="alert">
+    <p v-if="active && settingsReady && !captchaConfigured" class="text-sm text-red-600 dark:text-red-400" role="alert">
       {{ t('checkin.verificationUnavailable') }}
     </p>
     <div v-else-if="active && !settingsReady" class="space-y-2" role="status">
@@ -42,7 +42,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
+import CaptchaChallenge, { type ActionCaptchaResult } from '@/components/CaptchaChallenge.vue'
 import { useAppStore } from '@/stores/app'
 import type { CheckinCaptchaProof } from '../api/checkin'
 
@@ -73,15 +73,15 @@ const captchaEnabled = computed(() => turnstileEnabled.value || tencentEnabled.v
 const settingsReady = computed(() => settingsResolved.value && settings.value !== null)
 const settingsLoading = ref(false)
 const captchaConfigured = computed(() => {
-  if (turnstileEnabled.value) return Boolean(turnstileSiteKey.value)
-  if (tencentEnabled.value) return Boolean(tencentAppId.value)
-  if (aliyunEnabled.value) return Boolean(aliyunSceneId.value && aliyunPrefix.value)
-  return true
+  if ([turnstileEnabled.value, tencentEnabled.value, aliyunEnabled.value].filter(Boolean).length !== 1) return false
+  if (turnstileEnabled.value) return Boolean(turnstileSiteKey.value.trim())
+  if (tencentEnabled.value) return Boolean(tencentAppId.value.trim())
+  if (aliyunEnabled.value) return Boolean(aliyunSceneId.value.trim() && aliyunPrefix.value.trim())
+  return false
 })
 const ready = computed(() => {
   if (!props.active) return false
   if (!settingsReady.value) return false
-  if (!captchaEnabled.value) return true
   if (!captchaConfigured.value) return false
   if (turnstileEnabled.value) return Boolean(token.value)
   return true
@@ -111,6 +111,8 @@ async function loadSettings(force: boolean): Promise<void> {
     const loaded = await appStore.fetchPublicSettings(force)
     if (requestSequence !== settingsRequestSequence || !props.active) return
     settingsResolved.value = loaded !== null && appStore.cachedPublicSettings !== null
+  } catch {
+    if (requestSequence === settingsRequestSequence) settingsResolved.value = false
   } finally {
     if (requestSequence === settingsRequestSequence) {
       settingsLoading.value = false
@@ -138,7 +140,7 @@ function handleError(): void {
 
 async function resolveProof(): Promise<CheckinCaptchaProof | null> {
   errorMessage.value = ''
-  if (!captchaEnabled.value) return {}
+  if (!props.active || !settingsReady.value) return null
   if (!captchaConfigured.value) {
     errorMessage.value = t('checkin.verificationUnavailable')
     return null
@@ -151,8 +153,16 @@ async function resolveProof(): Promise<CheckinCaptchaProof | null> {
     return { turnstile_token: token.value }
   }
 
-  const proof = await challengeRef.value?.verifyAction()
-  if (!proof) {
+  const requestSequence = settingsRequestSequence
+  let proof: ActionCaptchaResult | null | undefined
+  try {
+    proof = await challengeRef.value?.verifyAction()
+  } catch {
+    if (requestSequence === settingsRequestSequence && props.active) handleError()
+    return null
+  }
+  if (requestSequence !== settingsRequestSequence || !props.active || !settingsReady.value) return null
+  if (!proof?.token || (tencentEnabled.value && !proof.randstr)) {
     errorMessage.value = t('checkin.completeVerification')
     return null
   }

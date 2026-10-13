@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }))
 
 const appStore = vi.hoisted(() => ({
-  cachedPublicSettings: { checkin_blindbox_enabled: false } as Record<string, boolean>,
+  cachedPublicSettings: { checkin_blindbox_enabled: false } as Record<string, unknown>,
   fetchPublicSettings: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -59,12 +59,20 @@ const BaseDialogStub = defineComponent({
   props: { show: Boolean },
   template: '<section v-if="show"><slot /><footer><slot name="footer" /></footer></section>',
 })
+const CaptchaChallengeStub = defineComponent({
+  setup(_, { expose }) {
+    expose({ reset: vi.fn(), verifyAction: async () => ({ token: 'ticket', randstr: 'rand' }) })
+    return {}
+  },
+  template: '<div />',
+})
+const captchaProof = { tencent_captcha_ticket: 'ticket', tencent_captcha_randstr: 'rand' }
 
 function mountView() {
   return mount(CheckinView, {
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', missingWarn: false, fallbackWarn: false, messages: { en: {} } })],
-      stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub },
+      stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, CaptchaChallenge: CaptchaChallengeStub },
     },
   })
 }
@@ -72,7 +80,7 @@ function mountView() {
 describe('CheckinView feature visibility', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    appStore.cachedPublicSettings = { checkin_blindbox_enabled: false }
+    appStore.cachedPublicSettings = { checkin_blindbox_enabled: false, tencent_captcha_enabled: true, tencent_captcha_app_id: 'app-id' }
     appStore.fetchPublicSettings.mockImplementation(async () => appStore.cachedPublicSettings)
     Object.assign(checkinStore.status, {
       enabled: true,
@@ -136,7 +144,7 @@ describe('CheckinView feature visibility', () => {
     expect(checkinStore.fetchStatus).toHaveBeenCalledTimes(2)
   })
 
-  it('shows a failed normal check-in and retries the same action', async () => {
+  it('shows a failed normal check-in and reopens the verification dialog', async () => {
     checkinStore.actionError = new Error('normal check-in failed')
 
     const wrapper = mountView()
@@ -145,11 +153,12 @@ describe('CheckinView feature visibility', () => {
     expect(wrapper.text()).toContain('normal check-in failed')
     await wrapper.get('[data-testid="checkin-action-retry"]').trigger('click')
     await flushPromises()
-    expect(checkinStore.doCheckin).toHaveBeenCalledTimes(1)
-    expect(checkinStore.doCheckin).toHaveBeenCalledWith({})
+    expect(checkinStore.doCheckin).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="normal-checkin-confirm"]').exists()).toBe(true)
   })
 
-  it('submits a lucky check-in directly after entering an amount', async () => {
+  it('keeps lucky check-in disabled when captcha is unavailable', async () => {
+    appStore.cachedPublicSettings = { checkin_blindbox_enabled: false }
     checkinStore.status.enabled = false
     checkinStore.status.luck_enabled = true
     checkinStore.normalEnabled = false
@@ -164,10 +173,9 @@ describe('CheckinView feature visibility', () => {
     expect(wrapper.get('[data-testid="luck-risk-notice"]').text()).toContain('checkin.luckRiskNotice')
     expect(wrapper.get('[data-testid="luck-risk-balance"]').text()).toContain('checkin.luckRiskBalance')
     await wrapper.get('[data-testid="luck-bet-input"]').setValue('4')
-    await wrapper.get('[data-testid="luck-submit"]').trigger('click')
-    expect(checkinStore.doLuckCheckin).toHaveBeenCalledOnce()
-    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(4, false, {})
-    expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success')
+    expect(wrapper.get('[data-testid="luck-submit"]').attributes('disabled')).toBeDefined()
+    expect(checkinStore.doLuckCheckin).not.toHaveBeenCalled()
+    expect(appStore.showSuccess).not.toHaveBeenCalled()
   })
 
   it('resolves MAX against the current server balance', async () => {
@@ -185,8 +193,9 @@ describe('CheckinView feature visibility', () => {
     await flushPromises()
     await wrapper.get('[data-testid="luck-bet-max"]').trigger('click')
     await wrapper.get('[data-testid="luck-submit"]').trigger('click')
-
-    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(81058106150981.25, true, {})
+    await flushPromises()
+    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(81058106150981.25, true, captchaProof)
+    expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success')
   })
 
   it('returns to strict manual mode after editing a MAX amount', async () => {
@@ -205,11 +214,11 @@ describe('CheckinView feature visibility', () => {
     await wrapper.get('[data-testid="luck-bet-max"]').trigger('click')
     await wrapper.get('[data-testid="luck-bet-input"]').setValue('42')
     await wrapper.get('[data-testid="luck-submit"]').trigger('click')
-
-    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(42, false, {})
+    await flushPromises()
+    expect(checkinStore.doLuckCheckin).toHaveBeenCalledWith(42, false, captchaProof)
   })
 
-  it('shows the shared success toast after a normal check-in', async () => {
+  it('opens the normal verification dialog instead of sending an empty proof', async () => {
     checkinStore.doCheckin.mockResolvedValue({ reward_amount: 1, streak_days: 1, checked_at: '2026-07-20', checkin_type: 'normal' })
 
     const wrapper = mountView()
@@ -220,6 +229,11 @@ describe('CheckinView feature visibility', () => {
     await normalButton!.trigger('click')
     await flushPromises()
 
+    expect(checkinStore.doCheckin).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="normal-checkin-confirm"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="normal-checkin-confirm"]').trigger('click')
+    await flushPromises()
+    expect(checkinStore.doCheckin).toHaveBeenCalledWith(captchaProof)
     expect(appStore.showSuccess).toHaveBeenCalledWith('checkin.success')
   })
 

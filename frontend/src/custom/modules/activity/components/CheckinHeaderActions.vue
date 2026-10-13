@@ -57,18 +57,8 @@ const user = computed(() => authStore.user)
 const showLuckDialog = ref(false)
 const showNormalDialog = ref(false)
 
-function captchaEnabled(settings: Record<string, unknown> | null): boolean {
-  return settings?.turnstile_enabled === true || settings?.tencent_captcha_enabled === true || settings?.aliyun_captcha_enabled === true
-}
-
-async function submitNormalCheckin(): Promise<void> {
-  const settings = await appStore.fetchPublicSettings(true)
-  if (!settings || captchaEnabled(settings as Record<string, unknown>)) {
-    showNormalDialog.value = true
-    return
-  }
-  const result = await checkinStore.doCheckin({})
-  if (result) handleCheckinSuccess(result)
+function submitNormalCheckin(): void {
+  showNormalDialog.value = true
 }
 
 function handleCheckinSuccess(result: CheckinResult) {

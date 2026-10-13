@@ -27,7 +27,7 @@ const (
 
 var (
 	ErrCheckinRateLimited           = infraerrors.TooManyRequests("CHECKIN_RATE_LIMITED", "too many check-in attempts; please try again later")
-	ErrCheckinAutomationSuspected   = infraerrors.TooManyRequests("CHECKIN_AUTOMATION_SUSPECTED", "check-in requires a different interaction")
+	ErrCheckinAutomationSuspected   = infraerrors.TooManyRequests("CHECKIN_AUTOMATION_SUSPECTED", "check-in temporarily limited due to suspicious activity; please try again later")
 	ErrCheckinProtectionUnavailable = infraerrors.ServiceUnavailable(
 		"CHECKIN_PROTECTION_UNAVAILABLE",
 		"check-in protection is temporarily unavailable",
@@ -53,11 +53,10 @@ type ProtectionLimiter interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration) (LimitResult, error)
 }
 
-// CadenceRiskStore detects high-confidence, near-exact daily automation for a
-// single account. It is advisory risk control, not an IP/User-Agent quota or
-// a permanent account ban.
+// CadenceRiskStore returns the remaining account cooldown when both daily
+// cadence and rejected probe bursts indicate automation. It never bans users.
 type CadenceRiskStore interface {
-	Suspicious(ctx context.Context, userID int64, now time.Time) (bool, error)
+	Check(ctx context.Context, userID int64, now time.Time) (time.Duration, error)
 }
 
 type CheckinProtector interface {
@@ -101,17 +100,20 @@ func (p *Protector) Verify(ctx context.Context, userID int64, remoteIP string, p
 			return err
 		}
 	}
-	if err := p.captcha.VerifyCaptchaForAction(ctx, proof, remoteIP, checkinCaptchaAction); err != nil {
-		return err
-	}
 	if p.cadenceRisk != nil {
-		suspicious, err := p.cadenceRisk.Suspicious(ctx, userID, time.Now().UTC())
+		retryAfter, err := p.cadenceRisk.Check(ctx, userID, time.Now().UTC())
 		if err != nil {
 			return ErrCheckinProtectionUnavailable.WithCause(err)
 		}
-		if suspicious {
-			return ErrCheckinAutomationSuspected
+		if retryAfter > 0 {
+			appErr := ErrCheckinAutomationSuspected.WithMetadata(map[string]string{
+				"retry_after_seconds": strconv.FormatInt(roundedSeconds(retryAfter), 10),
+			})
+			return &rateLimitError{err: appErr, retryAfter: retryAfter}
 		}
+	}
+	if err := p.captcha.VerifyCaptchaForAction(ctx, proof, remoteIP, checkinCaptchaAction); err != nil {
+		return err
 	}
 	if ipIdentity == "" {
 		return nil

@@ -138,6 +138,64 @@ func TestHandlerCheckinStopsBeforeRewardWhenProtectionFails(t *testing.T) {
 	require.Zero(t, serviceStub.checkinUserID)
 }
 
+func TestHandlerLuckCheckinStopsBeforeRewardWhenProtectionFails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	serviceStub := &handlerServiceStub{}
+	protectorStub := &handlerProtectorStub{err: &rateLimitError{
+		err:        ErrCheckinAutomationSuspected,
+		retryAfter: 24 * time.Hour,
+	}}
+	router := gin.New()
+	handler := NewHandler(serviceStub, nil, protectorStub)
+	router.POST("/checkin/luck", func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+		handler.LuckCheckin(c)
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/checkin/luck", strings.NewReader(`{"bet_amount":2.5,"use_max_balance":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	writer := httptest.NewRecorder()
+	router.ServeHTTP(writer, request)
+
+	require.Equal(t, http.StatusTooManyRequests, writer.Code)
+	require.Equal(t, "86400", writer.Header().Get("Retry-After"))
+	require.Zero(t, serviceStub.luckUserID)
+}
+
+func TestHandlerAutomationCooldownPrecedesBothRewards(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range []string{"/checkin", "/checkin/luck"} {
+		t.Run(path, func(t *testing.T) {
+			serviceStub := &handlerServiceStub{}
+			captcha := &captchaVerifierStub{}
+			protector, err := NewProtector(captcha, &protectionLimiterStub{}, cadenceRiskStub{retryAfter: time.Hour + time.Millisecond})
+			require.NoError(t, err)
+			handler := NewHandler(serviceStub, nil, protector)
+			router := gin.New()
+			router.POST(path, func(c *gin.Context) {
+				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+				if path == "/checkin" {
+					handler.Checkin(c)
+				} else {
+					handler.LuckCheckin(c)
+				}
+			})
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"bet_amount":2.5,"turnstile_token":"unused-proof"}`))
+			request.Header.Set("Content-Type", "application/json")
+			writer := httptest.NewRecorder()
+			router.ServeHTTP(writer, request)
+
+			require.Equal(t, http.StatusTooManyRequests, writer.Code)
+			require.Equal(t, "3601", writer.Header().Get("Retry-After"))
+			require.Contains(t, writer.Body.String(), "CHECKIN_AUTOMATION_SUSPECTED")
+			require.Contains(t, writer.Body.String(), `"retry_after_seconds":"3601"`)
+			require.Zero(t, serviceStub.checkinUserID)
+			require.Zero(t, serviceStub.luckUserID)
+			require.Empty(t, captcha.expectedAction)
+		})
+	}
+}
+
 func TestHandlerLuckCheckinForwardsAuthenticatedRequest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stub := &handlerServiceStub{}

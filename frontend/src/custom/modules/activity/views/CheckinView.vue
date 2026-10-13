@@ -490,19 +490,9 @@ async function handleNormalSuccess() {
   await Promise.all(refreshes)
 }
 
-function captchaEnabled(settings: Record<string, unknown> | null): boolean {
-  return settings?.turnstile_enabled === true || settings?.tencent_captcha_enabled === true || settings?.aliyun_captcha_enabled === true
-}
-
-async function submitNormal() {
+function submitNormal() {
   lastAction.value = 'normal'
-  const settings = await appStore.fetchPublicSettings(true)
-  if (!settings || captchaEnabled(settings as Record<string, unknown>)) {
-    showNormalModal.value = true
-    return
-  }
-  const result = await checkinStore.doCheckin({})
-  if (result) await handleNormalSuccess()
+  showNormalModal.value = true
 }
 
 function openLuckDialog() {
