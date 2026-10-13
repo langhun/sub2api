@@ -12,7 +12,7 @@
 
     <!-- Main Content Area -->
     <div
-      class="relative min-h-screen min-w-0 max-w-full overflow-x-clip transition-all duration-300"
+      class="app-main-content relative min-h-screen min-w-0 max-w-full overflow-x-clip transition-all duration-300"
       style="position: relative; z-index: 10;"
       :class="[
         sidebarCollapsed

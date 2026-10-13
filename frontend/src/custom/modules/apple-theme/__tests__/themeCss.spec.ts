@@ -8,6 +8,7 @@ const inlineCodeRules: postcss.Rule[] = []
 const transparentTextSurfaceRules: postcss.Rule[] = []
 const usageTooltipRules: postcss.Rule[] = []
 const denseContentRules: postcss.Rule[] = []
+const floatingSidebarRules: postcss.Rule[] = []
 postcss.parse(themeCss).walkRules((rule) => {
   if (rule.selector.includes('code:not(pre code)')) inlineCodeRules.push(rule)
   if (rule.selector.includes('.dimension-cell') && rule.selector.includes('.summary-value')) {
@@ -15,6 +16,7 @@ postcss.parse(themeCss).walkRules((rule) => {
   }
   if (rule.selector.includes('.usage-detail-tooltip-panel')) usageTooltipRules.push(rule)
   if (rule.selector.includes('[data-glass-content]')) denseContentRules.push(rule)
+  if (rule.selector.includes('.sidebar') && rule.selector.includes('html[data-theme="apple"]')) floatingSidebarRules.push(rule)
 })
 
 describe('dense glass content', () => {
@@ -149,5 +151,27 @@ describe('glass usage detail tooltip', () => {
     expect(background?.value).toBe('rgb(18 27 40 / 96%)')
     expect(background?.important).toBe(true)
     expect(surfaceRule?.nodes.some(node => node.type === 'decl' && node.prop === 'backdrop-filter')).toBe(true)
+  })
+})
+
+describe('floating glass sidebar', () => {
+  it('gives desktop navigation its own rounded surface and content clearance', () => {
+    expect(themeCss).toContain('@media (min-width: 1024px)')
+    expect(floatingSidebarRules.length).toBeGreaterThanOrEqual(2)
+    const sidebarRule = floatingSidebarRules.find(rule => {
+      let hasTop = false
+      rule.walkDecls('top', () => { hasTop = true })
+      return rule.selector.includes('html[data-theme="apple"] .sidebar') &&
+        rule.selector.includes('html[data-glass] .sidebar') &&
+        hasTop
+    })
+    expect(sidebarRule).toBeDefined()
+    const declarations = new Map<string, string>()
+    sidebarRule?.walkDecls(declaration => declarations.set(declaration.prop, declaration.value))
+    expect(declarations.get('top')).toBe('12px')
+    expect(declarations.get('bottom')).toBe('12px')
+    expect(declarations.get('border-radius')).toBe('22px')
+    expect(declarations.get('backdrop-filter')).toContain('blur(26px)')
+    expect(themeCss).toContain('margin-left: calc(var(--app-sidebar-width) + 24px) !important')
   })
 })
