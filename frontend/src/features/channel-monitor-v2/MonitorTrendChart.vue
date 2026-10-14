@@ -1,6 +1,6 @@
 <template>
   <section
-    class="card flex min-h-[360px] flex-col overflow-hidden !rounded-3xl !border-0 !p-6 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700"
+    class="card flex min-h-[360px] flex-col overflow-hidden !rounded-3xl !border-0 !p-6 shadow-sm"
   >
     <div class="card-header mb-4 flex shrink-0 flex-wrap items-start justify-between gap-3 !border-0 !p-0">
       <div class="min-w-0">
@@ -19,15 +19,15 @@
           <span class="h-2 w-2 rounded-full bg-red-500"></span>{{ t('channelMonitorV2.chart.errorLegend') }}
         </span>
         <span class="flex shrink-0 items-center gap-1">
-          <span class="h-2 w-2 rounded-full bg-emerald-500"></span>{{ t('channelMonitorV2.chart.cacheLegend') }}
+          <span class="h-2 w-2 rounded-full" style="background: var(--ui-fluid-1, #70a9a4)"></span>{{ t('channelMonitorV2.chart.cacheLegend') }}
         </span>
         <span class="flex shrink-0 items-center gap-1">
-          <span class="h-2 w-2 rounded-full bg-sky-500"></span>{{ t('channelMonitorV2.chart.ttftLegend') }}
+          <span class="h-2 w-2 rounded-full" style="background: var(--ui-primary, #0071e3)"></span>{{ t('channelMonitorV2.chart.ttftLegend') }}
         </span>
         <span class="badge badge-gray shrink-0">{{ bucketLabel }}</span>
         <button
           type="button"
-          class="inline-flex shrink-0 items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+          class="btn-secondary inline-flex shrink-0 items-center rounded-lg border-0 px-2 py-1 text-[11px] font-semibold disabled:opacity-50"
           :disabled="!zoomed"
           @click="resetChartZoom"
         >
@@ -103,6 +103,27 @@ const zoomed = computed(() => isZoomed(zoom.value))
 const { effectiveMode } = useTheme()
 const isDark = computed(() => effectiveMode.value === 'dark')
 
+function cssColor(name: string, fallback: string) {
+  if (typeof window === 'undefined') return fallback
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+}
+
+function rgba(color: string, alpha: number) {
+  const hex = color.replace('#', '')
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return color
+  const value = Number.parseInt(hex, 16)
+  return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`
+}
+
+const palette = computed(() => {
+  const primary = cssColor('--ui-primary', isDark.value ? '#2997ff' : '#0071e3')
+  const aqua = cssColor('--ui-fluid-1', isDark.value ? '#356b78' : '#70a9a4')
+  const text = cssColor('--ui-muted', isDark.value ? '#b8b8c0' : '#6e6e73')
+  const surface = cssColor('--ui-surface-strong', isDark.value ? '#22262f' : '#ffffff')
+  const grid = isDark.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)'
+  return { primary, aqua, text, surface, grid }
+})
+
 const bucketLabel = computed(() => {
   const seconds = props.coverage?.bucket_seconds || 60
   const minutes = seconds / 60
@@ -153,8 +174,8 @@ const chartData = computed(() => {
       {
         label: t('channelMonitorV2.chart.cacheDataset'),
         data: cacheRates,
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.08)',
+        borderColor: palette.value.aqua,
+        backgroundColor: rgba(palette.value.aqua, 0.12),
         yAxisID: 'yPct',
         tension: 0.4,
         cubicInterpolationMode: 'monotone' as const,
@@ -167,8 +188,8 @@ const chartData = computed(() => {
       {
         label: t('channelMonitorV2ActiveProbes.display.latencyDataset'),
         data: latencyP50,
-        borderColor: '#0ea5e9',
-        backgroundColor: 'rgba(14, 165, 233, 0.08)',
+        borderColor: palette.value.primary,
+        backgroundColor: rgba(palette.value.primary, 0.10),
         yAxisID: 'yLatency',
         tension: 0.4,
         cubicInterpolationMode: 'monotone' as const,
@@ -213,11 +234,10 @@ function smoothTrend(values: Array<number | null>): Array<number | null> {
 }
 
 const chartOptions = computed(() => {
-  const text = isDark.value ? '#9ca3af' : '#6b7280'
-  const grid = isDark.value ? '#374151' : '#f3f4f6'
-  const tooltipBg = isDark.value ? '#1f2937' : '#ffffff'
-  const tooltipTitle = isDark.value ? '#f3f4f6' : '#111827'
-  const tooltipBody = isDark.value ? '#d1d5db' : '#4b5563'
+  const { text, grid, surface } = palette.value
+  const tooltipBg = surface
+  const tooltipTitle = cssColor('--ui-text', isDark.value ? '#f5f5f7' : '#1d1d1f')
+  const tooltipBody = text
   return {
     responsive: true,
     maintainAspectRatio: false,
@@ -268,12 +288,12 @@ const chartOptions = computed(() => {
         position: 'right' as const,
         min: 0,
         ticks: {
-          color: '#0ea5e9',
+          color: palette.value.primary,
           font: { size: 10 },
           callback: (v: string | number) => formatMonitorMs(Number(v)),
         },
         grid: { display: false },
-        title: { display: true, text: t('channelMonitorV2ActiveProbes.display.latencyAxis'), color: '#0ea5e9', font: { size: 11 } },
+        title: { display: true, text: t('channelMonitorV2ActiveProbes.display.latencyAxis'), color: palette.value.primary, font: { size: 11 } },
       },
     },
   }

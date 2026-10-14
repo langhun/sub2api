@@ -74,17 +74,28 @@ import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import type { TrendDataPoint, ModelStat } from '@/types'
 import { formatCostFixed as formatCost, formatNumberLocaleString as formatNumber, formatTokensK as formatTokens } from '@/utils/format'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler } from 'chart.js'
+import { useTheme } from '@/custom/modules/apple-theme/useTheme'
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler)
 
 const props = defineProps<{ loading: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[] }>()
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
 const { t } = useI18n()
+const { effectiveMode } = useTheme()
+
+const chartPalette = computed(() => {
+  const dark = effectiveMode.value === 'dark'
+  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
+  const primary = read('--ui-primary', dark ? '#2997ff' : '#0071e3')
+  const aqua = read('--ui-fluid-1', dark ? '#356b78' : '#70a9a4')
+  return [primary, aqua, '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#5b9bd5', '#84cc16']
+})
 
 const modelData = computed(() => !props.models?.length ? null : {
   labels: props.models.map((m: ModelStat) => m.model),
   datasets: [{
     data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
+    backgroundColor: chartPalette.value,
   }]
 })
 
