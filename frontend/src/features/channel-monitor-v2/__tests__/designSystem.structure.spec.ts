@@ -28,7 +28,7 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('clearFilters')
     expect(src).toContain('healthModeOptions')
     expect(src).toContain("'cache'")
-    // Ops elevation: rounded-3xl + ring surfaces
+    // Ops elevation: rounded-3xl ring surface
     expect(src).toContain('rounded-3xl')
     expect(src).toContain('ring-1 ring-gray-900/5')
     // Overview-first KPI strip before primary viz
@@ -72,7 +72,8 @@ describe('channel-monitor-v2 design system structure', () => {
     const src = read('features/channel-monitor-v2/MonitorTrendChart.vue')
     expect(src).toContain('class="card')
     expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    expect(src).not.toContain('ring-1 ring-gray-900/5')
+    expect(src).toContain('btn-secondary')
     expect(src).toContain('EmptyState')
     expect(src).toContain('min-h-[360px]')
   })
