@@ -171,7 +171,38 @@ describe('floating glass sidebar', () => {
     expect(declarations.get('top')).toBe('12px')
     expect(declarations.get('bottom')).toBe('12px')
     expect(declarations.get('border-radius')).toBe('22px')
-    expect(declarations.get('backdrop-filter')).toContain('blur(26px)')
+    expect(declarations.get('backdrop-filter')).toContain('blur(var(--glass-blur))')
     expect(themeCss).toContain('margin-left: calc(var(--app-sidebar-width) + 24px) !important')
+  })
+})
+
+describe('shared glass controls', () => {
+  it('uses the c3api semantic palette for buttons, inputs, and custom routing controls', () => {
+    expect(themeCss).toContain('background: var(--ui-primary) !important;')
+    expect(themeCss).toContain('background-image: none !important;')
+    expect(themeCss).toContain('border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;')
+    expect(themeCss).toContain(':is(.routing-panel, .key-routing-cell)')
+    expect(themeCss).toContain('--primary-color: var(--ui-primary);')
+  })
+
+  it('uses the same blue semantic accent for active navigation and selection controls', () => {
+    expect(themeCss).toContain('background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-subglass)) !important;')
+    expect(themeCss).toContain('color: var(--ui-primary) !important;')
+    expect(themeCss).toContain('border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;')
+  })
+
+  it('defines c3api light and dark semantic tokens without using the default indigo palette', () => {
+    expect(themeCss).toContain('--ui-bg: #f4f8fd;')
+    expect(themeCss).toContain('--ui-primary: #0071e3;')
+    expect(themeCss).toContain('--ui-primary-strong: #0066cc;')
+    expect(themeCss).toContain('--ui-bg: #0c121b;')
+    expect(themeCss).toContain('--ui-primary: #2997ff;')
+    expect(themeCss).toContain('--ui-primary-strong: #3aa1ff;')
+  })
+
+  it('normalizes legacy Tailwind primary utilities used by feature-local controls', () => {
+    expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
+    expect(themeCss).toContain('.text-primary-300, .text-primary-400')
+    expect(themeCss).toContain('.border-primary-200, .border-primary-300')
   })
 })

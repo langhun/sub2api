@@ -476,12 +476,12 @@ onBeforeUnmount(() => {
 .payment-result-page {
   position: relative;
   z-index: 1;
-  background: #f9fafb;
+  background: transparent;
   color: var(--ui-text, #1d1d1f);
 }
 
 .dark .payment-result-page {
-  background: #111827;
+  background: transparent;
 }
 
 .payment-result-shell {
@@ -490,12 +490,15 @@ onBeforeUnmount(() => {
 }
 
 .payment-result-details {
-  background: #fff;
+  background: var(--ui-surface-strong, rgb(255 255 255 / 92%));
   color: var(--ui-text, #1d1d1f);
-  box-shadow: 0 8px 24px rgb(15 23 42 / 8%);
+  border-radius: 14px;
+  box-shadow: var(--ui-shadow, 0 8px 24px rgb(15 23 42 / 8%));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
 }
 
 .dark .payment-result-details {
-  background: #1f2937;
+  background: var(--ui-surface-strong, rgb(34 38 47 / 72%));
 }
 </style>

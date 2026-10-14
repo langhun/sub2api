@@ -235,20 +235,20 @@ html[data-glass].dark .sidebar {
     bottom: 12px !important;
     left: 12px !important;
     height: calc(100vh - 24px) !important;
-    border: 1px solid rgb(255 255 255 / 34%) !important;
+    border: 1px solid rgba(19, 45, 83, 0.26) !important;
     border-radius: 22px !important;
-    background: rgb(236 249 248 / 72%) !important;
-    box-shadow: 0 18px 42px rgb(19 45 83 / 14%), inset 0 1px 0 rgb(255 255 255 / 58%) !important;
-    backdrop-filter: blur(26px) saturate(130%) !important;
-    -webkit-backdrop-filter: blur(26px) saturate(130%) !important;
+    background: var(--ui-surface) !important;
+    box-shadow: var(--ui-shadow) !important;
+    backdrop-filter: blur(var(--glass-blur)) saturate(115%) !important;
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(115%) !important;
     isolation: isolate;
   }
 
   html[data-theme="apple"].dark .sidebar,
   html[data-glass].dark .sidebar {
-    border-color: rgb(148 180 220 / 18%) !important;
-    background: rgb(18 28 42 / 84%) !important;
-    box-shadow: 0 20px 48px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 9%) !important;
+    border-color: rgba(148, 180, 220, 0.32) !important;
+    background: var(--ui-surface) !important;
+    box-shadow: var(--ui-shadow) !important;
   }
 
   html[data-theme="apple"] .app-main-content,
@@ -282,43 +282,92 @@ html[data-glass] .sidebar-link {
   padding: 0 12px !important;
   font-size: 14px !important;
   font-weight: 500 !important;
-  color: #6e6e73 !important;
+  color: var(--ui-control-muted) !important;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
 html[data-theme="apple"]:not(.dark) .sidebar-link:hover,
 html[data-glass]:not(.dark) .sidebar-link:hover {
-  background: #0000000a !important;
-  color: #1d1d1f !important;
+  background: color-mix(in srgb, var(--ui-primary) 7%, transparent) !important;
+  color: var(--ui-primary) !important;
 }
 
 html[data-theme="apple"]:not(.dark) .sidebar-link-active,
 html[data-glass]:not(.dark) .sidebar-link-active {
-  background: #ffffffe0 !important;
-  color: #1d1d1f !important;
-  box-shadow: 0 1px 3px #0000000f !important;
+  background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-subglass)) !important;
+  color: var(--ui-primary) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 48%), 0 1px 3px rgb(19 45 83 / 8%) !important;
   font-weight: 600 !important;
 }
 
 /* 深色模式菜单项 - 100% 像素级对齐图 1 DaiGua！ */
 html[data-theme="apple"].dark .sidebar-link,
 html[data-glass].dark .sidebar-link {
-  color: #a1a1a6 !important;
+  color: var(--ui-control-muted) !important;
   font-weight: 500 !important;
 }
 
 html[data-theme="apple"].dark .sidebar-link:hover,
 html[data-glass].dark .sidebar-link:hover {
-  background: #ffffff12 !important;
-  color: #f5f5f7 !important;
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
+  color: var(--ui-primary) !important;
 }
 
 html[data-theme="apple"].dark .sidebar-link-active,
 html[data-glass].dark .sidebar-link-active {
-  background: #ffffff1c !important;
-  color: #ffffff !important;
-  box-shadow: 0 1px 3px #02060e38 !important;
+  background: color-mix(in srgb, var(--ui-primary) 18%, var(--ui-subglass)) !important;
+  color: var(--ui-primary) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 3px rgb(2 6 14 / 24%) !important;
   font-weight: 600 !important;
+}
+
+/* Shared controls follow c3api's semantic palette instead of the legacy
+   gradient and slate utility colors from the default theme. */
+:is(html[data-theme="apple"], html[data-glass]) .btn-primary {
+  background: var(--ui-primary) !important;
+  background-image: none !important;
+  color: #fff !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--ui-primary) 24%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .btn-primary:hover:not(:disabled) {
+  background: var(--ui-primary-strong) !important;
+  background-image: none !important;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--ui-primary) 30%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .btn-secondary {
+  background: var(--ui-subglass) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+  color: var(--ui-control-text) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .btn-secondary:hover:not(:disabled) {
+  background: var(--ui-subglass-hover) !important;
+  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .btn-ghost {
+  background: transparent !important;
+  color: var(--ui-control-muted) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .btn-ghost:hover:not(:disabled) {
+  background: var(--ui-subglass) !important;
+  color: var(--ui-control-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger) {
+  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger):focus {
+  border-color: var(--ui-primary) !important;
 }
 
 html[data-theme="apple"] .sidebar-section-title,
@@ -453,7 +502,7 @@ html[data-glass] .select-trigger {
   background: var(--ui-subglass) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
-  border: none !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
   color: var(--ui-text) !important;
   border-radius: 10px !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
@@ -495,7 +544,7 @@ html[data-glass] textarea:focus,
 html[data-glass] .date-picker-trigger:focus,
 html[data-glass] .select-trigger:focus {
   border-color: var(--ui-primary) !important;
-  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.22) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 22%, transparent) !important;
   outline: none !important;
 }
 
@@ -517,14 +566,13 @@ html[data-glass] .select-trigger:focus {
 :is(html[data-theme="apple"], html[data-glass]) *:focus-visible {
   outline: 2px solid var(--ui-primary) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px rgba(41, 151, 255, 0.25) !important;
-  border-radius: 4px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-primary) 25%, transparent) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]).dark *:focus-visible {
   outline: 2px solid var(--ui-primary) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px rgba(41, 151, 255, 0.35) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-primary) 32%, transparent) !important;
 }
 
 /* 按钮焦点状态特殊处理 */
@@ -568,14 +616,8 @@ html[data-glass] .select-trigger:focus {
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .btn-secondary {
-  background: var(--ui-subglass) !important;
-  border-color: transparent !important;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .btn-secondary:hover:not(:disabled) {
-  background: var(--ui-subglass-hover) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .pagination-bar {
@@ -640,7 +682,7 @@ html[data-glass] [role="listbox"] {
 html[data-theme="apple"] .select-trigger,
 html[data-glass] .select-trigger {
   background: var(--ui-subglass) !important;
-  border: none !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
   color: var(--ui-control-text) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%) !important;
 }
@@ -650,7 +692,7 @@ html[data-theme="apple"] .select-trigger-open,
 html[data-glass] .select-trigger:hover:not(:disabled),
 html[data-glass] .select-trigger-open {
   background: var(--ui-subglass-hover) !important;
-  border: none !important;
+  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
 }
 
 html[data-theme="apple"] .select-dropdown-portal,
@@ -920,11 +962,43 @@ html[data-glass].dark code:not(pre code) {
    Dense admin content shares one surface; controls retain their own contrast.
    ============================================================================ */
 :is(html[data-theme="apple"], html[data-glass]):not(.dark) [data-glass-content] {
-  --ui-surface: rgb(255 255 255 / 32%);
-  --ui-subglass: rgb(255 255 255 / 40%);
+  --ui-surface: rgb(255 255 255 / 42%);
+  --ui-subglass: rgb(255 255 255 / 45%);
   --ui-subglass-hover: rgb(255 255 255 / 58%);
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 10px 30px rgb(19 45 83 / 9%);
   --ui-content-muted: #465565;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .key-editor-form .input:focus {
+  border-color: var(--ui-primary) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 20%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .key-editor-footer .btn-primary {
+  background: var(--ui-primary) !important;
+  background-image: none !important;
+  color: #fff !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .key-editor-footer .btn-primary:hover:not(:disabled) {
+  background: var(--ui-primary-strong) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.routing-panel, .key-routing-cell) {
+  --primary-color: var(--ui-primary);
+  --primary-hover: var(--ui-primary-strong);
+  --bg-primary: var(--ui-subglass);
+  --bg-secondary: var(--ui-surface-subtle);
+  --text-primary: var(--ui-text);
+  --text-secondary: var(--ui-muted);
+  --border-color: color-mix(in srgb, var(--ui-text) 18%, transparent);
+  --error-bg: color-mix(in srgb, #dc2626 10%, transparent);
+  --error-border: color-mix(in srgb, #dc2626 35%, transparent);
+  --error-text: #b91c1c;
+}
+
+:is(html[data-theme="apple"], html[data-glass]).dark :is(.routing-panel, .key-routing-cell) {
+  --error-text: #ffb4ab;
 }
 
 :is(html[data-theme="apple"], html[data-glass]).dark [data-glass-content] {
@@ -1285,6 +1359,48 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
 }
 
 .chart-segments > button:focus-visible {
-  outline: 2px solid var(--ui-primary, #14b8a6);
+  outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
+}
+
+/* Tailwind utility controls are used by older and feature-local views. Keep
+   their primary actions on the same c3api blue semantic scale as .btn-* so a
+   route cannot silently reintroduce the legacy indigo/teal palette. */
+:is(html[data-theme="apple"], html[data-glass]) :is(
+  .bg-primary-500,
+  .bg-primary-600,
+  .bg-primary-700,
+  [class~="hover:bg-primary-500"],
+  [class~="hover:bg-primary-600"],
+  [class~="hover:bg-primary-700"]
+) {
+  background-image: none !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-500, .bg-primary-600) {
+  background-color: var(--ui-primary) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-700, [class~="hover:bg-primary-700"]:hover, [class~="hover:bg-primary-600"]:hover) {
+  background-color: var(--ui-primary-strong) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is([class~="hover:bg-primary-500"]:hover, [class~="hover:bg-primary-600"]:hover) {
+  background-color: var(--ui-primary-strong) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-50, .bg-primary-100, .bg-primary-200) {
+  background-color: color-mix(in srgb, var(--ui-primary) 10%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.text-primary-300, .text-primary-400, .text-primary-500, .text-primary-600, .text-primary-700, .text-primary-800, .text-primary-900) {
+  color: var(--ui-primary) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.border-primary-200, .border-primary-300, .border-primary-400, .border-primary-500, .border-primary-600, .border-primary-700) {
+  border-color: color-mix(in srgb, var(--ui-primary) 42%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .ring-primary-600) {
+  --tw-ring-color: color-mix(in srgb, var(--ui-primary) 28%, transparent) !important;
 }
