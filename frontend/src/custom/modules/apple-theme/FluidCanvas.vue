@@ -30,9 +30,10 @@ const LIGHT_PARAMS: FluidParams = {
   shapeScale: 10,
   offsetX: 0,
   offsetY: 65,
-  color1: '#4A9E8E',
-  color2: '#7EC8BB',
-  color3: '#E0F2EF',
+  // Aqua remains a low-saturation environmental tint; Apple blue owns actions.
+  color1: '#70A9A4',
+  color2: '#A9D5D0',
+  color3: '#E5F2F0',
 }
 
 const DARK_PARAMS: FluidParams = {
@@ -53,8 +54,8 @@ const DARK_PARAMS: FluidParams = {
   shapeScale: 10,
   offsetX: 0,
   offsetY: 65,
-  color1: '#1E3A5F',
-  color2: '#2A4A7A',
+  color1: '#24485D',
+  color2: '#356B78',
   color3: '#0C121B',
 }
 

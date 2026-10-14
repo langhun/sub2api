@@ -10,6 +10,14 @@
   --ui-muted: #6b7280;
   --ui-primary: #2563eb;
   --ui-primary-strong: #1d4ed8;
+  /* Aqua is an ambient tint only; controls stay on Apple's blue semantic scale. */
+  --ui-fluid-1: #70a9a4;
+  --ui-fluid-2: #a9d5d0;
+  --ui-fluid-3: #e5f2f0;
+  --ui-success: #16876f;
+  --ui-warning: #b7791f;
+  --ui-danger: #c93434;
+  --ui-info: #0071e3;
   --ui-surface: rgb(255 255 255 / 92%);
   --ui-surface-strong: rgb(255 255 255 / 98%);
   --ui-surface-subtle: rgb(248 250 252 / 96%);
@@ -36,6 +44,13 @@ html[data-glass]:not(.dark) {
   --ui-muted: #6e6e73;
   --ui-primary: #0071e3;
   --ui-primary-strong: #0066cc;
+  --ui-fluid-1: #70a9a4;
+  --ui-fluid-2: #a9d5d0;
+  --ui-fluid-3: #e5f2f0;
+  --ui-success: #16876f;
+  --ui-warning: #a96817;
+  --ui-danger: #c93434;
+  --ui-info: #0071e3;
 
   --ui-surface: rgb(255 255 255 / 42%);
   --ui-surface-strong: rgb(255 255 255 / 66%);
@@ -67,6 +82,13 @@ html[data-glass].dark {
   --ui-muted: #b8b8c0;
   --ui-primary: #2997ff;
   --ui-primary-strong: #3aa1ff;
+  --ui-fluid-1: #24485d;
+  --ui-fluid-2: #356b78;
+  --ui-fluid-3: #0c121b;
+  --ui-success: #63c7ad;
+  --ui-warning: #f0b35a;
+  --ui-danger: #ff6b63;
+  --ui-info: #2997ff;
 
   --ui-surface: rgb(34 38 47 / 42%);
   --ui-surface-strong: rgb(34 38 47 / 72%);
@@ -104,7 +126,7 @@ html[data-glass] body {
 }
 
 /* ==========================================================================
-   底层流体光影环境 (完全复刻 api.daigua.icu)
+   Ambient fluid lighting behind the application surfaces
    ========================================================================== */
 html[data-theme="apple"] [data-glass-ambient],
 html[data-glass] [data-glass-ambient] {
@@ -117,18 +139,18 @@ html[data-glass] [data-glass-ambient] {
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(760px 420px at 50% -8%, rgba(160, 200, 255, 0.26), transparent 70%),
-    linear-gradient(180deg, rgba(156, 193, 231, 0.22) 0%, rgba(156, 193, 231, 0) 38%),
-    radial-gradient(900px 420px at 50% 108%, rgba(156, 193, 231, 0.14), transparent 70%);
+    radial-gradient(760px 420px at 50% -8%, color-mix(in srgb, var(--ui-fluid-2) 20%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ui-fluid-1) 12%, transparent) 0%, transparent 38%),
+    radial-gradient(900px 420px at 50% 108%, color-mix(in srgb, var(--ui-fluid-3) 42%, transparent), transparent 70%);
   animation: glass-breathe 9s ease-in-out infinite alternate;
 }
 
 html[data-theme="apple"].dark [data-glass-ambient],
 html[data-glass].dark [data-glass-ambient] {
   background:
-    radial-gradient(760px 420px at 50% -8%, rgba(110, 165, 255, 0.13), transparent 70%),
-    linear-gradient(180deg, rgba(94, 143, 224, 0.13) 0%, rgba(94, 143, 224, 0) 46%),
-    radial-gradient(900px 420px at 50% 108%, rgba(94, 143, 224, 0.09), transparent 70%);
+    radial-gradient(760px 420px at 50% -8%, color-mix(in srgb, var(--ui-fluid-2) 18%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ui-fluid-1) 15%, transparent) 0%, transparent 46%),
+    radial-gradient(900px 420px at 50% 108%, color-mix(in srgb, var(--ui-fluid-3) 12%, transparent), transparent 70%);
 }
 
 html[data-theme="apple"] [data-glass-fluid-canvas],
@@ -207,7 +229,7 @@ html[data-glass] .app-header {
 }
 
 /* ==========================================================================
-   侧边栏 (Sidebar) - Apple 纯正无界 Liquid Glass (彻底移除任何右边框线条！)
+   Sidebar: a floating glass navigation surface
    ========================================================================== */
 html[data-theme="apple"] .sidebar,
 html[data-glass] .sidebar {
@@ -235,7 +257,7 @@ html[data-glass].dark .sidebar {
     bottom: 12px !important;
     left: 12px !important;
     height: calc(100vh - 24px) !important;
-    border: 1px solid rgba(19, 45, 83, 0.26) !important;
+    border: 0 !important;
     border-radius: 22px !important;
     background: var(--ui-surface) !important;
     box-shadow: var(--ui-shadow) !important;
@@ -246,7 +268,7 @@ html[data-glass].dark .sidebar {
 
   html[data-theme="apple"].dark .sidebar,
   html[data-glass].dark .sidebar {
-    border-color: rgba(148, 180, 220, 0.32) !important;
+    border-color: transparent !important;
     background: var(--ui-surface) !important;
     box-shadow: var(--ui-shadow) !important;
   }
@@ -300,7 +322,7 @@ html[data-glass]:not(.dark) .sidebar-link-active {
   font-weight: 600 !important;
 }
 
-/* 深色模式菜单项 - 100% 像素级对齐图 1 DaiGua！ */
+/* Dark-mode navigation uses the same semantic accent and hierarchy. */
 html[data-theme="apple"].dark .sidebar-link,
 html[data-glass].dark .sidebar-link {
   color: var(--ui-control-muted) !important;
@@ -321,8 +343,8 @@ html[data-glass].dark .sidebar-link-active {
   font-weight: 600 !important;
 }
 
-/* Shared controls follow c3api's semantic palette instead of the legacy
-   gradient and slate utility colors from the default theme. */
+/* Shared controls use the Apple blue semantic accent instead of legacy
+   gradients and unrelated utility colors from the default theme. */
 :is(html[data-theme="apple"], html[data-glass]) .btn-primary {
   background: var(--ui-primary) !important;
   background-image: none !important;
@@ -338,14 +360,14 @@ html[data-glass].dark .sidebar-link-active {
 
 :is(html[data-theme="apple"], html[data-glass]) .btn-secondary {
   background: var(--ui-subglass) !important;
-  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
   color: var(--ui-control-text) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .btn-secondary:hover:not(:disabled) {
   background: var(--ui-subglass-hover) !important;
-  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .btn-ghost {
@@ -359,11 +381,11 @@ html[data-glass].dark .sidebar-link-active {
 }
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger) {
-  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger):focus {
@@ -378,7 +400,7 @@ html[data-glass] .sidebar-section-title {
 }
 
 /* ==========================================================================
-   表格系统 (Table) - 清除死黑死白，恢复纯净水光感
+   Tables keep content legible and use subtle separators
    ========================================================================== */
 html[data-theme="apple"] table,
 html[data-theme="apple"] thead,
@@ -502,7 +524,7 @@ html[data-glass] .select-trigger {
   background: var(--ui-subglass) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
-  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
   color: var(--ui-text) !important;
   border-radius: 10px !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
@@ -652,6 +674,25 @@ html[data-glass] .select-trigger:focus {
   }
 }
 
+/* Apple materials become more opaque when the user asks for less
+   transparency or higher contrast. This keeps dense admin content readable
+   without changing the page structure. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is(html[data-theme="apple"], html[data-glass]) {
+    --ui-surface: rgb(255 255 255 / 84%);
+    --ui-surface-strong: rgb(255 255 255 / 96%);
+    --ui-subglass: rgb(255 255 255 / 78%);
+    --ui-subglass-hover: rgb(255 255 255 / 90%);
+  }
+
+  :is(html[data-theme="apple"], html[data-glass]).dark {
+    --ui-surface: rgb(27 35 48 / 90%);
+    --ui-surface-strong: rgb(27 35 48 / 98%);
+    --ui-subglass: rgb(27 35 48 / 86%);
+    --ui-subglass-hover: rgb(42 53 70 / 94%);
+  }
+}
+
 /* ==========================================================================
    下拉菜单与弹窗
    ========================================================================== */
@@ -682,7 +723,7 @@ html[data-glass] [role="listbox"] {
 html[data-theme="apple"] .select-trigger,
 html[data-glass] .select-trigger {
   background: var(--ui-subglass) !important;
-  border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
   color: var(--ui-control-text) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%) !important;
 }
@@ -692,7 +733,7 @@ html[data-theme="apple"] .select-trigger-open,
 html[data-glass] .select-trigger:hover:not(:disabled),
 html[data-glass] .select-trigger-open {
   background: var(--ui-subglass-hover) !important;
-  border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;
 }
 
 html[data-theme="apple"] .select-dropdown-portal,
@@ -897,7 +938,7 @@ html[data-glass].dark .docs-topic-link-active {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25) !important;
 }
 
-/* 彻底根除代码块的黑炭死色！全站 pre / code 全面重塑为 Apple 无界毛玻璃终端 (无硬外边框) */
+/* Code surfaces stay distinct from the surrounding glass panels. */
 html[data-theme="apple"]:not(.dark) pre,
 html[data-glass]:not(.dark) pre,
 html[data-theme="apple"]:not(.dark) .docs-markdown pre,
@@ -1363,9 +1404,8 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
   outline-offset: 2px;
 }
 
-/* Tailwind utility controls are used by older and feature-local views. Keep
-   their primary actions on the same c3api blue semantic scale as .btn-* so a
-   route cannot silently reintroduce the legacy indigo/teal palette. */
+/* Legacy utility controls inherit the same Apple blue semantic accent as
+   shared buttons so routes do not reintroduce unrelated accent colors. */
 html[data-theme="apple"] :is(
   .bg-primary-500,
   .bg-primary-600,

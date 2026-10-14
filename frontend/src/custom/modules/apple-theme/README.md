@@ -247,9 +247,9 @@ const LIGHT_PARAMS: FluidParams = {
   speed: 18,              // 流体速度
   distortion: 22,         // 扭曲强度
   swirl: 14,              // 涡旋强度
-  color1: '#4A9E8E',      // 流体颜色 1
-  color2: '#7EC8BB',      // 流体颜色 2
-  color3: '#E0F2EF',      // 流体颜色 3
+  color1: '#70A9A4',      // 流体环境色 1（低饱和 Aqua）
+  color2: '#A9D5D0',      // 流体环境色 2
+  color3: '#E5F2F0',      // 流体环境色 3
   // ... 更多参数
 }
 ```

@@ -177,10 +177,10 @@ describe('floating glass sidebar', () => {
 })
 
 describe('shared glass controls', () => {
-  it('uses the c3api semantic palette for buttons, inputs, and custom routing controls', () => {
+  it('uses Apple semantic tokens for buttons, inputs, and custom routing controls', () => {
     expect(themeCss).toContain('background: var(--ui-primary) !important;')
     expect(themeCss).toContain('background-image: none !important;')
-    expect(themeCss).toContain('border: 1px solid color-mix(in srgb, var(--ui-text) 18%, transparent) !important;')
+    expect(themeCss).toContain('border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;')
     expect(themeCss).toContain(':is(.routing-panel, .key-routing-cell)')
     expect(themeCss).toContain('--primary-color: var(--ui-primary);')
   })
@@ -188,16 +188,27 @@ describe('shared glass controls', () => {
   it('uses the same blue semantic accent for active navigation and selection controls', () => {
     expect(themeCss).toContain('background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-subglass)) !important;')
     expect(themeCss).toContain('color: var(--ui-primary) !important;')
-    expect(themeCss).toContain('border-color: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;')
+    expect(themeCss).toContain('border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;')
   })
 
-  it('defines c3api light and dark semantic tokens without using the default indigo palette', () => {
+  it('defines Apple light and dark semantic tokens with Aqua reserved for ambient lighting', () => {
     expect(themeCss).toContain('--ui-bg: #f4f8fd;')
     expect(themeCss).toContain('--ui-primary: #0071e3;')
     expect(themeCss).toContain('--ui-primary-strong: #0066cc;')
     expect(themeCss).toContain('--ui-bg: #0c121b;')
     expect(themeCss).toContain('--ui-primary: #2997ff;')
     expect(themeCss).toContain('--ui-primary-strong: #3aa1ff;')
+    expect(themeCss).toContain('--ui-fluid-1: #70a9a4;')
+    expect(themeCss).toContain('--ui-fluid-2: #a9d5d0;')
+    expect(themeCss).toContain('--ui-fluid-3: #e5f2f0;')
+    expect(themeCss).toContain('--ui-success: #16876f;')
+    expect(themeCss).toContain('--ui-danger: #c93434;')
+    expect(themeCss).toContain('color-mix(in srgb, var(--ui-fluid-1) 12%, transparent)')
+  })
+
+  it('keeps the floating sidebar borderless and honors transparency preferences', () => {
+    expect(themeCss).toContain('border: 0 !important;')
+    expect(themeCss).toContain('@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)')
   })
 
   it('normalizes legacy Tailwind primary utilities used by feature-local controls', () => {
