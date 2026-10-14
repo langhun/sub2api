@@ -202,7 +202,7 @@ describe('shared glass controls', () => {
 
   it('normalizes legacy Tailwind primary utilities used by feature-local controls', () => {
     expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
-    expect(themeCss).toContain('.text-primary-300, .text-primary-400')
+    expect(themeCss).toContain('[class*="text-primary-"]')
     expect(themeCss).toContain('.border-primary-200, .border-primary-300')
   })
 })

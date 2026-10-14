@@ -1366,7 +1366,7 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
 /* Tailwind utility controls are used by older and feature-local views. Keep
    their primary actions on the same c3api blue semantic scale as .btn-* so a
    route cannot silently reintroduce the legacy indigo/teal palette. */
-:is(html[data-theme="apple"], html[data-glass]) :is(
+html[data-theme="apple"] :is(
   .bg-primary-500,
   .bg-primary-600,
   .bg-primary-700,
@@ -1377,30 +1377,48 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
   background-image: none !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-500, .bg-primary-600) {
+html[data-glass] :is(
+  .bg-primary-500,
+  .bg-primary-600,
+  .bg-primary-700,
+  [class~="hover:bg-primary-500"],
+  [class~="hover:bg-primary-600"],
+  [class~="hover:bg-primary-700"]
+) {
+  background-image: none !important;
+}
+
+html[data-theme="apple"] :is(.bg-primary-500, .bg-primary-600),
+html[data-glass] :is(.bg-primary-500, .bg-primary-600) {
   background-color: var(--ui-primary) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-700, [class~="hover:bg-primary-700"]:hover, [class~="hover:bg-primary-600"]:hover) {
+html[data-theme="apple"] :is(.bg-primary-700, [class~="hover:bg-primary-700"]:hover, [class~="hover:bg-primary-600"]:hover),
+html[data-glass] :is(.bg-primary-700, [class~="hover:bg-primary-700"]:hover, [class~="hover:bg-primary-600"]:hover) {
   background-color: var(--ui-primary-strong) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is([class~="hover:bg-primary-500"]:hover, [class~="hover:bg-primary-600"]:hover) {
+html[data-theme="apple"] :is([class~="hover:bg-primary-500"]:hover, [class~="hover:bg-primary-600"]:hover),
+html[data-glass] :is([class~="hover:bg-primary-500"]:hover, [class~="hover:bg-primary-600"]:hover) {
   background-color: var(--ui-primary-strong) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-50, .bg-primary-100, .bg-primary-200) {
+html[data-theme="apple"] :is(.bg-primary-50, .bg-primary-100, .bg-primary-200),
+html[data-glass] :is(.bg-primary-50, .bg-primary-100, .bg-primary-200) {
   background-color: color-mix(in srgb, var(--ui-primary) 10%, transparent) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.text-primary-300, .text-primary-400, .text-primary-500, .text-primary-600, .text-primary-700, .text-primary-800, .text-primary-900) {
+html[data-theme="apple"] [class*="text-primary-"],
+html[data-glass] [class*="text-primary-"] {
   color: var(--ui-primary) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.border-primary-200, .border-primary-300, .border-primary-400, .border-primary-500, .border-primary-600, .border-primary-700) {
+html[data-theme="apple"] :is(.border-primary-200, .border-primary-300, .border-primary-400, .border-primary-500, .border-primary-600, .border-primary-700),
+html[data-glass] :is(.border-primary-200, .border-primary-300, .border-primary-400, .border-primary-500, .border-primary-600, .border-primary-700) {
   border-color: color-mix(in srgb, var(--ui-primary) 42%, transparent) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .ring-primary-600) {
+html[data-theme="apple"] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .ring-primary-600),
+html[data-glass] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .ring-primary-600) {
   --tw-ring-color: color-mix(in srgb, var(--ui-primary) 28%, transparent) !important;
 }
