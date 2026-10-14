@@ -58,15 +58,22 @@ const props = defineProps<{
 const { effectiveMode } = useTheme()
 const isDarkMode = computed(() => effectiveMode.value === 'dark')
 
-const chartColors = computed(() => ({
-  text: isDarkMode.value ? '#e5e7eb' : '#374151',
-  grid: isDarkMode.value ? '#374151' : '#e5e7eb',
-  input: '#3b82f6',
-  output: '#10b981',
-  cacheCreation: '#f59e0b',
-  cacheRead: '#06b6d4',
-  cacheHitRate: '#8b5cf6'
-}))
+const chartColors = computed(() => {
+  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
+  const primary = read('--ui-primary', isDarkMode.value ? '#2997ff' : '#0071e3')
+  const aqua = read('--ui-fluid-1', isDarkMode.value ? '#356b78' : '#70a9a4')
+  return {
+    text: read('--ui-muted', isDarkMode.value ? '#b8b8c0' : '#6e6e73'),
+    grid: isDarkMode.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
+    surface: read('--ui-surface-strong', isDarkMode.value ? '#22262f' : '#ffffff'),
+    input: primary,
+    output: aqua,
+    cacheCreation: '#f59e0b',
+    cacheRead: '#5b9bd5',
+    cacheHitRate: '#8b5cf6'
+  }
+})
 
 const chartData = computed(() => {
   if (!props.trendData?.length) return null
@@ -144,6 +151,9 @@ const lineOptions = computed(() => ({
       }
     },
     tooltip: {
+      backgroundColor: chartColors.value.surface,
+      titleColor: readChartText('--ui-text', isDarkMode.value ? '#f5f5f7' : '#1d1d1f'),
+      bodyColor: chartColors.value.text,
       callbacks: {
         label: (context: any) => {
           if (context.dataset.yAxisID === 'yPercent') {
@@ -203,6 +213,11 @@ const lineOptions = computed(() => ({
     }
   }
 }))
+
+function readChartText(name: string, fallback: string) {
+  if (typeof document === 'undefined') return fallback
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+}
 
 const formatTokens = (value: number): string => {
   if (value >= 1_000_000_000) {
