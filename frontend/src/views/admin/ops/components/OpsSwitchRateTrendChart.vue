@@ -34,12 +34,19 @@ const { t } = useI18n()
 
 const { effectiveMode } = useTheme()
 const isDarkMode = computed(() => effectiveMode.value === 'dark')
-const colors = computed(() => ({
-  teal: '#14b8a6',
-  tealAlpha: '#14b8a620',
-  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
-  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
-}))
+const colors = computed(() => {
+  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
+  const aqua = read('--ui-fluid-1', isDarkMode.value ? '#356b78' : '#70a9a4')
+  return {
+    teal: aqua,
+    tealAlpha: aqua.startsWith('#') ? `${aqua}20` : aqua,
+    grid: isDarkMode.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
+    text: read('--ui-muted', isDarkMode.value ? '#b8b8c0' : '#6e6e73'),
+    surface: read('--ui-surface-strong', isDarkMode.value ? '#22262f' : '#ffffff'),
+    title: read('--ui-text', isDarkMode.value ? '#f5f5f7' : '#1d1d1f')
+  }
+})
 
 const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
 
@@ -86,9 +93,9 @@ const options = computed(() => {
         labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } }
       },
       tooltip: {
-        backgroundColor: isDarkMode.value ? '#1f2937' : '#ffffff',
-        titleColor: isDarkMode.value ? '#f3f4f6' : '#111827',
-        bodyColor: isDarkMode.value ? '#d1d5db' : '#4b5563',
+        backgroundColor: c.surface,
+        titleColor: c.title,
+        bodyColor: c.text,
         borderColor: c.grid,
         borderWidth: 1,
         padding: 10,
@@ -130,10 +137,10 @@ const options = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-w-0 flex-col rounded-3xl bg-white p-6 shadow-sm ring-0 dark:bg-dark-800">
+  <div class="card flex h-full min-w-0 flex-col !rounded-3xl !border-0 p-6 shadow-sm">
     <div class="mb-4 flex shrink-0 items-center justify-between">
       <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-        <svg class="h-4 w-4 text-teal-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg class="h-4 w-4" style="color: var(--ui-fluid-1, #70a9a4)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h10M7 12h6m-6 5h3" />
         </svg>
         {{ t('admin.ops.switchRateTrend') }}

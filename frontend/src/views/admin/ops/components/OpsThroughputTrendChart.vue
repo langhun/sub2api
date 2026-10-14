@@ -47,14 +47,22 @@ watch(
 
 const { effectiveMode } = useTheme()
 const isDarkMode = computed(() => effectiveMode.value === 'dark')
-const colors = computed(() => ({
-  blue: '#3b82f6',
-  blueAlpha: '#3b82f620',
-  green: '#10b981',
-  greenAlpha: '#10b98120',
-  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
-  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
-}))
+const colors = computed(() => {
+  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
+  const primary = read('--ui-primary', isDarkMode.value ? '#2997ff' : '#0071e3')
+  const aqua = read('--ui-fluid-1', isDarkMode.value ? '#356b78' : '#70a9a4')
+  return {
+    blue: primary,
+    blueAlpha: primary.startsWith('#') ? `${primary}20` : primary,
+    green: aqua,
+    greenAlpha: aqua.startsWith('#') ? `${aqua}20` : aqua,
+    grid: isDarkMode.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
+    text: read('--ui-muted', isDarkMode.value ? '#b8b8c0' : '#6e6e73'),
+    surface: read('--ui-surface-strong', isDarkMode.value ? '#22262f' : '#ffffff'),
+    title: read('--ui-text', isDarkMode.value ? '#f5f5f7' : '#1d1d1f')
+  }
+})
 
 const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
 
@@ -107,9 +115,9 @@ const options = computed(() => {
         labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } }
       },
       tooltip: {
-        backgroundColor: isDarkMode.value ? '#1f2937' : '#ffffff',
-        titleColor: isDarkMode.value ? '#f3f4f6' : '#111827',
-        bodyColor: isDarkMode.value ? '#d1d5db' : '#4b5563',
+        backgroundColor: c.surface,
+        titleColor: c.title,
+        bodyColor: c.text,
         borderColor: c.grid,
         borderWidth: 1,
         padding: 10,
@@ -176,13 +184,13 @@ function downloadChart() {
 </script>
 
 <template>
-  <div class="flex h-full min-w-0 flex-col rounded-3xl bg-white p-6 shadow-sm ring-0 dark:bg-dark-800">
+  <div class="card flex h-full min-w-0 flex-col !rounded-3xl !border-0 p-6 shadow-sm">
     <div
       data-testid="throughput-chart-header"
       class="mb-4 flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
     >
       <h3 class="flex min-w-0 items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-        <svg class="h-4 w-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg class="h-4 w-4" style="color: var(--ui-primary, #0071e3)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
         </svg>
         {{ t('admin.ops.throughputTrend') }}
@@ -192,8 +200,8 @@ function downloadChart() {
         data-testid="throughput-chart-toolbar"
         class="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400 sm:w-auto sm:justify-end"
       >
-        <span class="flex shrink-0 items-center gap-1"><span class="h-2 w-2 rounded-full bg-blue-500"></span>QPS</span>
-        <span class="flex shrink-0 items-center gap-1"><span class="h-2 w-2 rounded-full bg-green-500"></span>{{ t('admin.ops.tpsK') }}</span>
+        <span class="flex shrink-0 items-center gap-1"><span class="h-2 w-2 rounded-full" style="background: var(--ui-primary, #0071e3)"></span>QPS</span>
+        <span class="flex shrink-0 items-center gap-1"><span class="h-2 w-2 rounded-full" style="background: var(--ui-fluid-1, #70a9a4)"></span>{{ t('admin.ops.tpsK') }}</span>
         <template v-if="!props.fullscreen">
           <button
             type="button"
