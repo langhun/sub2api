@@ -258,32 +258,49 @@ html[data-glass].dark .sidebar {
   -webkit-backdrop-filter: var(--ui-nav-filter) !important;
 }
 
-/* Desktop navigation is a floating glass surface, matching the rounded
-   header and content panels while keeping the mobile drawer full-bleed. */
+/* Both navigation layouts share the same floating material and geometry. */
+html[data-theme="apple"] .sidebar,
+html[data-glass] .sidebar {
+  top: 12px !important;
+  bottom: 12px !important;
+  left: 12px !important;
+  height: calc(100vh - 24px) !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--ui-nav-surface) !important;
+  box-shadow: var(--ui-shadow) !important;
+  isolation: isolate;
+}
+
+html[data-theme="apple"].dark .sidebar,
+html[data-glass].dark .sidebar {
+  border-color: var(--ui-border-soft) !important;
+  background: var(--ui-nav-surface) !important;
+  box-shadow: var(--ui-shadow) !important;
+}
+
 @media (min-width: 1024px) {
-  html[data-theme="apple"] .sidebar,
-  html[data-glass] .sidebar {
-    top: 12px !important;
-    bottom: 12px !important;
-    left: 12px !important;
-    height: calc(100vh - 24px) !important;
-    border: 0 !important;
-    border-radius: 22px !important;
-    background: var(--ui-nav-surface) !important;
-    box-shadow: var(--ui-shadow) !important;
-    isolation: isolate;
-  }
-
-  html[data-theme="apple"].dark .sidebar,
-  html[data-glass].dark .sidebar {
-    border-color: var(--ui-border-soft) !important;
-    background: var(--ui-nav-surface) !important;
-    box-shadow: var(--ui-shadow) !important;
-  }
-
   html[data-theme="apple"] .app-main-content,
   html[data-glass] .app-main-content {
     margin-left: calc(var(--app-sidebar-width) + 24px) !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  html[data-theme="apple"] .sidebar,
+  html[data-glass] .sidebar {
+    --sidebar-island-left: max(12px, env(safe-area-inset-left, 0px));
+    top: max(12px, env(safe-area-inset-top, 0px)) !important;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    left: var(--sidebar-island-left) !important;
+    height: auto !important;
+    max-width: calc(100% - var(--sidebar-island-left) - max(12px, env(safe-area-inset-right, 0px)));
+  }
+
+  /* Clear the inset and shadow as well as the drawer width when closed. */
+  html[data-theme="apple"] .sidebar[class~="-translate-x-full"],
+  html[data-glass] .sidebar[class~="-translate-x-full"] {
+    --tw-translate-x: calc(-100% - var(--sidebar-island-left) - 40px);
   }
 }
 

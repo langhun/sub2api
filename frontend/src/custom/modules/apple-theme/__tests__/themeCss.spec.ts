@@ -235,7 +235,7 @@ describe('glass usage detail tooltip', () => {
 })
 
 describe('floating glass sidebar', () => {
-  it('gives desktop navigation its own rounded surface and content clearance', () => {
+  it('shares the rounded navigation surface across viewports with desktop content clearance', () => {
     expect(themeCss).toContain('@media (min-width: 1024px)')
     expect(floatingSidebarRules.length).toBeGreaterThanOrEqual(2)
     const sidebarRule = floatingSidebarRules.find(rule => {
@@ -246,6 +246,7 @@ describe('floating glass sidebar', () => {
         hasTop
     })
     expect(sidebarRule).toBeDefined()
+    expect(isInsideMedia(sidebarRule!)).toBe(false)
     const declarations = new Map<string, string>()
     sidebarRule?.walkDecls(declaration => declarations.set(declaration.prop, declaration.value))
     expect(declarations.get('top')).toBe('12px')
@@ -254,6 +255,17 @@ describe('floating glass sidebar', () => {
     expect(declarationsForSelector('html[data-theme="apple"] .sidebar', 'backdrop-filter')).toEqual(['var(--ui-nav-filter)'])
     expect(declarationsForSelector('html[data-theme="apple"] .app-header', 'backdrop-filter')).toEqual(['var(--ui-nav-filter)'])
     expect(themeCss).toContain('margin-left: calc(var(--app-sidebar-width) + 24px) !important')
+  })
+
+  it.each(['html[data-theme="apple"]', 'html[data-glass]'])('keeps the mobile island inside safe areas and fully offscreen when closed (%s)', (root) => {
+    const media = '(max-width: 1023px)'
+    const sidebar = `${root} .sidebar`
+    expect(declarationsForSelector(sidebar, 'height', media)).toEqual(['auto'])
+    expect(declarationsForSelector(sidebar, 'top', media)).toEqual(['max(12px, env(safe-area-inset-top, 0px))'])
+    expect(declarationsForSelector(sidebar, 'bottom', media)).toEqual(['max(12px, env(safe-area-inset-bottom, 0px))'])
+    expect(declarationsForSelector(`${sidebar}[class~="-translate-x-full"]`, '--tw-translate-x', media))
+      .toEqual(['calc(-100% - var(--sidebar-island-left) - 40px)'])
+    expect(declarationsForSelector(`${root} .app-main-content`, 'margin-left', media)).toEqual([])
   })
 })
 
