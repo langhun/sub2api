@@ -744,6 +744,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if selection == nil || selection.Account == nil {
+			// A scheduler may report an exhausted pool as an empty selection
+			// without returning ErrNoAvailableAccounts. Smart routing must still
+			// mark the current group exhausted and give the resolver a chance to
+			// select the next compatible candidate; otherwise an empty primary
+			// pool terminates the request before cross-group failover runs.
+			if service.TrySmartRoutingGroupFailover(c.Request.Context(), lastFailoverErr, openAISmartRoutingSelectionOutputStarted(c)) {
+				resetSmartRoutingAccountFailover()
+				continue
+			}
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, requestPlatform)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
@@ -1484,6 +1493,13 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 		}
 		if selection == nil || selection.Account == nil {
+			// Keep the empty-selection path consistent with the error path above:
+			// some scheduler gates return (nil, nil) after exhausting a group.
+			// Without this guard a smart-routed candidate pool cannot advance.
+			if service.TrySmartRoutingGroupFailover(c.Request.Context(), lastFailoverErr, gatewayStreamSemanticOutputStarted(c)) {
+				resetSmartRoutingAccountFailover()
+				continue
+			}
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, currentRoutingModel, reqModel)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)

@@ -236,6 +236,13 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 		}
 		if selection == nil || selection.Account == nil {
+			// Empty selection is also a group-exhaustion signal. A few scheduler
+			// paths return no account without an error, so smart routing must
+			// explicitly advance to the next candidate here.
+			if service.TrySmartRoutingGroupFailover(c.Request.Context(), lastFailoverErr, gatewayStreamSemanticOutputStarted(c)) {
+				resetSmartRoutingAccountFailover()
+				continue
+			}
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
