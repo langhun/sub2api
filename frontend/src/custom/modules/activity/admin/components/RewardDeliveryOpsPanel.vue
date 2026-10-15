@@ -113,10 +113,15 @@
       @cancel="pendingRetry = null"
     />
 
-    <div v-if="pendingCompensation" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="closeCompensation">
-      <div class="card mx-4 w-full max-w-md space-y-4 p-6">
+    <BaseDialog
+      :show="!!pendingCompensation"
+      :title="t('admin.blindbox.deliveryCompensateTitle')"
+      width="narrow"
+      :close-on-click-outside="true"
+      @close="closeCompensation"
+    >
+      <div v-if="pendingCompensation" class="space-y-4">
         <div>
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.blindbox.deliveryCompensateTitle') }}</h3>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.blindbox.deliveryCompensateMessage') }}</p>
         </div>
         <div>
@@ -125,18 +130,19 @@
         </div>
         <div class="flex justify-end gap-3">
           <button type="button" class="btn btn-secondary" @click="closeCompensation">{{ t('common.cancel') }}</button>
-          <button type="button" class="btn btn-primary" :disabled="!compensationReason.trim() || actingId === pendingCompensation.id" @click="confirmCompensation">
+          <button type="button" class="btn btn-primary" :disabled="!compensationReason.trim() || actingId === pendingCompensation?.id" @click="confirmCompensation">
             {{ t('admin.blindbox.deliveryConfirmCompensate') }}
           </button>
         </div>
       </div>
-    </div>
+    </BaseDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import {

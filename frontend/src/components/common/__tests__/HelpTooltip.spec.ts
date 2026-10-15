@@ -33,6 +33,8 @@ describe('HelpTooltip', () => {
     await trigger.trigger('mouseenter')
     await nextTick()
     expect(tooltip.style.display).not.toBe('none')
+    expect(tooltip.querySelector('.overflow-y-auto')).not.toBeNull()
+    expect(tooltip.querySelector('.break-words')).not.toBeNull()
 
     await trigger.trigger('mouseleave')
     await nextTick()

@@ -37,6 +37,7 @@
         <div
           v-if="showPopover"
           ref="popoverRef"
+          data-glass-popover
           class="fixed z-50 w-[min(24rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-dark-600 dark:bg-dark-800"
           :style="popoverStyle"
         >

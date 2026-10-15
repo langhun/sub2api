@@ -11,6 +11,7 @@ const mockCleanupSystemLogs = vi.fn()
 const mockGetSystemLogSinkHealth = vi.fn()
 const mockGetRuntimeLogConfig = vi.fn()
 const mockUpdateRuntimeLogConfig = vi.fn()
+const mockResetRuntimeLogConfig = vi.fn()
 const mockShowError = vi.fn()
 
 vi.mock('@/api/admin/ops', () => ({
@@ -20,6 +21,7 @@ vi.mock('@/api/admin/ops', () => ({
     getSystemLogSinkHealth: (...args: any[]) => mockGetSystemLogSinkHealth(...args),
     getRuntimeLogConfig: (...args: any[]) => mockGetRuntimeLogConfig(...args),
     updateRuntimeLogConfig: (...args: any[]) => mockUpdateRuntimeLogConfig(...args),
+    resetRuntimeLogConfig: (...args: any[]) => mockResetRuntimeLogConfig(...args),
   },
 }))
 
@@ -99,6 +101,7 @@ describe('OpsSystemLogTable host support', () => {
     mockGetSystemLogSinkHealth.mockResolvedValue(sinkHealth)
     mockGetRuntimeLogConfig.mockResolvedValue(runtimeConfig)
     mockUpdateRuntimeLogConfig.mockImplementation(async config => config)
+    mockResetRuntimeLogConfig.mockImplementation(async () => runtimeConfig)
   })
 
   it('renders the host and sends it with list and cleanup filters', async () => {
@@ -170,6 +173,7 @@ describe('rolling log retention settings', () => {
     mockGetSystemLogSinkHealth.mockResolvedValue(sinkHealth)
     mockGetRuntimeLogConfig.mockResolvedValue(runtimeConfig)
     mockUpdateRuntimeLogConfig.mockImplementation(async config => config)
+    mockResetRuntimeLogConfig.mockImplementation(async () => runtimeConfig)
   })
 
   it('loads and saves separate operations and request retention windows', async () => {
@@ -210,6 +214,43 @@ describe('rolling log retention settings', () => {
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
     await saveButton(wrapper).trigger('click')
     expect(mockUpdateRuntimeLogConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('uses retention defaults when the runtime config response omits them', async () => {
+    const { retention_days: _retentionDays, request_retention_days: _requestRetentionDays, ...configWithoutRetention } = runtimeConfig
+    mockGetRuntimeLogConfig.mockResolvedValue(configWithoutRetention)
+
+    const wrapper = mountTable()
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(LogRetentionSelect).map(field => field.props('modelValue'))).toEqual([30, 90])
+    expect(mockShowError).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('preserves known retention values when save and reset responses omit them', async () => {
+    const { retention_days: _retentionDays, request_retention_days: _requestRetentionDays, ...configWithoutRetention } = runtimeConfig
+    const wrapper = mountTable()
+    await flushPromises()
+
+    const fields = wrapper.findAllComponents(LogRetentionSelect)
+    fields[0]!.vm.$emit('update:modelValue', 7)
+    fields[1]!.vm.$emit('update:modelValue', 180)
+    mockUpdateRuntimeLogConfig.mockResolvedValue(configWithoutRetention)
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(LogRetentionSelect).map(field => field.props('modelValue'))).toEqual([7, 180])
+    expect(mockUpdateRuntimeLogConfig).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 7, request_retention_days: 180 }))
+
+    mockResetRuntimeLogConfig.mockResolvedValue(configWithoutRetention)
+    const resetButton = wrapper.findAll('button').find(button => button.text() === 'admin.ops.systemLogs.resetDefaults')
+    expect(resetButton).toBeDefined()
+    await resetButton!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(LogRetentionSelect).map(field => field.props('modelValue'))).toEqual([7, 180])
     wrapper.unmount()
   })
 })

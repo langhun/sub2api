@@ -107,12 +107,14 @@
       </div>
     </template>
 
-    <!-- Create/Edit Modal -->
-    <div v-if="showCreate || editingItem" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="closeModal">
-      <div class="card mx-4 w-full max-w-lg space-y-4 p-6">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ editingItem ? t('admin.blindbox.editItem') : t('admin.blindbox.createItem') }}
-        </h3>
+    <BaseDialog
+      :show="showCreate || !!editingItem"
+      :title="editingItem ? t('admin.blindbox.editItem') : t('admin.blindbox.createItem')"
+      width="normal"
+      :close-on-click-outside="true"
+      @close="closeModal"
+    >
+      <div class="space-y-4">
         <div class="space-y-3">
           <div>
             <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.blindbox.colName') }}</label>
@@ -186,7 +188,7 @@
           </button>
         </div>
       </div>
-    </div>
+    </BaseDialog>
 
     <ConfirmDialog
       :show="!!pendingDelete"
@@ -204,6 +206,7 @@ import { ref, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { blindboxAPI, type PrizeItem } from '@/custom/modules/activity/api/admin/blindbox'
 import * as groupAPI from '@/api/admin/groups'

@@ -10,6 +10,12 @@ const stylePath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../sty
 const styleSource = readFileSync(stylePath, 'utf8')
 
 describe('AppSidebar custom SVG styles', () => {
+  it('keeps the mobile shade above the isolated header and below the sidebar', () => {
+    expect(componentSource).toContain('class="sidebar"')
+    expect(componentSource).toContain('class="fixed inset-0 z-30 bg-black/50 lg:hidden"')
+    expect(styleSource).toContain('@apply fixed inset-y-0 left-0 z-40;')
+  })
+
   it('does not override uploaded SVG fill or stroke colors', () => {
     expect(componentSource).toContain('.sidebar-svg-icon {')
     expect(componentSource).toContain('color: currentColor;')

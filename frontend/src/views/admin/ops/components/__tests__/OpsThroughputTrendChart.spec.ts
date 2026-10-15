@@ -15,6 +15,7 @@ vi.mock('vue-i18n', async () => {
 
 vi.mock('vue-chartjs', () => ({
   Line: {
+    name: 'Line',
     props: ['data', 'options'],
     template: '<div class="line-chart" />',
   },
@@ -46,5 +47,35 @@ describe('OpsThroughputTrendChart', () => {
       expect(button.classes()).toContain('shrink-0')
       expect(button.classes()).not.toContain('ml-2')
     })
+  })
+
+  it('keeps the right-axis ticks without drawing an extra chart border', () => {
+    const wrapper = mount(OpsThroughputTrendChart, {
+      props: {
+        points: [
+          {
+            bucket_start: '2025-01-01T00:00:00Z',
+            request_count: 1,
+            token_consumed: 1,
+            qps: 1,
+            tps: 1000
+          }
+        ],
+        loading: false,
+        timeRange: '1h',
+      },
+      global: {
+        stubs: {
+          EmptyState: true,
+          HelpTooltip: true,
+        },
+      },
+    })
+
+    const chart = wrapper.findComponent({ name: 'Line' })
+    const options = chart.props('options') as any
+    expect(options.scales.y1.position).toBe('right')
+    expect(options.scales.y1.border.display).toBe(false)
+    expect(options.scales.y1.ticks.color).toBeTruthy()
   })
 })

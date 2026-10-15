@@ -160,6 +160,7 @@ const options = computed(() => {
         type: 'linear' as const,
         display: true,
         position: 'right' as const,
+        border: { display: false },
         grid: { display: false },
         ticks: { color: c.green, font: { size: 10 } }
       }

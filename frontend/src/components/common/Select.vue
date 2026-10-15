@@ -213,6 +213,18 @@ const isSearchable = computed(() => {
   return props.searchable
 })
 
+const getDropdownZIndex = () => {
+  const modalOverlay = containerRef.value?.closest<HTMLElement>('.modal-overlay')
+  if (!modalOverlay) return 60
+
+  const modalZIndex = Number.parseInt(window.getComputedStyle(modalOverlay).zIndex, 10)
+  if (!Number.isFinite(modalZIndex)) return 60
+
+  // A teleported dropdown leaves the modal stacking context. Keep it above
+  // the owning dialog while preserving the base overlay scale elsewhere.
+  return Math.max(60, modalZIndex + 10)
+}
+
 // Computed style for teleported dropdown
 const dropdownStyle = computed(() => {
   if (!triggerRect.value) return {}
@@ -231,7 +243,7 @@ const dropdownStyle = computed(() => {
     left: `${left}px`,
     minWidth: `${minWidth}px`,
     maxWidth: `${availableWidth}px`,
-    zIndex: '100000020'
+    zIndex: String(getDropdownZIndex())
   }
 
   if (dropdownPosition.value === 'top') {

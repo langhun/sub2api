@@ -170,7 +170,9 @@ onBeforeUnmount(() => {
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-        <slot>{{ content }}</slot>
+        <div class="max-h-[calc(100dvh-4rem)] overflow-y-auto break-words pr-1">
+          <slot>{{ content }}</slot>
+        </div>
         <div class="absolute left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-gray-900 dark:bg-gray-800" :class="placement === 'top' ? '-bottom-1' : '-top-1'"></div>
       </div>
     </Teleport>

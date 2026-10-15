@@ -4,12 +4,13 @@ import { resolve } from 'node:path'
 import postcss from 'postcss'
 
 const themeCss = readFileSync(resolve(__dirname, '../theme.css'), 'utf8')
+const themeRoot = postcss.parse(themeCss)
 const inlineCodeRules: postcss.Rule[] = []
 const transparentTextSurfaceRules: postcss.Rule[] = []
 const usageTooltipRules: postcss.Rule[] = []
 const denseContentRules: postcss.Rule[] = []
 const floatingSidebarRules: postcss.Rule[] = []
-postcss.parse(themeCss).walkRules((rule) => {
+themeRoot.walkRules((rule) => {
   if (rule.selector.includes('code:not(pre code)')) inlineCodeRules.push(rule)
   if (rule.selector.includes('.dimension-cell') && rule.selector.includes('.summary-value')) {
     transparentTextSurfaceRules.push(rule)
@@ -19,27 +20,106 @@ postcss.parse(themeCss).walkRules((rule) => {
   if (rule.selector.includes('.sidebar') && rule.selector.includes('html[data-theme="apple"]')) floatingSidebarRules.push(rule)
 })
 
+function selectorBranches(selectorList: string) {
+  const branches: string[] = []
+  let start = 0
+  let parentheses = 0
+  let brackets = 0
+  let quote = ''
+
+  for (let index = 0; index < selectorList.length; index += 1) {
+    const char = selectorList[index]!
+    if (quote) {
+      if (char === quote && selectorList[index - 1] !== '\\') quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") quote = char
+    else if (char === '(') parentheses += 1
+    else if (char === ')') parentheses -= 1
+    else if (char === '[') brackets += 1
+    else if (char === ']') brackets -= 1
+    else if (char === ',' && parentheses === 0 && brackets === 0) {
+      branches.push(selectorList.slice(start, index).trim())
+      start = index + 1
+    }
+  }
+  branches.push(selectorList.slice(start).trim())
+  return branches
+}
+
+function matchingRules(
+  element: Element,
+  predicate: (selector: string) => boolean = () => true,
+  normalizeForDom: (selector: string) => string = selector => selector,
+) {
+  const matches: Array<{ rule: postcss.Rule; selector: string }> = []
+  themeRoot.walkRules(rule => {
+    if (isInsideMedia(rule)) return
+    for (const selector of selectorBranches(rule.selector)) {
+      if (predicate(selector) && element.matches(normalizeForDom(selector))) matches.push({ rule, selector })
+    }
+  })
+  return matches
+}
+
+function isInsideMedia(rule: postcss.Rule) {
+  let ancestor: postcss.Container | undefined = rule.parent
+  while (ancestor && ancestor.type !== 'root') {
+    if (ancestor.type === 'atrule' && ancestor.name === 'media') return true
+    ancestor = ancestor.parent
+  }
+  return false
+}
+
+function declaration(rule: postcss.Rule, property: string) {
+  return rule.nodes.find(
+    node => node.type === 'decl' && node.prop === property,
+  ) as postcss.Declaration | undefined
+}
+
+function declarationsForSelector(selector: string, property: string, mediaParams?: string) {
+  const values: string[] = []
+  themeRoot.walkRules(rule => {
+    const enclosingMedia = findMediaParams(rule)
+    if (mediaParams ? enclosingMedia !== mediaParams : enclosingMedia !== undefined) return
+    if (!selectorBranches(rule.selector).includes(selector)) return
+    rule.walkDecls(property, item => values.push(item.value))
+  })
+  return values
+}
+
+function findMediaParams(rule: postcss.Rule) {
+  let ancestor: postcss.Container | undefined = rule.parent
+  while (ancestor && ancestor.type !== 'root') {
+    if (ancestor.type === 'atrule' && ancestor.name === 'media') return ancestor.params
+    ancestor = ancestor.parent
+  }
+  return undefined
+}
+
 describe('dense glass content', () => {
   function matchingDeclarations(element: Element, property: string) {
     const values: string[] = []
     for (const rule of denseContentRules) {
-      if (element.matches(rule.selector)) {
+      if (
+        !isInsideMedia(rule) &&
+        selectorBranches(rule.selector).some(selector => element.matches(selector))
+      ) {
         rule.walkDecls(property, declaration => { values.push(declaration.value) })
       }
     }
     return values
   }
 
-  it('limits white layering to content while retaining stronger floating surfaces', () => {
+  it('preserves translucent ordinary content surfaces and removes nested glass layering', () => {
     document.documentElement.dataset.theme = 'apple'
     document.body.innerHTML = '<header></header><main data-glass-content><div class="card"><div class="card"></div></div></main><div role="listbox"></div>'
     const content = document.querySelector('main')!
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
-    const innerSurface = matchingDeclarations(document.querySelector('.card .card')!, 'background').at(-1)!
-    const alpha = (value: string) => Number(value.match(/\/\s*(\d+)%/)![1]) / 100
-    // Combined white opacity should stay below 50%, even with an inner panel.
-    expect(1 - (1 - alpha(surface)) * (1 - alpha(innerSurface))).toBeLessThan(0.5)
-    expect(matchingDeclarations(content, '--ui-surface-strong')).toEqual([])
+    const innerCard = document.querySelector('.card .card')!
+    const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
+    expect(surface).toBe('rgb(255 255 255 / 42%)')
+    expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
       expect(matchingDeclarations(outside, '--ui-surface')).toEqual([])
     }
@@ -173,6 +253,97 @@ describe('floating glass sidebar', () => {
     expect(declarations.get('border-radius')).toBe('22px')
     expect(declarations.get('backdrop-filter')).toContain('blur(var(--glass-blur))')
     expect(themeCss).toContain('margin-left: calc(var(--app-sidebar-width) + 24px) !important')
+  })
+})
+
+describe('glass layer readability and modal stacking', () => {
+  it.each([
+    ['light', 'html[data-theme="apple"]:not(.dark)'],
+    ['dark', 'html[data-theme="apple"].dark'],
+  ])('uses modal blur(28px) in ordinary %s mode', (_mode, selector) => {
+    expect(declarationsForSelector(selector, '--ui-modal-filter')).toContain('blur(28px)')
+
+    const modal = document.createElement('div')
+    modal.className = 'modal-content'
+    document.documentElement.dataset.theme = 'apple'
+    document.body.append(modal)
+    const modalRule = matchingRules(modal, branch =>
+      branch === 'html[data-theme="apple"] .modal-content',
+    )
+    expect(modalRule).toHaveLength(1)
+    expect(declaration(modalRule[0]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-modal-filter)')
+    modal.remove()
+    document.documentElement.removeAttribute('data-theme')
+  })
+
+  it.each([
+    ['light', ':root:is([data-theme="apple"], [data-glass]):not(.dark)'],
+    ['light content', ':root:is([data-theme="apple"], [data-glass]):not(.dark) [data-glass-content]'],
+    ['dark', ':root:is([data-theme="apple"], [data-glass]).dark'],
+    ['dark content', ':root:is([data-theme="apple"], [data-glass]).dark [data-glass-content]'],
+  ])('disables modal blur in reduced-transparency/contrast for %s root scope', (_scope, selector) => {
+    const media = '(prefers-reduced-transparency: reduce), (prefers-contrast: more)'
+    expect(declarationsForSelector(selector, '--ui-modal-filter', media)).toEqual(['none'])
+  })
+
+  it('declares opaque sticky surfaces and semantic hover/selection tints on matching cells', () => {
+    document.documentElement.dataset.theme = 'apple'
+    document.body.innerHTML = `
+      <div class="table-wrapper">
+        <div class="table-header"><div class="sticky-header-cell"></div></div>
+        <table><tbody>
+          <tr class="force-hover"><th class="sticky-col"></th><td class="sticky-col"></td></tr>
+          <tr aria-selected="true"><td class="sticky-col"></td></tr>
+          <tr class="is-selected"><td class="sticky-col"></td></tr>
+          <tr data-selected="true"><td class="sticky-col"></td></tr>
+        </tbody></table>
+      </div>
+    `
+    const cells = document.querySelectorAll('.sticky-col')
+    for (const cell of cells) {
+      const baseRules = matchingRules(cell, selector => selector.endsWith('.table-wrapper .sticky-col'))
+      expect(baseRules).toHaveLength(1)
+      expect(declaration(baseRules[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+      expect(declaration(baseRules[0]!.rule, 'background')?.important).toBe(true)
+      expect(declaration(baseRules[0]!.rule, 'backdrop-filter')?.value).toBe('none')
+    }
+
+    const tableHeader = document.querySelector('.table-header')!
+    const headerRule = matchingRules(tableHeader, selector => selector.endsWith('.table-wrapper .table-header'))
+    expect(headerRule).toHaveLength(1)
+    expect(declaration(headerRule[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+    expect(declaration(headerRule[0]!.rule, 'background')?.important).toBe(true)
+    const stickyHeaderCell = document.querySelector('.sticky-header-cell')!
+    const stickyHeaderRule = matchingRules(stickyHeaderCell, selector => selector.endsWith('.table-wrapper .sticky-header-cell'))
+    expect(stickyHeaderRule).toHaveLength(1)
+    expect(declaration(stickyHeaderRule[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+
+    const hoverRule = matchingRules(
+      cells[1]!,
+      selector => selector.includes('tr:hover') && selector.includes('.sticky-col'),
+      selector => selector.replace('tr:hover', 'tr.force-hover'),
+    )
+    expect(hoverRule).toHaveLength(1)
+    expect(declaration(hoverRule[0]!.rule, 'background')?.value)
+      .toBe('color-mix(in srgb, var(--ui-primary) 5%, var(--ui-table-sticky))')
+
+    for (const cell of [cells[2]!, cells[3]!, cells[4]!]) {
+      const selectedRule = matchingRules(cell, selector => selector.includes(':is([aria-selected="true"]'))
+      expect(selectedRule).toHaveLength(1)
+      expect(declaration(selectedRule[0]!.rule, 'background')?.value)
+        .toBe('color-mix(in srgb, var(--ui-primary) 14%, var(--ui-table-sticky))')
+    }
+  })
+
+  it('keeps the Apple modal overlay z-index declaration overridable by inline stacking', () => {
+    document.documentElement.dataset.theme = 'apple'
+    document.body.innerHTML = '<div class="modal-overlay"></div>'
+    const overlay = document.querySelector('.modal-overlay')!
+    const overlayRules = matchingRules(overlay, selector => selector.endsWith('.modal-overlay'))
+    expect(overlayRules).toHaveLength(1)
+    const zIndex = declaration(overlayRules[0]!.rule, 'z-index')
+    expect(zIndex?.value).toBe('50')
+    expect(zIndex?.important).not.toBe(true)
   })
 })
 

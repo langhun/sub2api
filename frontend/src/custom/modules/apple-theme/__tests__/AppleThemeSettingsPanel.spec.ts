@@ -28,6 +28,7 @@ describe('AppleThemeSettingsPanel', () => {
     const toggle = wrapper.get('[role="switch"]')
     expect(toggle.attributes('aria-checked')).toBe('false')
     expect(toggle.attributes('aria-label')).toBe('custom.appleTheme.enableLabel')
+    expect(toggle.classes()).toContain('focus-visible:ring-2')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-checked')).toBe('true')
 
@@ -36,5 +37,7 @@ describe('AppleThemeSettingsPanel', () => {
       default_theme_mode: 'auto',
     })
     expect(wrapper.find('select').exists()).toBe(true)
+    expect(wrapper.get('label[for="apple-theme-default-mode"]').attributes('for')).toBe('apple-theme-default-mode')
+    expect(wrapper.get('select#apple-theme-default-mode').classes()).toContain('focus-visible:ring-2')
   })
 })

@@ -11,4 +11,8 @@ describe('AppLayout', () => {
     expect(componentSource).toContain('<AppSidebar />')
     expect(componentSource).not.toContain('<AppSidebar style=')
   })
+
+  it('contains sticky page layers below the navigation and mobile overlay', () => {
+    expect(componentSource).toContain('app-main-content relative z-10')
+  })
 })

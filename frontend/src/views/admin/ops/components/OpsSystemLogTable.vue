@@ -242,7 +242,7 @@ const loadRuntimeConfig = async () => {
     runtimeConfig.sampling_thereafter = cfg.sampling_thereafter
     runtimeConfig.caller = cfg.caller
     runtimeConfig.stacktrace_level = cfg.stacktrace_level
-    runtimeConfig.retention_days = cfg.retention_days
+    runtimeConfig.retention_days = cfg.retention_days ?? 30
     runtimeConfig.request_retention_days = cfg.request_retention_days ?? 90
     runtimeConfigLoaded.value = true
   } catch (err: any) {
@@ -270,8 +270,8 @@ const saveRuntimeConfig = async () => {
     runtimeConfig.sampling_thereafter = saved.sampling_thereafter
     runtimeConfig.caller = saved.caller
     runtimeConfig.stacktrace_level = saved.stacktrace_level
-    runtimeConfig.retention_days = saved.retention_days
-    runtimeConfig.request_retention_days = saved.request_retention_days ?? 90
+    runtimeConfig.retention_days = saved.retention_days ?? runtimeConfig.retention_days
+    runtimeConfig.request_retention_days = saved.request_retention_days ?? runtimeConfig.request_retention_days
     appStore.showSuccess(t('admin.ops.systemLogs.runtimeConfigActive'))
   } catch (err: any) {
     console.error('[OpsSystemLogTable] Failed to save runtime log config', err)
@@ -295,8 +295,8 @@ const resetRuntimeConfig = async () => {
     runtimeConfig.sampling_thereafter = saved.sampling_thereafter
     runtimeConfig.caller = saved.caller
     runtimeConfig.stacktrace_level = saved.stacktrace_level
-    runtimeConfig.retention_days = saved.retention_days
-    runtimeConfig.request_retention_days = saved.request_retention_days ?? 90
+    runtimeConfig.retention_days = saved.retention_days ?? runtimeConfig.retention_days
+    runtimeConfig.request_retention_days = saved.request_retention_days ?? runtimeConfig.request_retention_days
     appStore.showSuccess(t('admin.ops.systemLogs.runtimeConfigReset'))
     await fetchHealth()
   } catch (err: any) {

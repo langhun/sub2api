@@ -29,6 +29,7 @@
           :aria-label="t('custom.appleTheme.enableLabel')"
           :class="[
             'switch',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-800',
             form.enable_apple_theme && 'switch-active'
           ]"
           @click="form.enable_apple_theme = !form.enable_apple_theme"
@@ -39,12 +40,13 @@
 
       <!-- Default Theme Mode -->
       <div v-if="form.enable_apple_theme">
-        <label class="input-label">
+        <label for="apple-theme-default-mode" class="input-label">
           {{ t('custom.appleTheme.defaultModeLabel') }}
         </label>
         <select
+          id="apple-theme-default-mode"
           v-model="form.default_theme_mode"
-          class="input"
+          class="input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50"
         >
           <option value="auto">{{ t('custom.appleTheme.modeAuto') }}</option>
           <option value="time">{{ t('custom.appleTheme.modeTime') }}</option>

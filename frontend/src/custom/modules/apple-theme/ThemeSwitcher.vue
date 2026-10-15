@@ -1,9 +1,11 @@
 <template>
-  <div class="relative inline-block">
+  <div class="relative inline-block" @keydown.esc.stop.prevent="closeDropdownAndFocusTrigger">
     <button
+      ref="triggerRef"
       @click.stop="toggleDropdown"
-      class="btn-ghost btn-icon"
+      class="btn-ghost btn-icon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-800"
       :aria-label="t('theme.toggle')"
+      :aria-expanded="isOpen"
     >
       <Icon v-if="effectiveMode === 'dark'" name="moon" size="md" />
       <Icon v-else name="sun" size="md" />
@@ -15,6 +17,8 @@
         v-if="isOpen"
         v-click-outside="closeDropdown"
         class="dropdown absolute right-0 top-full mt-2 w-56"
+        role="group"
+        :aria-label="t('theme.modeLabel')"
       >
         <div class="px-3 py-2 text-xs font-semibold text-gray-500 dark:text-dark-400">
           {{ t('theme.modeLabel') }}
@@ -24,7 +28,8 @@
           v-for="mode in themeModes"
           :key="mode.value"
           @click="selectMode(mode.value)"
-          class="dropdown-item"
+          class="dropdown-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500"
+          :aria-pressed="themeMode === mode.value"
           :class="{ 'bg-gray-100 dark:bg-dark-700': themeMode === mode.value }"
         >
           <Icon :name="mode.icon" size="sm" />
@@ -51,6 +56,7 @@ const { t } = useI18n()
 const { themeMode, effectiveMode, setThemeMode } = useTheme()
 
 const isOpen = ref(false)
+const triggerRef = ref<HTMLButtonElement | null>(null)
 
 const themeModes = [
   { value: 'light' as ThemeMode, label: 'theme.modeLight', icon: 'sun' as const },
@@ -65,6 +71,12 @@ function toggleDropdown() {
 
 function closeDropdown() {
   isOpen.value = false
+}
+
+function closeDropdownAndFocusTrigger() {
+  if (!isOpen.value) return
+  closeDropdown()
+  triggerRef.value?.focus()
 }
 
 function selectMode(mode: ThemeMode) {

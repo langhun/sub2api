@@ -3,8 +3,16 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import RedeemView from '../RedeemView.vue'
 
-const { listRedeemCodes, batchUpdateRedeemCodes, getAllGroups, showSuccess, showError, showInfo } =
-  vi.hoisted(() => ({
+const {
+  locale,
+  listRedeemCodes,
+  batchUpdateRedeemCodes,
+  getAllGroups,
+  showSuccess,
+  showError,
+  showInfo
+} = vi.hoisted(() => ({
+    locale: { value: 'zh-CN' },
     listRedeemCodes: vi.fn(),
     batchUpdateRedeemCodes: vi.fn(),
     getAllGroups: vi.fn(),
@@ -48,7 +56,18 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: (key: string, params?: { days?: number }) => {
+        if (locale.value === 'en' && key === 'admin.redeem.neverExpires') return 'Never expire'
+        if (locale.value === 'en' && key === 'admin.redeem.expiryPresetDays') {
+          return `Expires in ${params?.days} days`
+        }
+        if (locale.value.startsWith('zh') && key === 'admin.redeem.neverExpires') return '永不过期'
+        if (locale.value.startsWith('zh') && key === 'admin.redeem.expiryPresetDays') {
+          return `${params?.days}天`
+        }
+        return key
+      },
+      locale
     })
   }
 })
@@ -103,6 +122,7 @@ describe('admin RedeemView batch update', () => {
   beforeEach(() => {
     localStorage.clear()
     document.body.innerHTML = ''
+    locale.value = 'zh-CN'
 
     listRedeemCodes.mockReset()
     batchUpdateRedeemCodes.mockReset()
@@ -183,5 +203,99 @@ describe('admin RedeemView batch update', () => {
       notes: 'maintenance'
     })
     expect(showSuccess).toHaveBeenCalledWith('admin.redeem.batchUpdateSuccess')
+  })
+
+  it('opens the generate form through BaseDialog and closes on Escape', async () => {
+    locale.value = 'en'
+    const wrapper = mount(RedeemView, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          TablePageLayout: {
+            template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+          },
+          DataTable: DataTableStub,
+          Pagination: true,
+          ConfirmDialog: true,
+          Select: SelectStub,
+          GroupBadge: true,
+          GroupOptionItem: true,
+          Icon: true
+        }
+      }
+    })
+
+    await flushPromises()
+    const openButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'admin.redeem.generateCodes')
+    expect(openButton).toBeDefined()
+    await openButton!.trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.querySelector('[data-test="generate-dialog-form"]')).not.toBeNull()
+    expect(dialog?.querySelector('.modal-content')?.classList.contains('max-w-md')).toBe(true)
+    expect(document.body.classList.contains('modal-open')).toBe(true)
+    const expiryOptions = dialog?.querySelector('[data-test="generate-expiry-options"]')
+    expect(expiryOptions?.classList.contains('grid-cols-2')).toBe(true)
+    const expiryButtons = [...(expiryOptions?.querySelectorAll('button') ?? [])]
+    expect(expiryButtons).toHaveLength(5)
+    expect(expiryButtons[0].textContent).toBe('Never expire')
+    expect(expiryButtons[0].getAttribute('aria-pressed')).toBe('true')
+    expect(expiryButtons.every((button) => button.classList.contains('min-h-10'))).toBe(true)
+
+    dialog?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.classList.contains('modal-open')).toBe(false)
+
+    await openButton!.trigger('click')
+    await flushPromises()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    await flushPromises()
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.classList.contains('modal-open')).toBe(false)
+    wrapper.unmount()
+
+    locale.value = 'zh-CN'
+    const chineseWrapper = mount(RedeemView, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          TablePageLayout: {
+            template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+          },
+          DataTable: DataTableStub,
+          Pagination: true,
+          ConfirmDialog: true,
+          Select: SelectStub,
+          GroupBadge: true,
+          GroupOptionItem: true,
+          Icon: true
+        }
+      }
+    })
+    await flushPromises()
+    const chineseOpenButton = chineseWrapper
+      .findAll('button')
+      .find((button) => button.text() === 'admin.redeem.generateCodes')
+    await chineseOpenButton!.trigger('click')
+    await flushPromises()
+    const chineseOptions = document.body.querySelector(
+      '[data-test="generate-expiry-options"]'
+    )
+    expect(chineseOptions?.classList.contains('grid-cols-3')).toBe(true)
+    expect(chineseOptions?.classList.contains('sm:grid-cols-5')).toBe(true)
+    expect(chineseOptions?.querySelector('button')?.textContent).toBe('永不过期')
+    chineseWrapper.unmount()
   })
 })

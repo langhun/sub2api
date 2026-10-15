@@ -48,13 +48,33 @@
   --key-editor-accent: #22d3ee;
   box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5) !important;
 }
+:global(html[data-theme="apple"] .modal-content:has(.key-editor-form)) {
+  --key-editor-surface: var(--ui-surface-strong);
+  --key-editor-control-surface: var(--ui-subglass);
+  --key-editor-text: var(--ui-control-text);
+  --key-editor-border: var(--ui-border);
+  --key-editor-muted: var(--ui-control-muted);
+  --key-editor-accent: var(--ui-primary);
+  background: var(--key-editor-surface) !important;
+  backdrop-filter: var(--ui-modal-filter, blur(28px)) !important;
+  -webkit-backdrop-filter: var(--ui-modal-filter, blur(28px)) !important;
+  box-shadow: var(--ui-shadow) !important;
+}
 :global(.modal-content:has(.key-editor-form) .modal-header),
 :global(.modal-content:has(.key-editor-form) .modal-footer) {
   background: var(--key-editor-surface) !important;
   border-color: var(--key-editor-border) !important;
 }
+:global(html[data-theme="apple"] .modal-content:has(.key-editor-form) .modal-header),
+:global(html[data-theme="apple"] .modal-content:has(.key-editor-form) .modal-footer) {
+  background: transparent !important;
+  border-color: color-mix(in srgb, var(--key-editor-text) 10%, transparent) !important;
+}
 :global(.modal-content:has(.key-editor-form) .modal-header) {
   border-bottom-width: 2px !important;
+}
+:global(html[data-theme="apple"] .modal-content:has(.key-editor-form) .modal-header) {
+  border-bottom-width: 1px !important;
 }
 :global(.modal-content:has(.key-editor-form) .modal-title) {
   font-size: 1.25rem !important;
@@ -69,6 +89,19 @@
   border: 1.5px solid var(--key-editor-border) !important;
   background: var(--key-editor-surface) !important;
   font-size: 0.9375rem !important;
+}
+:global(html[data-theme="apple"] .key-editor-form .input) {
+  background: var(--key-editor-control-surface) !important;
+}
+:global(html[data-theme="apple"] .key-editor-form [data-tour="key-form-provider"] label > span:first-of-type) {
+  border: 1px solid var(--key-editor-border);
+  background: var(--key-editor-control-surface) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
+}
+:global(html[data-theme="apple"] .key-editor-form [data-tour="key-form-provider"] input:checked:not(:disabled) + span:first-of-type) {
+  border-color: color-mix(in srgb, var(--ui-primary) 56%, var(--key-editor-border));
+  background: color-mix(in srgb, var(--ui-primary) 9%, var(--key-editor-control-surface)) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 0 0 1px color-mix(in srgb, var(--ui-primary) 28%, transparent);
 }
 .key-editor-form .input:focus {
   border-color: var(--key-editor-accent) !important;
@@ -100,6 +133,34 @@
 .key-editor-advanced summary:focus-visible { outline: 2px solid var(--key-editor-accent); outline-offset: 2px; border-radius: 10px; }
 .key-editor-advanced[open] summary > svg { transform: rotate(180deg); }
 .key-editor-advanced-fields { padding: 0 16px 16px; }
+
+:global(html[data-theme="apple"] .key-editor-form .routing-panel) {
+  --route-text: var(--ui-control-text);
+  --route-muted: var(--ui-control-muted);
+  --route-border: var(--ui-border);
+  --route-surface: var(--ui-subglass);
+  --route-subtle: var(--ui-surface-subtle);
+  --route-accent: var(--ui-primary);
+  --route-tint: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-surface));
+  --route-danger: var(--ui-danger);
+  --route-danger-bg: color-mix(in srgb, var(--ui-danger) 12%, var(--ui-surface));
+}
+:global(html[data-theme="apple"] .key-editor-form .routing-strategy-icon) {
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-surface));
+}
+:global(html[data-theme="apple"] .key-editor-form .routing-strategy-icon.green) {
+  color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 12%, var(--ui-surface));
+}
+:global(html[data-theme="apple"] .key-editor-form .routing-strategy-icon.amber) {
+  color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 12%, var(--ui-surface));
+}
+:global(html[data-theme="apple"] .key-editor-form .routing-strategy-icon.rose) {
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 12%, var(--ui-surface));
+}
 
 .key-routing-cell { display: flex; min-width: 110px; flex-wrap: wrap; align-items: center; gap: 6px; }
 .key-routing-badge { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 8px; border: 1px solid var(--route-border); border-radius: 6px; font-size: 12px; font-weight: 600; }

@@ -27,7 +27,31 @@ describe('ThemeSwitcher', () => {
     await wrapper.get('button[aria-label="切换主题"]').trigger('click')
 
     expect(wrapper.find('.dropdown').exists()).toBe(true)
+    expect(wrapper.get('button[aria-label="切换主题"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toContain('跟随系统')
     expect(wrapper.text()).toContain('明暗模式')
     expect(wrapper.text()).not.toContain('Apple Glass')
+  })
+
+  it('closes the menu with Escape', async () => {
+    const wrapper = mount(ThemeSwitcher, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          Icon: true,
+        },
+      },
+    })
+
+    await wrapper.get('button[aria-label="切换主题"]').trigger('click')
+    await wrapper.get('[role="group"]').trigger('keydown', { key: 'Escape' })
+
+    expect(wrapper.get('button[aria-label="切换主题"]').attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(wrapper.get('button[aria-label="切换主题"]').element)
+
+    await wrapper.get('button[aria-label="切换主题"]').trigger('click')
+    await wrapper.get('button[aria-label="切换主题"]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.get('button[aria-label="切换主题"]').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
   })
 })
