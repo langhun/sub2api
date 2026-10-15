@@ -35,6 +35,60 @@ const exactLabels: Record<string, string> = {
   'security.disabled_account_api_key_enforcement': '执行已禁用账号 API 密钥强制校验',
   'security.registration_abuse_cleanup': '清理注册滥用记录',
   'security.registration_abuse_followup_cleanup': '清理注册滥用后续记录',
+  'admin.system.restart': '重启系统服务',
+  'admin.system.rollback': '回滚系统版本',
+  'admin.system.update': '更新系统版本',
+  'admin.subscriptions.bulk-action': '批量处理订阅',
+  'admin.subscriptions.extend': '延长订阅时间',
+  'admin.redeem_codes.create_and_redeem': '创建并兑换兑换码',
+  'admin.usage.cleanup_tasks.create': '创建用量清理任务',
+  'admin.accounts.import_codex_session': '导入 Codex 会话',
+  'admin.accounts.import_data': '导入账号数据',
+  'admin.channel_monitors.duplicate': '复制渠道监控',
+  'admin.groups.duplicate': '复制分组',
+  'admin.affiliates.withdraw': '处理邀请返利提现',
+  'user.api_keys.create': '创建 API 密钥',
+  'keys.routing.read': '查看智能路由设置',
+  'admin.dashboard.read': '查看仪表盘',
+  'admin.groups.read': '查看分组列表',
+  'admin.accounts.import.codex_session.create': '导入 Codex 账号会话',
+  'admin.accounts.models.sync_upstream.create': '同步上游模型列表',
+  'admin.accounts.models.sync_upstream_preview.create': '预览上游模型同步结果',
+  'admin.accounts.upstream_billing_probe.batch.create': '批量检测上游计费倍率',
+  'admin.accounts.upstream_billing_probe.settings.update': '修改上游计费检测设置',
+  'admin.backups.s3_config.test.create': '测试备份存储连接',
+  'admin.backups.schedule.update': '修改备份计划',
+  'admin.channel_monitor_v2.config.update': '修改渠道监控设置',
+  'admin.compliance.accept.create': '确认合规声明',
+  'admin.dashboard.users_usage.create': '查看用户用量统计',
+  'admin.docs.revisions.review.create': '审核文档修订',
+  'admin.gemini.oauth.auth_url.create': '生成 Gemini 授权链接',
+  'admin.openai.accounts.quota.refresh.create': '刷新 OpenAI 账号额度',
+  'admin.payment.orders.refund.create': '为订单发起退款',
+  'admin.proxies.quality_check.create': '检测代理质量',
+  'admin.redeem_codes.generate.create': '生成兑换码',
+  'admin.settings.send_test_email.create': '发送测试邮件',
+  'admin.support.tickets.messages.create': '回复客服工单',
+  'admin.user_attributes.batch.create': '批量修改用户属性',
+  'announcements.read.create': '查看公告',
+  'auth.forgot_password.create': '申请找回密码',
+  'auth.logout.create': '退出登录',
+  'auth.oauth.pending.send_verify_code.create': '发送账号绑定验证码',
+  'auth.passkey.login.begin.create': '发起通行密钥登录',
+  'auth.validate_invitation_code.create': '验证邀请码',
+  'checkin.luck.create': '参与幸运签到',
+  'custom.admin.openai.accounts.refresh_token.create': '刷新 OpenAI 账号令牌',
+  'custom.admin.support_contacts.qr.delete': '删除客服联系方式二维码',
+  'docs.revisions.create': '提交文档修订',
+  'keys.create': '创建 API 密钥',
+  'support.tickets.reopen.create': '重新打开客服工单',
+  'user.account_bindings.email.send_code.create': '发送邮箱绑定验证码',
+  'user.aff.transfer.create': '转移邀请返利',
+  'user.passkeys.register.finish.create': '完成通行密钥注册',
+  'user.totp.disable.create': '关闭动态验证码',
+  'user.totp.enable.create': '启用动态验证码',
+  'user.totp.setup.create': '设置动态验证码',
+  'system.openai.reset_credit.auto': '自动重置 OpenAI 账号额度',
 }
 
 const resourceLabels: Record<string, string> = {
@@ -167,6 +221,52 @@ const resourceLabels: Record<string, string> = {
   passkeys: '通行密钥',
   register: '注册',
   transfer: '转账',
+  api: 'API',
+  api_key_acl: 'API 密钥访问控制',
+  attributes: '属性',
+  avatar: '头像',
+  balance_history: '余额变动记录',
+  bulk: '批量操作',
+  bulk_action: '批量处理',
+  'bulk-action': '批量处理',
+  cached_contents: '缓存内容',
+  cleanup_tasks: '清理任务',
+  code: '验证码',
+  completion: '补全',
+  concurrent: '并发',
+  cooldown: '冷却状态',
+  create_and_redeem: '创建并兑换',
+  data: '数据',
+  delete_by_filter: '按条件删除',
+  email_alias: '邮箱别名',
+  forgot: '找回',
+  global_lock: '全局锁',
+  high: '高并发',
+  idempotency: '幂等处理',
+  image: '图片',
+  invitation_code: '邀请码',
+  invite: '邀请',
+  lock: '锁定',
+  medium: '中并发',
+  message: '消息',
+  monitor: '监控',
+  operations: '系统运维',
+  password_reset: '重置密码',
+  permissions: '权限',
+  profile: '个人资料',
+  quota_updated: '更新配额',
+  quota_window_reset: '重置配额窗口',
+  restart: '重启',
+  rollback: '回滚',
+  session: '会话',
+  session_binding: '会话绑定',
+  sync: '同步',
+  system: '系统',
+  system_update: '更新系统',
+  token: '令牌',
+  updated: '更新',
+  verify: '验证',
+  withdraw: '提现',
 }
 
 const verbLabels: Record<string, string> = {
@@ -194,7 +294,32 @@ const verbLabels: Record<string, string> = {
   start: '发起',
   test: '测试',
   validate: '验证',
+  batch: '批量处理',
+  'bulk-action': '批量处理',
+  create_and_redeem: '创建并兑换',
+  duplicate: '复制',
+  import_codex_session: '导入 Codex 会话',
+  import_data: '导入数据',
+  recover_state: '恢复状态',
+  schedulable: '更新可调度状态',
+  sync_upstream: '同步上游',
+  sync_upstream_preview: '预览同步上游',
+  quota: '更新配额',
+  balance: '调整余额',
+  operations: '执行系统运维',
+  restart: '重启',
+  rollback: '回滚',
+  cleanup_tasks: '创建清理任务',
+  view: '查看',
+  list: '查看列表',
+  finish: '完成',
+  begin: '发起',
+  accept: '确认',
+  luck: '参与幸运签到',
+  auto: '自动处理',
 }
+
+const genericActionLabel = '操作说明暂缺'
 
 function formatDerivedAction(action: string): string | undefined {
   const parts = action.split('.').filter(Boolean)
@@ -211,13 +336,18 @@ function formatDerivedAction(action: string): string | undefined {
   return `${verbLabels[verb]}${resource.join('')}`
 }
 
+function formatUnknownAction(action: string): string {
+  return action ? '新类型操作，说明待补充' : '操作说明暂缺'
+}
+
 /**
  * Converts the stable audit action identifier into an operator-facing Chinese
  * description without changing the identifier used by filtering or storage.
  */
 export function formatAuditAction(action: string): AuditActionDisplay {
   const normalized = action.trim()
-  if (!normalized) return { label: '未识别操作' }
-  const label = exactLabels[normalized] ?? formatDerivedAction(normalized)
-  return label ? { label } : { label: '未识别操作', title: normalized }
+  if (!normalized) return { label: genericActionLabel }
+  const knownLabel = exactLabels[normalized] ?? formatDerivedAction(normalized)
+  if (knownLabel) return { label: knownLabel }
+  return { label: formatUnknownAction(normalized), title: normalized }
 }

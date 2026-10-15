@@ -96,14 +96,16 @@ describe('formatAuditAction', () => {
     expect(formatAuditAction(action).label).not.toBe('未识别操作')
   })
 
-  it.each(capturedProductionActions)('translates every captured production action %s', (action) => {
-    expect(formatAuditAction(action).label).not.toBe('未识别操作')
+  it.each(capturedProductionActions)('translates every captured production action %s into a specific label', (action) => {
+    expect(formatAuditAction(action).label).not.toBe('执行其他管理操作')
+    expect(formatAuditAction(action).label).not.toMatch(/未识别|其他管理操作/)
   })
 
-  it('uses a Chinese fallback and keeps unknown source code only in its tooltip', () => {
+  it('keeps unknown source code out of the visible label', () => {
     expect(formatAuditAction('upstream.future.operation')).toEqual({
-      label: '未识别操作',
+      label: '新类型操作，说明待补充',
       title: 'upstream.future.operation',
     })
+    expect(formatAuditAction('')).toEqual({ label: '操作说明暂缺' })
   })
 })
