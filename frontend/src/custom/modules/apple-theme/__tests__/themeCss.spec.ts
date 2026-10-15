@@ -118,7 +118,7 @@ describe('dense glass content', () => {
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
     const innerCard = document.querySelector('.card .card')!
     const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
-    expect(surface).toBe('rgb(255 255 255 / 42%)')
+    expect(surface).toBe('rgb(var(--ui-material-rgb) / 42%)')
     expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
       expect(matchingDeclarations(outside, '--ui-surface')).toEqual([])
@@ -251,12 +251,32 @@ describe('floating glass sidebar', () => {
     expect(declarations.get('top')).toBe('12px')
     expect(declarations.get('bottom')).toBe('12px')
     expect(declarations.get('border-radius')).toBe('22px')
-    expect(declarations.get('backdrop-filter')).toContain('blur(var(--glass-blur))')
+    expect(declarationsForSelector('html[data-theme="apple"] .sidebar', 'backdrop-filter')).toEqual(['var(--ui-nav-filter)'])
+    expect(declarationsForSelector('html[data-theme="apple"] .app-header', 'backdrop-filter')).toEqual(['var(--ui-nav-filter)'])
     expect(themeCss).toContain('margin-left: calc(var(--app-sidebar-width) + 24px) !important')
   })
 })
 
 describe('glass layer readability and modal stacking', () => {
+  it.each(['apple', 'default'])('avoids nested backdrop filters only around Apple tables (%s)', (theme) => {
+    document.documentElement.dataset.theme = theme
+    document.body.innerHTML = `
+      <div class="card" id="ordinary"></div>
+      <div class="card" id="outer"><div class="table-scroll-container" id="inner">
+        <div class="table-wrapper"></div>
+      </div></div>
+    `
+    for (const id of ['outer', 'inner']) {
+      const rules = matchingRules(document.getElementById(id)!, selector => selector.includes(':has(.table-wrapper)'))
+      expect(rules).toHaveLength(theme === 'apple' ? 1 : 0)
+      if (theme === 'apple') {
+        expect(declaration(rules[0]!.rule, 'backdrop-filter')?.value).toBe('none')
+        expect(declaration(rules[0]!.rule, '-webkit-backdrop-filter')?.value).toBe('none')
+      }
+    }
+    expect(matchingRules(document.getElementById('ordinary')!, selector => selector.includes(':has(.table-wrapper)'))).toHaveLength(0)
+  })
+
   it.each([
     ['light', 'html[data-theme="apple"]:not(.dark)'],
     ['dark', 'html[data-theme="apple"].dark'],
@@ -284,9 +304,11 @@ describe('glass layer readability and modal stacking', () => {
   ])('disables modal blur in reduced-transparency/contrast for %s root scope', (_scope, selector) => {
     const media = '(prefers-reduced-transparency: reduce), (prefers-contrast: more)'
     expect(declarationsForSelector(selector, '--ui-modal-filter', media)).toEqual(['none'])
+    expect(declarationsForSelector(selector, '--ui-sticky-filter', media)).toEqual(['none'])
+    expect(declarationsForSelector(selector, '--ui-table-sticky', media).at(-1)).toMatch(/^#[a-f0-9]{6}$/)
   })
 
-  it('declares opaque sticky surfaces and semantic hover/selection tints on matching cells', () => {
+  it('declares blurred translucent sticky surfaces and semantic hover/selection tints on matching cells', () => {
     document.documentElement.dataset.theme = 'apple'
     document.body.innerHTML = `
       <div class="table-wrapper">
@@ -301,22 +323,24 @@ describe('glass layer readability and modal stacking', () => {
     `
     const cells = document.querySelectorAll('.sticky-col')
     for (const cell of cells) {
-      const baseRules = matchingRules(cell, selector => selector.endsWith('.table-wrapper .sticky-col'))
+      const baseRules = matchingRules(cell, selector => selector.endsWith('.table-wrapper :is(.sticky-col, .sticky-header-cell)'))
       expect(baseRules).toHaveLength(1)
-      expect(declaration(baseRules[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+      expect(declaration(baseRules[0]!.rule, 'background')?.value).toBe('var(--ui-sticky-fill, var(--ui-table-sticky))')
       expect(declaration(baseRules[0]!.rule, 'background')?.important).toBe(true)
-      expect(declaration(baseRules[0]!.rule, 'backdrop-filter')?.value).toBe('none')
+      expect(declaration(baseRules[0]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
     }
 
     const tableHeader = document.querySelector('.table-header')!
     const headerRule = matchingRules(tableHeader, selector => selector.endsWith('.table-wrapper .table-header'))
     expect(headerRule).toHaveLength(1)
-    expect(declaration(headerRule[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+    expect(declaration(headerRule[0]!.rule, 'background')?.value).toBe('transparent')
     expect(declaration(headerRule[0]!.rule, 'background')?.important).toBe(true)
+    expect(declaration(headerRule[0]!.rule, 'backdrop-filter')?.value).toBe('none')
     const stickyHeaderCell = document.querySelector('.sticky-header-cell')!
-    const stickyHeaderRule = matchingRules(stickyHeaderCell, selector => selector.endsWith('.table-wrapper .sticky-header-cell'))
+    const stickyHeaderRule = matchingRules(stickyHeaderCell, selector => selector.endsWith('.table-wrapper :is(.sticky-col, .sticky-header-cell)'))
     expect(stickyHeaderRule).toHaveLength(1)
-    expect(declaration(stickyHeaderRule[0]!.rule, 'background')?.value).toBe('var(--ui-table-sticky)')
+    expect(declaration(stickyHeaderRule[0]!.rule, 'background')?.value).toBe('var(--ui-sticky-fill, var(--ui-table-sticky))')
+    expect(declaration(stickyHeaderRule[0]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
 
     const hoverRule = matchingRules(
       cells[1]!,
@@ -324,13 +348,13 @@ describe('glass layer readability and modal stacking', () => {
       selector => selector.replace('tr:hover', 'tr.force-hover'),
     )
     expect(hoverRule).toHaveLength(1)
-    expect(declaration(hoverRule[0]!.rule, 'background')?.value)
+    expect(declaration(hoverRule[0]!.rule, '--ui-sticky-fill')?.value)
       .toBe('color-mix(in srgb, var(--ui-primary) 5%, var(--ui-table-sticky))')
 
     for (const cell of [cells[2]!, cells[3]!, cells[4]!]) {
       const selectedRule = matchingRules(cell, selector => selector.includes(':is([aria-selected="true"]'))
       expect(selectedRule).toHaveLength(1)
-      expect(declaration(selectedRule[0]!.rule, 'background')?.value)
+      expect(declaration(selectedRule[0]!.rule, '--ui-sticky-fill')?.value)
         .toBe('color-mix(in srgb, var(--ui-primary) 14%, var(--ui-table-sticky))')
     }
   })
@@ -375,6 +399,11 @@ describe('shared glass controls', () => {
     expect(themeCss).toContain('--ui-success: #16876f;')
     expect(themeCss).toContain('--ui-danger: #c93434;')
     expect(themeCss).toContain('color-mix(in srgb, var(--ui-fluid-1) 12%, transparent)')
+    for (const selector of ['html[data-theme="apple"]:not(.dark)', 'html[data-theme="apple"].dark']) {
+      for (const token of ['--ui-surface', '--ui-nav-surface', '--ui-table-sticky']) {
+        expect(declarationsForSelector(selector, token).at(-1)).toContain('var(--ui-material-rgb)')
+      }
+    }
   })
 
   it('keeps the floating sidebar borderless and honors transparency preferences', () => {
