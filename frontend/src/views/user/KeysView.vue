@@ -664,17 +664,20 @@
               <p class="routing-field-hint">{{ t('keys.routingCandidatesHint') }}</p>
               <RoutingCandidateOptions class="routing-add-select" :platform="primaryRoutingGroup?.platform || (showEditModal ? selectedKey?.group?.platform : createProvider)" :selected-labels="selectedRoutingGroups.map(group => group.label)" :options="availableRoutingGroupOptions" :disabled="routingLoading || routingProfileLoadError || routingPoolGroupIds.length >= 8" @select="addRoutingGroup">
               <template #default>
-              <div v-if="selectedRoutingGroups.length" class="routing-selected-list" role="list" :aria-label="t('keys.routingCandidates')">
-                <div v-for="(group, index) in selectedRoutingGroups" :key="group.id" class="routing-selected-row" :class="{ invalid: !group.eligible, dragging: routingDraggedGroupId === group.id, 'drag-over-before': routingDragOverGroupId === group.id && routingDragOverPlacement === 'before', 'drag-over-after': routingDragOverGroupId === group.id && routingDragOverPlacement === 'after' }" role="listitem" :aria-setsize="selectedRoutingGroups.length" :aria-posinset="index + 1" @dragover="handleRoutingGroupDragOver(group.id, $event)" @dragleave="handleRoutingGroupDragLeave(group.id, $event)" @drop.prevent="dropRoutingGroup(group.id)">
+              <VueDraggable v-if="selectedRoutingGroups.length" v-model="sortableRoutingGroups" class="routing-selected-list" role="list" :aria-label="t('keys.routingCandidates')"
+                :disabled="routingLoading || routingProfileLoadError" :animation="150" :force-fallback="true" :fallback-tolerance="5"
+                :delay="180" :delay-on-touch-only="true" :touch-start-threshold="5"
+                filter="input, .routing-row-actions" :prevent-on-filter="false" ghost-class="routing-sort-ghost" chosen-class="routing-sort-chosen">
+                <div v-for="(group, index) in selectedRoutingGroups" :key="group.id" :data-group-id="group.id" class="routing-selected-row" :class="{ invalid: !group.eligible }" role="listitem" :aria-setsize="selectedRoutingGroups.length" :aria-posinset="index + 1">
                   <input class="routing-order" type="checkbox" :checked="true" :disabled="routingLoading" :aria-label="group.label" @change="removeRoutingGroup(group.id)" />
-                  <button type="button" class="routing-drag-handle" :aria-label="t('keys.dragRoutingCandidate')" :title="t('keys.dragRoutingCandidate')" :aria-keyshortcuts="'ArrowUp ArrowDown Home End'" :disabled="routingLoading" draggable="true" @dragstart="startRoutingGroupDrag(group.id, $event)" @dragend="clearRoutingGroupDrag" @keydown="handleRoutingCandidateKeydown($event, group.id)"><Icon name="sort" size="xs" /></button>
+                  <button type="button" class="routing-drag-handle" :aria-label="t('keys.dragRoutingCandidate')" :title="t('keys.dragRoutingCandidate')" :aria-keyshortcuts="'ArrowUp ArrowDown Home End'" :disabled="routingLoading" @keydown="handleRoutingCandidateKeydown($event, group.id)"><Icon name="arrowsUpDown" size="sm" /></button>
                   <span class="routing-selected-copy"><RoutingGroupLabel :label="group.label" :platform="group.platform" :rate="group.rate" /><span v-if="!group.eligible" class="routing-group-status invalid"><Icon name="exclamationTriangle" size="xs" />{{ t('keys.routingCandidateInvalidShort') }}</span></span>
                   <span class="routing-row-actions">
                   <button type="button" class="routing-icon-button" :disabled="routingLoading || index === 0" :aria-label="t('keys.moveRoutingCandidateUp')" :title="t('keys.moveRoutingCandidateUp')" @click="moveRoutingGroup(group.id, -1)"><Icon name="chevronUp" size="xs" /></button>
                   <button type="button" class="routing-icon-button" :disabled="routingLoading || index === selectedRoutingGroups.length - 1" :aria-label="t('keys.moveRoutingCandidateDown')" :title="t('keys.moveRoutingCandidateDown')" @click="moveRoutingGroup(group.id, 1)"><Icon name="chevronDown" size="xs" /></button>
                   </span>
                 </div>
-              </div>
+              </VueDraggable>
               </template>
               </RoutingCandidateOptions>
               <div v-if="selectedRoutingGroups.length" class="routing-pool-summary">
@@ -1327,7 +1330,8 @@ import { getSmartRouting, updateSmartRouting, type SmartRoutingProfile } from '@
 import RoutingCandidateOptions from '@/custom/modules/smart-routing/RoutingCandidateOptions.vue'
 import RoutingGroupLabel from '@/custom/modules/smart-routing/RoutingGroupLabel.vue'
 import { routingPool, splitRoutingPool } from '@/custom/modules/smart-routing/pool'
-import { reorderRoutingGroups, reorderRoutingGroupsByKeyboard, type RoutingDropPlacement, type RoutingKeyboardMove } from '@/custom/modules/smart-routing/reorder'
+import { reorderRoutingGroups, reorderRoutingGroupsByKeyboard, type RoutingKeyboardMove } from '@/custom/modules/smart-routing/reorder'
+import { VueDraggable } from 'vue-draggable-plus'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
@@ -1564,9 +1568,6 @@ const routingLoading = ref(false)
 const routingProfileLoadError = ref(false)
 const routingCandidateToAdd = ref<number | null>(null)
 const routingSubmitAttempted = ref(false)
-const routingDraggedGroupId = ref<number | null>(null)
-const routingDragOverGroupId = ref<number | null>(null)
-const routingDragOverPlacement = ref<RoutingDropPlacement | null>(null)
 let routingRequestGeneration = 0
 // Preview calls are independent from profile loading.  A request can outlive
 // the editor (or be superseded by a newer model), so only the latest request
@@ -1718,6 +1719,18 @@ const selectedRoutingGroups = computed(() =>
   })
 )
 
+const sortableRoutingGroups = computed({
+  get: () => selectedRoutingGroups.value,
+  set: (groups: typeof selectedRoutingGroups.value) => {
+    if (routingLoading.value || routingProfileLoadError.value) return
+    const ids = groups.map(group => group.id)
+    // Ignore stale drag results after the editor's group selection changes.
+    const current = routingPoolGroupIds.value
+    if (ids.length !== current.length || new Set(ids).size !== current.length || ids.some(id => !current.includes(id))) return
+    routingPoolGroupIds.value = ids
+  }
+})
+
 const routingCandidateValidationError = computed(() => {
   if (routingLoading.value) return ''
   if (!formData.value.routing_group_ids.length) return t('keys.routingCandidatesRequired')
@@ -1847,57 +1860,6 @@ const handleRoutingCandidateKeydown = (event: KeyboardEvent, groupId: number) =>
   )
 }
 
-const startRoutingGroupDrag = (groupId: number, event: DragEvent) => {
-  if (routingLoading.value) {
-    event.preventDefault()
-    return
-  }
-  routingDraggedGroupId.value = groupId
-  routingDragOverGroupId.value = null
-  routingDragOverPlacement.value = null
-  event.dataTransfer?.setData('text/plain', String(groupId))
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-}
-
-const handleRoutingGroupDragOver = (targetGroupId: number, event: DragEvent) => {
-  if (routingLoading.value || routingDraggedGroupId.value === null || routingDraggedGroupId.value === targetGroupId) return
-  event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  const target = event.currentTarget as HTMLElement | null
-  const placement: RoutingDropPlacement = target && event.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2
-    ? 'after'
-    : 'before'
-  routingDragOverGroupId.value = targetGroupId
-  routingDragOverPlacement.value = placement
-}
-
-const handleRoutingGroupDragLeave = (targetGroupId: number, event: DragEvent) => {
-  if (routingDragOverGroupId.value !== targetGroupId) return
-  const target = event.currentTarget as HTMLElement | null
-  const related = event.relatedTarget as Node | null
-  if (target && related && target.contains(related)) return
-  routingDragOverGroupId.value = null
-  routingDragOverPlacement.value = null
-}
-
-const dropRoutingGroup = (targetGroupId: number) => {
-  const draggedGroupId = routingDraggedGroupId.value
-  const placement = routingDragOverPlacement.value || 'before'
-  clearRoutingGroupDrag()
-  if (routingLoading.value || draggedGroupId === null || draggedGroupId === targetGroupId) return
-  routingPoolGroupIds.value = reorderRoutingGroups(
-    routingPoolGroupIds.value,
-    draggedGroupId,
-    targetGroupId,
-    placement
-  )
-}
-
-const clearRoutingGroupDrag = () => {
-  routingDraggedGroupId.value = null
-  routingDragOverGroupId.value = null
-  routingDragOverPlacement.value = null
-}
 
 const loadRoutingProfile = async (keyId: number) => {
   const generation = ++routingRequestGeneration
@@ -2247,7 +2209,6 @@ const editKey = (key: ApiKey) => {
   routingProfileLoadError.value = false
   routingCandidateToAdd.value = null
   routingSubmitAttempted.value = false
-  clearRoutingGroupDrag()
   selectedKey.value = key
   const hasIPRestriction = (key.ip_whitelist?.length > 0) || (key.ip_blacklist?.length > 0)
   const hasExpiration = !!key.expires_at
@@ -2689,7 +2650,6 @@ const closeModals = () => {
   routingProfileLoadError.value = false
   routingCandidateToAdd.value = null
   routingSubmitAttempted.value = false
-  clearRoutingGroupDrag()
   showCreateModal.value = false
   showEditModal.value = false
   selectedKey.value = null

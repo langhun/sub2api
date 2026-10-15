@@ -768,20 +768,23 @@ describe('user KeysView column settings', () => {
     expect(rows).toHaveLength(3)
     expect(handles).toHaveLength(3)
 
-    const dataTransfer = {
-      setData: vi.fn(),
-      effectAllowed: 'none',
-      dropEffect: 'none',
-    } as unknown as DataTransfer
-    await handles[1].trigger('dragstart', { dataTransfer })
-    await rows[2].trigger('dragover', { clientY: 1, dataTransfer })
-    await rows[2].trigger('drop', { dataTransfer })
+    const draggable = wrapper.findComponent({ name: 'VueDraggable' })
+    expect(draggable.props('disabled')).toBe(false)
+    expect(draggable.props('forceFallback')).toBe(true)
+    const candidates = draggable.props('modelValue')
+    draggable.vm.$emit('update:modelValue', [candidates[0], candidates[2], candidates[1]])
     await nextTick()
 
     const reorderedRows = wrapper.findAll('.routing-selected-row')
     expect(reorderedRows[0].text()).toContain('Primary')
     expect(reorderedRows[1].text()).toContain('Candidate B')
     expect(reorderedRows[2].text()).toContain('Candidate A')
+
+    // A late event from an older selection cannot remove or duplicate groups.
+    draggable.vm.$emit('update:modelValue', [candidates[0], candidates[0], candidates[1]])
+    await nextTick()
+    expect(wrapper.findAll('.routing-selected-row').map(row => row.attributes('data-group-id')))
+      .toEqual(['42', '44', '43'])
 
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
