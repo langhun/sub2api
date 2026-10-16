@@ -785,6 +785,42 @@ func SmartRoutingStateFromContext(ctx context.Context) *SmartRoutingRequestState
 	return state
 }
 
+// ClaimSmartRoutingColdStartExploration atomically reserves the request-local
+// cold-start slot. A request can be re-entered by concurrent gateway paths
+// (for example, a protocol retry racing a scheduler callback); a plain
+// read/write of ColdStartExplorationUsed would let both paths select a cold
+// candidate before the first attempt is recorded.
+//
+// The claim is deliberately request-local. Cross-request and cross-node
+// sampling coordination belongs to the persisted telemetry/Redis layer and
+// must not be approximated with a process-local flag.
+func ClaimSmartRoutingColdStartExploration(ctx context.Context) bool {
+	state := SmartRoutingStateFromContext(ctx)
+	if state == nil {
+		return false
+	}
+	state.attemptMu.Lock()
+	defer state.attemptMu.Unlock()
+	if state.ColdStartExplorationUsed {
+		return false
+	}
+	state.ColdStartExplorationUsed = true
+	return true
+}
+
+// SmartRoutingColdStartExplorationClaimed reads the request-local warm-up
+// claim under the same mutex used by ClaimSmartRoutingColdStartExploration.
+// Callers that inspect the flag while a request may be re-entered must use
+// this helper instead of reading the field directly.
+func SmartRoutingColdStartExplorationClaimed(state *SmartRoutingRequestState) bool {
+	if state == nil {
+		return false
+	}
+	state.attemptMu.Lock()
+	defer state.attemptMu.Unlock()
+	return state.ColdStartExplorationUsed
+}
+
 // MarkSmartRoutingAccountFailed records an account failure without allowing
 // the exclusion to leak into another routed group. FailedAccountIDs remains a
 // compatibility/audit aggregate; schedulers must use the group-scoped helper

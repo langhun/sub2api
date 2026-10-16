@@ -3,12 +3,40 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
 )
+
+func TestClaimSmartRoutingColdStartExplorationIsRequestAtomic(t *testing.T) {
+	state := &SmartRoutingRequestState{}
+	ctx := WithSmartRoutingState(context.Background(), state)
+
+	const callers = 64
+	var wg sync.WaitGroup
+	claims := make(chan bool, callers)
+	wg.Add(callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			defer wg.Done()
+			claims <- ClaimSmartRoutingColdStartExploration(ctx)
+		}()
+	}
+	wg.Wait()
+	close(claims)
+
+	claimed := 0
+	for got := range claims {
+		if got {
+			claimed++
+		}
+	}
+	require.Equal(t, 1, claimed)
+	require.True(t, state.ColdStartExplorationUsed)
+}
 
 type routeAttemptCollector struct{ attempts []SmartRoutingAttempt }
 

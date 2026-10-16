@@ -752,9 +752,9 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 		// account failover, continuity, permissions, and switch budgets
 		// authoritative.
 		cold := isColdStartCandidate(p, ranked[exploreIndex])
-		ranked[0], ranked[exploreIndex] = ranked[exploreIndex], ranked[0]
-		if cold {
-			state.ColdStartExplorationUsed = true
+		applyExploration := !cold || service.ClaimSmartRoutingColdStartExploration(ctx)
+		if applyExploration {
+			ranked[0], ranked[exploreIndex] = ranked[exploreIndex], ranked[0]
 		}
 	}
 	for i := range ranked {
@@ -1669,7 +1669,7 @@ func (m *Module) explorationIndexForState(key *service.APIKey, p *Profile, ranke
 	if !qualityExplorationEnabled(p) || key == nil || len(ranked) < 2 {
 		return -1
 	}
-	if len(excluded) > 0 || (state != nil && state.ColdStartExplorationUsed) {
+	if len(excluded) > 0 || service.SmartRoutingColdStartExplorationClaimed(state) {
 		return -1
 	}
 	digest := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%s:%s", key.ID, p.Version, requestID, model)))
