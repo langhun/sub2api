@@ -220,7 +220,7 @@ func TestResolveFailureAfterAttemptCannotReplayPrimary(t *testing.T) {
 func TestExplorationUsesIndependentRequestBuckets(t *testing.T) {
 	m := &Module{}
 	p := &Profile{Version: 1, Strategy: "auto", ExplorationRate: 0.01}
-	groups := []Group{{GroupID: 2, Eligible: true, Samples: 100}, {GroupID: 21, Eligible: true, Samples: coldStartWarmupSamples}}
+	groups := []Group{{GroupID: 2, Eligible: true, Samples: 100, SpeedSamples: 100}, {GroupID: 21, Eligible: true, Samples: coldStartWarmupSamples, SpeedSamples: coldStartWarmupSamples}}
 	key := &service.APIKey{ID: 9}
 	explored := 0
 	for i := 0; i < 10000; i++ {

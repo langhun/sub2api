@@ -1111,6 +1111,7 @@ func TestExplorationIndexOnlyTargetsColdEligibleCandidates(t *testing.T) {
 		t.Fatal("expected at least one deterministic exploration bucket")
 	}
 	ranked[1].Samples = minSamples
+	ranked[1].SpeedSamples = minSamples
 	if idx := (&Module{}).explorationIndex(key, profile, ranked, 1, fmt.Sprintf("session-%d", found), "gpt-test"); idx >= 0 {
 		t.Fatalf("sample-complete candidate should not be explored, got index %d", idx)
 	}
@@ -1180,10 +1181,18 @@ func TestExplorationIndexStopsColdWarmupAfterThreeSamples(t *testing.T) {
 	profile := &Profile{Version: 1, Strategy: "auto", ExplorationRate: 0}
 	ranked := []Group{
 		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
-		{GroupID: 2, Eligible: true, Samples: 3, SortOrder: 0},
+		{GroupID: 2, Eligible: true, Samples: 3, SpeedSamples: 3, SortOrder: 0},
 	}
 	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "warm", "gpt-test"); got >= 0 {
 		t.Fatalf("warm candidates unexpectedly explored at rate 0: index %d", got)
+	}
+}
+
+func TestExplorationSamplesForAutoRequireEveryEnabledQualityDimension(t *testing.T) {
+	profile := &Profile{Strategy: "auto"}
+	group := Group{Samples: minSamples, SpeedSamples: 0}
+	if got := explorationSamplesForCandidate(profile, group); got != 0 {
+		t.Fatalf("auto exploration samples = %d, want speed dimension minimum 0", got)
 	}
 }
 
@@ -1355,8 +1364,15 @@ func TestSparseSuccessRateUsesNeutralPrior(t *testing.T) {
 
 func TestLowSampleSpeedShrinksTowardPeerPrior(t *testing.T) {
 	got := shrinkSpeedTowardPeerPrior(100, 1, 300)
-	if got <= 100 || got >= 300 {
-		t.Fatalf("sparse speed = %.2f, want strictly between sample 100 and peer prior 300", got)
+	if got < 300 {
+		t.Fatalf("sparse speed = %.2f, want conservative floor at reliable peer speed 300", got)
+	}
+}
+
+func TestSparseSpeedCannotBeatReliablePeerOnOneFastSample(t *testing.T) {
+	got := shrinkSpeedTowardPeerPrior(1, 1, 300)
+	if got < 300 {
+		t.Fatalf("sparse speed = %.2f, want at least reliable peer speed 300", got)
 	}
 }
 
@@ -1486,6 +1502,51 @@ func TestSparseSuccessSmoothingIsOpenAISpecific(t *testing.T) {
 	}
 }
 
+func TestReliableOpenAISuccessRateKeepsEstablishedFormula(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const groupID int64 = 4351
+	group := &service.Group{
+		ID:               groupID,
+		Name:             "openai",
+		Platform:         service.PlatformOpenAI,
+		RateMultiplier:   1,
+		Status:           service.StatusActive,
+		SubscriptionType: "standard",
+	}
+	m := &Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(groupID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{groupID: group}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			groupID: {{ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+	statsRows := sqlmock.NewRows([]string{
+		"samples", "success", "speed_samples", "speed", "speed_p90",
+		"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
+	}).AddRow(minSamples, minSamples, 0, sql.NullInt64{}, sql.NullInt64{},
+		minSamples, minSamples, 0, sql.NullInt64{}, sql.NullInt64{})
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(groupID, "gpt-5", "", false).WillReturnRows(statsRows)
+
+	keyID := groupID
+	ranked, err := m.rank(context.Background(), &service.APIKey{ID: 45, GroupID: &keyID, Group: group}, &Profile{Strategy: "success", PriceWeight: 15, SpeedWeight: 15, SuccessWeight: 70}, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	want := float64(minSamples+1) / float64(minSamples+2)
+	if len(ranked) != 1 || math.Abs(ranked[0].SuccessRate-want) > 1e-9 {
+		t.Fatalf("reliable OpenAI success rate = %#v, want established formula %.9f", ranked, want)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
 func TestRankPopulatesSparseSpeedEvidence(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -1563,6 +1624,65 @@ func TestRankPopulatesSparseSpeedEvidence(t *testing.T) {
 	}
 	if candidateRanked.Score >= peerRanked.Score {
 		t.Fatalf("sparse candidate score %.2f must not outrank supported faster peer %.2f", candidateRanked.Score, peerRanked.Score)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestRankSparseFastSampleCannotOutrankReliablePeer(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const (
+		primaryID   int64 = 4401
+		candidateID int64 = 4402
+	)
+	primary := &service.Group{ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	candidate := &service.Group{ID: candidateID, Name: "candidate", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	m := &Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(primaryID, candidateID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{primaryID: primary, candidateID: candidate}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			primaryID:   {{ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
+			candidateID: {{ID: 2, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+	statsRows := func(samples, success, speedSamples, speed int64) *sqlmock.Rows {
+		speedValue := sql.NullInt64{Int64: speed, Valid: true}
+		return sqlmock.NewRows([]string{
+			"samples", "success", "speed_samples", "speed", "speed_p90",
+			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
+		}).AddRow(samples, success, speedSamples, speedValue, speedValue,
+			samples, success, speedSamples, speedValue, speedValue)
+	}
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(minSamples, minSamples, minSamples, 300))
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(1, 1, 1, 1))
+
+	profile := &Profile{Strategy: "custom", PriceWeight: 0, SpeedWeight: 100, SuccessWeight: 0, Groups: []Group{{GroupID: candidateID, Enabled: true}}}
+	keyID := primaryID
+	ranked, err := m.rank(context.Background(), &service.APIKey{ID: 46, GroupID: &keyID, Group: primary}, profile, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	var primaryRanked, candidateRanked *Group
+	for i := range ranked {
+		switch ranked[i].GroupID {
+		case primaryID:
+			primaryRanked = &ranked[i]
+		case candidateID:
+			candidateRanked = &ranked[i]
+		}
+	}
+	if primaryRanked == nil || candidateRanked == nil {
+		t.Fatalf("ranked groups missing primary or candidate: %#v", ranked)
+	}
+	if candidateRanked.SpeedScore > primaryRanked.SpeedScore || candidateRanked.Score > primaryRanked.Score {
+		t.Fatalf("sparse fast candidate outranked reliable peer: candidate=%#v primary=%#v", candidateRanked, primaryRanked)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet SQL expectations: %v", err)

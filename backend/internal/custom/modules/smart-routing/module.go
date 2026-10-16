@@ -1407,7 +1407,7 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 		}
 		g.Samples = st.Samples
 		g.SpeedSamples = st.SpeedSamples
-		if sparseScoringEnabled {
+		if sparseScoringEnabled && !reliableSamples {
 			g.SuccessRate = smoothedSuccessRate(st.Success, st.Samples)
 		} else {
 			g.SuccessRate = 0.5
@@ -1558,8 +1558,17 @@ func shrinkSpeedTowardPeerPrior(speed float64, samples int64, peerPrior float64)
 	if peerPrior <= 0 {
 		return 0
 	}
-	return (speed*float64(samples) + peerPrior*float64(sparsePriorStrength)) /
+	shrunk := (speed*float64(samples) + peerPrior*float64(sparsePriorStrength)) /
 		(float64(samples) + float64(sparsePriorStrength))
+	// A sparse latency sample is evidence that the candidate is usable, not
+	// proof that it is faster. Keep its ranking latency at or above the
+	// reliable peer prior until the candidate has enough samples to stand on
+	// its own. Without this conservative floor, one accidental fast response
+	// could outrank a stable peer and steer real traffic to an unproven pool.
+	if shrunk < peerPrior {
+		return peerPrior
+	}
+	return shrunk
 }
 
 func medianPositive(values []float64) float64 {
@@ -1781,17 +1790,26 @@ func explorationSamplesForCandidate(p *Profile, group Group) int64 {
 	if p == nil {
 		return group.Samples
 	}
-	strategy := strings.ToLower(strings.TrimSpace(p.Strategy))
-	switch strategy {
-	case "speed":
-		return group.SpeedSamples
-	case "custom":
-		_, speedWeight, _ := routingWeights(p)
-		if speedWeight > 0 {
-			return group.SpeedSamples
+	_, speedWeight, successWeight := routingWeights(p)
+	samples := int64(-1)
+	consider := func(value int64) {
+		if samples < 0 || value < samples {
+			samples = value
 		}
 	}
-	return group.Samples
+	// Warm each quality dimension that can influence the configured score.
+	// Otherwise an auto/custom route with enough successful requests but no
+	// latency samples would be treated as warm forever and never learn speed.
+	if speedWeight > 0 {
+		consider(group.SpeedSamples)
+	}
+	if successWeight > 0 {
+		consider(group.Samples)
+	}
+	if samples < 0 {
+		return group.Samples
+	}
+	return samples
 }
 
 func explorationCandidateHash(keyID, version int64, requestID, model string, groupID int64) uint64 {
