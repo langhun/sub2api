@@ -266,6 +266,15 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 	if isOpenAIRequestBodyTooLargeError(statusCode, upstreamMsg, upstreamBody) {
 		return true
 	}
+	// A pool website can legitimately answer 404 when that website has no
+	// member capable of serving the requested model. Treat the structured
+	// model-not-found response as an account/site availability failure so the
+	// handler excludes this website and selects the next upstream in the same
+	// group. Do not broaden this to arbitrary 404s, which are still client or
+	// endpoint errors.
+	if statusCode == http.StatusNotFound && isOpenAIModelUnavailableError(account, statusCode, upstreamBody) {
+		return true
+	}
 	// A missing model is account/provider availability, not a malformed client
 	// request. Keep this unconditional exception inside the OpenAI-compatible
 	// gateway and require an eligible account so Anthropic/Gemini paths retain
@@ -285,6 +294,21 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 	return isOpenAITransientProcessingError(statusCode, upstreamMsg, upstreamBody)
 }
 
+// isOpenAIModelUnavailableError recognizes the provider-specific response used
+// by OpenAI-compatible website pools when the selected site has no member that
+// can serve the requested model. It is a site availability failure, not a
+// client 404: the caller must exclude this site and continue with another
+// upstream in the same group.
+func isOpenAIModelUnavailableError(account *Account, statusCode int, responseBody []byte) bool {
+	if account == nil || !account.IsOpenAICompatible() {
+		return false
+	}
+	if statusCode != http.StatusNotFound {
+		return false
+	}
+	return isOpenAICompatibleModelNotFound400(responseBody)
+}
+
 func isOpenAICompatibleModelNotFound400(respBody []byte) bool {
 	return isOpenAICompatibleModelNotFoundBody(respBody)
 }
@@ -302,7 +326,9 @@ func isOpenAICompatibleModelNotFoundBody(respBody []byte) bool {
 	return strings.Contains(msg, "unknown provider for model") ||
 		strings.Contains(msg, "unknown model") ||
 		strings.Contains(msg, "model not found") ||
-		strings.Contains(msg, "model is not supported")
+		strings.Contains(msg, "model is not supported") ||
+		strings.Contains(msg, "is not supported by any configured account") ||
+		strings.Contains(msg, "not supported by any configured account")
 }
 
 // IsOpenAICompatibleModelNotFound400 reports whether an OpenAI-compatible 400
@@ -488,6 +514,13 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 		// member. Allow one fast retry for an intermittent member failure, then
 		// let the handler select a different website in the same group.
 		failoverErr.SameAccountRetryMax = 1
+	}
+	if statusCode == http.StatusNotFound && isOpenAIModelUnavailableError(account, statusCode, responseBody) {
+		failoverErr.RetryableOnSameAccount = false
+		failoverErr.RequestScopedTransient = false
+		failoverErr.Scope = GatewayFailureScopeAccount
+		failoverErr.Reason = GatewayFailureReason("openai_upstream_model_unavailable")
+		failoverErr.NextAccountAction = NextAccountRetry
 	}
 	if oauth429Retry {
 		failoverErr.SameAccountRetryDeadline = s.openAIOAuth429RetryDeadline(account)

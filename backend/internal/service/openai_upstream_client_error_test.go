@@ -76,6 +76,27 @@ func TestOpenAICompatibleModelNotFound400FailoverScope(t *testing.T) {
 	))
 }
 
+func TestOpenAICompatibleModelNotFound404FailoverScope(t *testing.T) {
+	svc := &OpenAIGatewayService{accountRepo: &modelNotFoundManagedAccountRepo{}}
+	body := []byte(`{"error":{"code":"model_not_found","message":"Model \"gpt-6.1-sol\" is not supported by any configured account in this group"}}`)
+	account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+
+	require.True(t, svc.shouldFailoverOpenAIUpstreamResponse(account, http.StatusNotFound, "model not found", body))
+	err := (&OpenAIGatewayService{}).newOpenAIAccountFailoverError(account, http.StatusNotFound, nil, body, "model not found", false, true)
+	require.True(t, err.ShouldRetryNextAccount())
+	require.False(t, err.RetryableOnSameAccount, "a deterministic missing-model response must move to another website")
+}
+
+func TestOpenAICompatibleModelUnavailableMessageWithQuotedModelIsDetected(t *testing.T) {
+	body := []byte(`{"error":{"message":"Model \"gpt-6.1-sol\" is not supported by any configured account in this group","type":"model_not_found"}}`)
+	account := &Account{ID: 8, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	svc := &OpenAIGatewayService{}
+	require.True(t, svc.shouldFailoverOpenAIUpstreamResponse(account, http.StatusNotFound, "", body))
+	err := svc.newOpenAIAccountFailoverError(account, http.StatusNotFound, nil, body, "", false, true)
+	require.True(t, err.ShouldRetryNextAccount())
+	require.False(t, err.RetryableOnSameAccount)
+}
+
 func TestOpenAICompatibleModelNotFound400WithoutManagedCandidatesRemainsTerminal(t *testing.T) {
 	svc := &OpenAIGatewayService{}
 	body := []byte(`{"error":{"code":"model_not_found","message":"model not found"}}`)

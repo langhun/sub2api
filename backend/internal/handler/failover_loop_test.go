@@ -122,11 +122,11 @@ func TestEffectiveAccountSwitchLimit(t *testing.T) {
 	require.Equal(t, 10, effectiveAccountSwitchLimit(inactiveCtx, 10), "inactive routing keeps the configured limit")
 
 	activeCtx := service.WithSmartRoutingState(context.Background(), &service.SmartRoutingRequestState{SmartRoutingActive: true})
-	require.Equal(t, 1, effectiveAccountSwitchLimit(activeCtx, 10), "smart routing permits one account switch per group")
-	require.Equal(t, 1, effectiveAccountSwitchLimit(activeCtx, 0), "smart-routing cap is independent of the ordinary limit")
+	require.Equal(t, 8, effectiveAccountSwitchLimit(activeCtx, 10), "smart routing must try multiple same-group websites")
+	require.Equal(t, 8, effectiveAccountSwitchLimit(activeCtx, 0), "smart-routing cap is independent of the ordinary limit")
 }
 
-func TestFailoverStateSmartRoutingAllowsOneAccountSwitchPerGroup(t *testing.T) {
+func TestFailoverStateSmartRoutingAllowsMultipleAccountSwitchesPerGroup(t *testing.T) {
 	state := &service.SmartRoutingRequestState{SmartRoutingActive: true}
 	ctx := service.WithSmartRoutingState(context.Background(), state)
 	failure := &service.UpstreamFailoverError{NextAccountAction: service.NextAccountRetry}
@@ -135,16 +135,22 @@ func TestFailoverStateSmartRoutingAllowsOneAccountSwitchPerGroup(t *testing.T) {
 	firstGroup := NewFailoverState(10, false)
 	require.Equal(t, FailoverContinue, firstGroup.HandleFailoverError(ctx, unscheduler, 101, service.PlatformOpenAI, 0, failure))
 	require.Equal(t, 1, firstGroup.SwitchCount)
-	require.Equal(t, FailoverExhausted, firstGroup.HandleFailoverError(ctx, unscheduler, 102, service.PlatformOpenAI, 0, failure))
-	require.Equal(t, 1, firstGroup.SwitchCount, "the second failed website should exhaust this group's one-switch budget")
+	for accountID := int64(102); accountID <= 108; accountID++ {
+		require.Equal(t, FailoverContinue, firstGroup.HandleFailoverError(ctx, unscheduler, accountID, service.PlatformOpenAI, 0, failure))
+	}
+	require.Equal(t, FailoverExhausted, firstGroup.HandleFailoverError(ctx, unscheduler, 109, service.PlatformOpenAI, 0, failure))
+	require.Equal(t, 8, firstGroup.SwitchCount, "the group should exhaust its bounded same-group website budget before switching groups")
 
 	// Handlers construct fresh account failover state after a successful group
-	// transition. The next group gets its own independent one-switch budget.
+	// transition. The next group gets its own independent same-group budget.
 	secondGroup := NewFailoverState(10, false)
 	require.Equal(t, FailoverContinue, secondGroup.HandleFailoverError(ctx, unscheduler, 201, service.PlatformOpenAI, 0, failure))
 	require.Equal(t, 1, secondGroup.SwitchCount)
-	require.Equal(t, FailoverExhausted, secondGroup.HandleFailoverError(ctx, unscheduler, 202, service.PlatformOpenAI, 0, failure))
-	require.Equal(t, 1, secondGroup.SwitchCount)
+	for accountID := int64(202); accountID <= 208; accountID++ {
+		require.Equal(t, FailoverContinue, secondGroup.HandleFailoverError(ctx, unscheduler, accountID, service.PlatformOpenAI, 0, failure))
+	}
+	require.Equal(t, FailoverExhausted, secondGroup.HandleFailoverError(ctx, unscheduler, 209, service.PlatformOpenAI, 0, failure))
+	require.Equal(t, 8, secondGroup.SwitchCount)
 }
 
 func TestSameAccountRetryDeadlineAllows(t *testing.T) {

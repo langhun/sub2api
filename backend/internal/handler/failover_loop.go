@@ -39,9 +39,10 @@ const (
 	// recover a transient pool member, but the next failure must release the
 	// website so the selector can move to the next candidate upstream.
 	smartRoutingMaxSameAccountRetries = 1
-	// smartRoutingMaxAccountSwitches lets a routed group try one alternate
-	// website before the resolver advances to another candidate group.
-	smartRoutingMaxAccountSwitches = 1
+	// A routed group can contain several independent pool websites. Keep trying
+	// same-group websites before changing billing groups; the request-level
+	// attempt/site budgets remain the hard safety ceiling.
+	smartRoutingMaxAccountSwitches = 8
 	// sameAccountRetryDelay 同账号重试间隔
 	sameAccountRetryDelay = 500 * time.Millisecond
 	// maxRequestScopedRetryDelay 限制请求级瞬时错误的指数退避上限，避免高重试配置
