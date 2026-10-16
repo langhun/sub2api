@@ -1187,6 +1187,51 @@ func TestExplorationIndexStopsColdWarmupAfterThreeSamples(t *testing.T) {
 	}
 }
 
+func TestExplorationIndexSkipsColdCandidateWithRecentFailures(t *testing.T) {
+	key := &service.APIKey{ID: 22}
+	profile := &Profile{Version: 1, Strategy: "auto", ExplorationRate: 0}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: minSamples, SuccessRate: 0.95, SortOrder: -1},
+		// One recorded failure produces a smoothed success rate below the
+		// neutral prior. It must not be forced into another request merely
+		// because the candidate still has fewer than three samples.
+		{GroupID: 2, Eligible: true, Samples: 1, SuccessRate: 0.416, SortOrder: 0},
+	}
+	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "failed-cold", "gpt-test"); got >= 0 {
+		t.Fatalf("failed cold candidate was force-explored at index %d", got)
+	}
+}
+
+func TestExplorationIndexSkipsColdCandidateFarBelowReliableBaseline(t *testing.T) {
+	key := &service.APIKey{ID: 23}
+	profile := &Profile{Version: 1, Strategy: "success", ExplorationRate: 0}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: minSamples, SuccessRate: 0.95, SortOrder: -1},
+		// Sparse success evidence is not itself a reason to reject a route,
+		// but a clearly lower rate than a reliable peer is not safe to force
+		// through the cold-start lane.
+		{GroupID: 2, Eligible: true, Samples: 2, SuccessRate: 0.60, SortOrder: 0},
+	}
+	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "below-baseline", "gpt-test"); got >= 0 {
+		t.Fatalf("below-baseline cold candidate was force-explored at index %d", got)
+	}
+}
+
+func TestExplorationIndexCanRevisitFailedCandidateAtBoundedRate(t *testing.T) {
+	key := &service.APIKey{ID: 24}
+	profile := &Profile{Version: 1, Strategy: "auto", ExplorationRate: 0.01}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: minSamples, SuccessRate: 0.95, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 1, SuccessRate: 0.416, SortOrder: 0},
+	}
+	for i := 0; i < 10000; i++ {
+		if got := (&Module{}).explorationIndex(key, profile, ranked, 1, fmt.Sprintf("failed-revisit-%d", i), "gpt-test"); got == 1 {
+			return
+		}
+	}
+	t.Fatal("failed candidate never received bounded recovery exploration")
+}
+
 func TestExplorationIndexWarmsMissingSpeedEvidence(t *testing.T) {
 	key := &service.APIKey{ID: 21}
 	ranked := []Group{

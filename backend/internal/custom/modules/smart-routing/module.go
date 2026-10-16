@@ -33,6 +33,8 @@ const (
 	defaultExplorationRateMax = 0.01
 	explorationBucketBits     = 24
 	coldStartWarmupSamples    = 3
+	coldStartMinSuccessRate   = 0.45
+	coldStartMinBaselineGap   = 0.30
 	sparsePriorStrength       = int64(5)
 )
 
@@ -1676,7 +1678,8 @@ func (m *Module) explorationIndexForState(key *service.APIKey, p *Profile, ranke
 	bestCold, bestSamples, bestSortOrder := -1, int64(0), 0
 	bestHash := ^uint64(0)
 	for i := range ranked {
-		if !ranked[i].Eligible || ranked[i].GroupID == primaryGroupID || !isColdStartCandidate(p, ranked[i]) {
+		if !ranked[i].Eligible || ranked[i].GroupID == primaryGroupID || !isColdStartCandidate(p, ranked[i]) ||
+			!coldStartCandidateQualitySafe(ranked[i], ranked) {
 			continue
 		}
 		if state != nil && !explorationStateAllowsGroup(state, ranked[i].GroupID, maxSwitches) {
@@ -1719,6 +1722,41 @@ func (m *Module) explorationIndexForState(key *service.APIKey, p *Profile, ranke
 
 func isColdStartCandidate(p *Profile, group Group) bool {
 	return explorationSamplesForCandidate(p, group) < coldStartWarmupSamples
+}
+
+// coldStartCandidateQualitySafe prevents the warm-up lane from repeatedly
+// forcing a candidate that already has a clear negative signal. A sparse
+// route with no observations remains eligible; once failures are observed,
+// however, the neutral prior is not enough to justify another forced sample.
+// A reliable peer baseline also protects against a candidate whose smoothed
+// success rate is materially below the healthy pool.
+func coldStartCandidateQualitySafe(candidate Group, ranked []Group) bool {
+	if candidate.Samples <= 0 || candidate.SuccessRate < 0 {
+		return true
+	}
+	if candidate.SuccessRate == 0 {
+		// A zero value can come from an unranked unit-test/preview row rather
+		// than an observed all-failure result. Treat it as unknown only when
+		// the entire eligible pool also lacks success-rate evidence; once a
+		// peer has a real rate, zero is an explicit failure signal.
+		for _, peer := range ranked {
+			if peer.GroupID != candidate.GroupID && peer.Eligible && peer.SuccessRate > 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if candidate.SuccessRate < coldStartMinSuccessRate {
+		return false
+	}
+	baseline := 0.5
+	for _, peer := range ranked {
+		if peer.GroupID == candidate.GroupID || !peer.Eligible || peer.Samples < minSamples || peer.SuccessRate <= baseline {
+			continue
+		}
+		baseline = peer.SuccessRate
+	}
+	return baseline-candidate.SuccessRate < coldStartMinBaselineGap
 }
 
 func qualityExplorationEnabled(p *Profile) bool {
