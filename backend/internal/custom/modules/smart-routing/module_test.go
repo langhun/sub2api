@@ -1166,6 +1166,109 @@ func TestRankSpeedScoreUsesRelativeLatency(t *testing.T) {
 	}
 }
 
+func TestSparseSuccessRateUsesNeutralPrior(t *testing.T) {
+	got := smoothedSuccessRate(1, 4)
+	if got <= 0.25 || got >= 0.5 {
+		t.Fatalf("sparse success rate = %.4f, want strictly between observed 0.25 and neutral 0.5", got)
+	}
+}
+
+func TestLowSampleSpeedShrinksTowardPeerPrior(t *testing.T) {
+	got := shrinkSpeedTowardPeerPrior(100, 1, 300)
+	if got <= 100 || got >= 300 {
+		t.Fatalf("sparse speed = %.2f, want strictly between sample 100 and peer prior 300", got)
+	}
+}
+
+func TestZeroSpeedEvidenceRemainsNeutral(t *testing.T) {
+	if got := shrinkSpeedTowardPeerPrior(0, 1, 300); got != 0 {
+		t.Fatalf("zero speed evidence = %.2f, want 0 unknown speed", got)
+	}
+}
+
+func TestRankPopulatesSparseSpeedEvidence(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const (
+		primaryID   int64 = 4101
+		candidateID int64 = 4102
+		peerID      int64 = 4103
+	)
+	primary := &service.Group{ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	candidate := &service.Group{ID: candidateID, Name: "candidate", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	peer := &service.Group{ID: peerID, Name: "peer", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	m := &Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(primaryID, candidateID, peerID),
+		groups: &routingGroupRepoStub{groups: map[int64]*service.Group{
+			primaryID: primary, candidateID: candidate, peerID: peer,
+		}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			primaryID:   {{ID: 1, Status: service.StatusActive, Schedulable: true}},
+			candidateID: {{ID: 2, Status: service.StatusActive, Schedulable: true}},
+			peerID:      {{ID: 3, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+	statsRows := func(samples, success, speedSamples int64, speed int64) *sqlmock.Rows {
+		var speedValue, p90Value sql.NullInt64
+		if speed > 0 {
+			speedValue = sql.NullInt64{Int64: speed, Valid: true}
+			p90Value = sql.NullInt64{Int64: speed, Valid: true}
+		}
+		return sqlmock.NewRows([]string{
+			"samples", "success", "speed_samples", "speed", "speed_p90",
+			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
+		}).AddRow(samples, success, speedSamples, speedValue, p90Value, samples, success, speedSamples, speedValue, p90Value)
+	}
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(20, 20, 20, 300))
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(1, 1, 1, 100))
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(peerID, "gpt-5", "", false).WillReturnRows(statsRows(20, 20, 20, 50))
+
+	profile := &Profile{
+		Strategy:      "speed",
+		PriceWeight:   15,
+		SpeedWeight:   70,
+		SuccessWeight: 15,
+		Groups: []Group{
+			{GroupID: candidateID, Enabled: true},
+			{GroupID: peerID, Enabled: true},
+		},
+	}
+	mainID := primaryID
+	ranked, err := m.rank(context.Background(), &service.APIKey{ID: 41, GroupID: &mainID, Group: primary}, profile, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	var candidateRanked, peerRanked *Group
+	for i := range ranked {
+		switch ranked[i].GroupID {
+		case candidateID:
+			candidateRanked = &ranked[i]
+		case peerID:
+			peerRanked = &ranked[i]
+		}
+	}
+	if candidateRanked == nil || peerRanked == nil {
+		t.Fatalf("ranked groups missing candidate or peer: %#v", ranked)
+	}
+	if candidateRanked.SpeedMs <= 100 || candidateRanked.SpeedMs >= 300 {
+		t.Fatalf("candidate sparse speed = %d, want between 100 and 300", candidateRanked.SpeedMs)
+	}
+	if peerRanked.SpeedMs != 50 {
+		t.Fatalf("peer speed = %d, want supported 50ms evidence", peerRanked.SpeedMs)
+	}
+	if candidateRanked.Score >= peerRanked.Score {
+		t.Fatalf("sparse candidate score %.2f must not outrank supported faster peer %.2f", candidateRanked.Score, peerRanked.Score)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
 func TestRankUsesPersistedOrderForEqualScores(t *testing.T) {
 	// Use a primary ID greater than every candidate so this test proves the
 	// primary's implicit priority instead of passing through the group_id
