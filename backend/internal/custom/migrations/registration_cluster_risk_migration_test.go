@@ -28,3 +28,22 @@ func TestRegistrationClusterRiskMigrationIsAdditiveAndHasAuditState(t *testing.T
 		t.Fatal("cluster risk migration must be additive")
 	}
 }
+
+func TestManualCheckinBlockMigrationAddsIndependentAuditedRestriction(t *testing.T) {
+	content, err := files.ReadFile("023_registration_manual_checkin_block.sql")
+	if err != nil {
+		t.Fatalf("read manual check-in migration: %v", err)
+	}
+	sql := string(content)
+	for _, expected := range []string{
+		"ADD COLUMN IF NOT EXISTS manual_checkin_blocked BOOLEAN NOT NULL DEFAULT FALSE",
+		"ADD COLUMN IF NOT EXISTS manual_checkin_reason TEXT NOT NULL DEFAULT ''",
+	} {
+		if !strings.Contains(sql, expected) {
+			t.Fatalf("manual check-in migration missing %q", expected)
+		}
+	}
+	if strings.Contains(sql, "DROP TABLE") || strings.Contains(sql, "TRUNCATE") {
+		t.Fatal("manual check-in migration must preserve existing data")
+	}
+}

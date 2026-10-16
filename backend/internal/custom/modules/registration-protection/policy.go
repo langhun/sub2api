@@ -153,6 +153,9 @@ func (p *Policy) CheckinRewardAllowed(ctx context.Context, userID int64) error {
 		if err != nil {
 			return infraerrors.ServiceUnavailable("REGISTRATION_REWARD_PROTECTION_UNAVAILABLE", "registration reward protection is temporarily unavailable").WithCause(err)
 		}
+		if decision.ManualCheckinBlocked {
+			return infraerrors.Forbidden("CHECKIN_ACCESS_DISABLED", "check-in is disabled for this account")
+		}
 		switch decision.Action {
 		case RiskActionManualLock:
 			return infraerrors.Forbidden("CHECKIN_REWARD_NOT_ALLOWED", "check-in rewards are not available for this account")

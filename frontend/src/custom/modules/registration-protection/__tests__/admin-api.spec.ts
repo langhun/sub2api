@@ -9,7 +9,14 @@ vi.mock('@/api/client', () => ({
   apiClient: { get, post },
 }))
 
-import { listRegistrationRisk, lockRegistrationRisk, unlockRegistrationRisk } from '../admin-api'
+import {
+  listRegistrationRisk,
+  lockRegistrationRisk,
+  manualBlockCheckin,
+  manualUnblockCheckin,
+  searchRegistrationRiskUser,
+  unlockRegistrationRisk,
+} from '../admin-api'
 
 describe('registration risk admin API', () => {
   beforeEach(() => {
@@ -39,5 +46,18 @@ describe('registration risk admin API', () => {
 
     expect(post).toHaveBeenNthCalledWith(1, '/custom/admin/registration-risk/603/unlock', { reason: '已完成充值并人工复核' })
     expect(post).toHaveBeenNthCalledWith(2, '/custom/admin/registration-risk/603/lock', { reason: '重复注册特征复核' })
+  })
+
+  it('searches by a supplied email or user ID and submits the independent check-in restriction', async () => {
+    get.mockResolvedValue({ data: { user_id: 603, email: 'user@example.com', manual_checkin_blocked: false, manual_checkin_reason: '' } })
+    post.mockResolvedValue({ data: { user_id: 603, manual_checkin_blocked: true } })
+
+    await searchRegistrationRiskUser('user@example.com')
+    await manualBlockCheckin(603, '人工复核羊毛账号')
+    await manualUnblockCheckin(603, '复核完成')
+
+    expect(get).toHaveBeenCalledWith('/custom/admin/registration-risk/search', { params: { query: 'user@example.com' } })
+    expect(post).toHaveBeenNthCalledWith(1, '/custom/admin/registration-risk/manual-checkin-block', { user_id: 603, reason: '人工复核羊毛账号' })
+    expect(post).toHaveBeenNthCalledWith(2, '/custom/admin/registration-risk/603/manual-checkin-unblock', { reason: '复核完成' })
   })
 })

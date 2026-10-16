@@ -3,10 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import RegistrationRiskView from '../RegistrationRiskAdminView.vue'
 
-const { list, lock, unlock, showError } = vi.hoisted(() => ({
+const { list, lock, unlock, searchUser, manualBlock, manualUnblock, showError } = vi.hoisted(() => ({
   list: vi.fn(),
   lock: vi.fn(),
   unlock: vi.fn(),
+  searchUser: vi.fn(),
+  manualBlock: vi.fn(),
+  manualUnblock: vi.fn(),
   showError: vi.fn(),
 }))
 
@@ -15,6 +18,9 @@ vi.mock('../admin-api', () => ({
     list,
     lock,
     unlock,
+    searchUser,
+    manualBlockCheckin: manualBlock,
+    manualUnblockCheckin: manualUnblock,
   },
 }))
 
@@ -67,7 +73,38 @@ describe('admin RegistrationRiskView', () => {
     list.mockReset()
     lock.mockReset()
     unlock.mockReset()
+    searchUser.mockReset()
+    manualBlock.mockReset()
+    manualUnblock.mockReset()
     showError.mockReset()
+  })
+
+  it('lets an admin find an account, manually block check-in, and see the restriction in the list', async () => {
+    list.mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [{ ...observation(986), action: 'observe', manual_checkin_blocked: true, manual_checkin_reason: '人工复核羊毛账号' }] })
+    searchUser.mockResolvedValue({
+      user_id: 986,
+      email: 'user@example.com',
+      manual_checkin_blocked: false,
+      manual_checkin_reason: '',
+    })
+    manualBlock.mockResolvedValue({ user_id: 986, manual_checkin_blocked: true })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('input').setValue('user@example.com')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.searchUser')!.trigger('click')
+    await flushPromises()
+    expect(searchUser).toHaveBeenCalledWith('user@example.com')
+    expect(wrapper.text()).toContain('user@example.com')
+
+    await wrapper.find('textarea').setValue('人工复核羊毛账号')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.manualCheckinBlock')!.trigger('click')
+    await flushPromises()
+
+    expect(manualBlock).toHaveBeenCalledWith(986, '人工复核羊毛账号')
+    expect(wrapper.text()).toContain('admin.registrationRisk.manualCheckinBlocked')
+    expect(wrapper.text()).toContain('人工复核羊毛账号')
   })
 
   it('renders localized signals and descriptive evidence', async () => {

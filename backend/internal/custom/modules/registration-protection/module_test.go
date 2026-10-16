@@ -28,12 +28,12 @@ func TestRiskListIncludesLowScoresAndRetainsHistoricalEvidence(t *testing.T) {
 	expired := time.Now().UTC().Add(-48 * time.Hour)
 	// The predicate must retain low-score and expired evidence, even when the
 	// scoring action is none. Limits use a lookahead row for pagination.
-	mock.ExpectQuery(regexp.QuoteMeta("WHERE p.risk_action <> 'none' OR p.risk_score > 0 OR p.risk_signals <> '[]'::jsonb ORDER BY p.updated_at DESC, p.user_id DESC LIMIT $1 OFFSET $2")).
+	mock.ExpectQuery(regexp.QuoteMeta("WHERE p.risk_action <> 'none' OR p.risk_score > 0 OR p.risk_signals <> '[]'::jsonb OR p.manual_checkin_blocked = TRUE ORDER BY p.updated_at DESC, p.user_id DESC LIMIT $1 OFFSET $2")).
 		WithArgs(3, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "related_accounts"}).
-			AddRow(986, "test4@example.com", 2, "none", `["exact_fingerprint_repeat"]`, expired, false, `[{"user_id":741,"email":"other@example.com"}]`).
-			AddRow(985, "test3@example.com", 2, "none", `["fast_checkin","fast_checkin"]`, nil, false, `[]`).
-			AddRow(741, "other@example.com", 3, "medium", `[]`, expired, false, `[]`))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason", "related_accounts"}).
+			AddRow(986, "test4@example.com", 2, "none", `["exact_fingerprint_repeat"]`, expired, false, false, "", `[{"user_id":741,"email":"other@example.com"}]`).
+			AddRow(985, "test3@example.com", 2, "none", `["fast_checkin","fast_checkin"]`, nil, false, true, "manual review", `[]`).
+			AddRow(741, "other@example.com", 3, "medium", `[]`, expired, false, false, "", `[]`))
 
 	rec := httptest.NewRecorder()
 	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=2", nil))
@@ -53,6 +53,8 @@ func TestRiskListIncludesLowScoresAndRetainsHistoricalEvidence(t *testing.T) {
 	require.Equal(t, "observe", result.Items[1].Action)
 	require.Equal(t, []string{"fast_checkin"}, result.Items[1].Signals)
 	require.Len(t, result.Items[1].Evidence, 1)
+	require.True(t, result.Items[1].ManualCheckinBlocked)
+	require.Equal(t, "manual review", result.Items[1].ManualCheckinReason)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -60,7 +62,7 @@ func TestRiskListNextPageAndEmptyState(t *testing.T) {
 	db, mock := newFingerprintSQLMock(t)
 	defer func() { _ = db.Close() }()
 	mock.ExpectQuery("SELECT p.user_id").WithArgs(101, 100).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "related_accounts"}))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason", "related_accounts"}))
 	rec := httptest.NewRecorder()
 	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?offset=100", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -125,5 +127,69 @@ func TestRiskOverrideRejectsInvalidReasonsWithoutWrites(t *testing.T) {
 		riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/986/lock", strings.NewReader(body)))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualCheckinBlockCanBeAddedForAnUnflaggedUserAndIsAudited(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO custom_registration_risk_profiles").WithArgs(int64(986), "manual review: reward farming").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO custom_registration_risk_audit").WithArgs(int64(986), "manual_checkin_block", "manual review: reward farming").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/manual-checkin-block", strings.NewReader(
+		`{"user_id":986,"reason":"manual review: reward farming"}`,
+	)))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"user_id":986,"manual_checkin_blocked":true}`, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualCheckinBlockCanBeClearedWithAnAuditReason(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE custom_registration_risk_profiles").
+		WithArgs(int64(986)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO custom_registration_risk_audit").WithArgs(int64(986), "manual_checkin_unblock", "review completed").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/986/manual-checkin-unblock", strings.NewReader(
+		`{"reason":"review completed"}`,
+	)))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"user_id":986,"manual_checkin_blocked":false}`, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualCheckinBlockRejectsMissingReasonWithoutWrites(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/manual-checkin-block", strings.NewReader(
+		`{"user_id":986,"reason":" "}`,
+	)))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualRiskSearchFindsUserByID(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("SELECT u.id, u.email, COALESCE\\(p.manual_checkin_blocked").
+		WithArgs(int64(986)).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "manual_checkin_blocked", "manual_checkin_reason"}).
+			AddRow(986, "user@example.com", false, ""))
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/search?query=986", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"user_id":986,"email":"user@example.com","manual_checkin_blocked":false,"manual_checkin_reason":""}`, rec.Body.String())
 	require.NoError(t, mock.ExpectationsWereMet())
 }

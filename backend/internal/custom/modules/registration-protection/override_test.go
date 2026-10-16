@@ -7,13 +7,63 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	registrationsettings "github.com/Wei-Shaw/sub2api/internal/custom/modules/registration-protection/settings"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
 
 func expectRiskProfile(mock sqlmock.Sqlmock, action string, expires any, paid bool) {
 	mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
-		WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked"}).
-			AddRow(2, action, `["exact_fingerprint_repeat"]`, expires, paid))
+		WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+			AddRow(2, action, `["exact_fingerprint_repeat"]`, expires, paid, false, ""))
+}
+
+func TestManualCheckinBlockStopsCheckinWithoutBlockingAPIKeyCreation(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	policy := NewPolicy(policySettingsStub{}, NewStore(db))
+	mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
+		WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+			AddRow(0, RiskActionNone, `[]`, nil, false, true, "manual review"))
+	err := policy.CheckinRewardAllowed(context.Background(), 986)
+	require.Error(t, err)
+	require.Equal(t, "CHECKIN_ACCESS_DISABLED", infraerrors.Reason(err))
+
+	mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
+		WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+			AddRow(0, RiskActionNone, `[]`, nil, false, true, "manual review"))
+	require.NoError(t, policy.AllowAPIKeyCreation(context.Background(), 986))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualCheckinBlockSurvivesAutomaticExpiryAndPaymentUnlock(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings map[string]string
+		paid     bool
+	}{
+		{name: "expiry", settings: map[string]string{registrationsettings.KeyPaymentUnlock: "false"}},
+		{name: "payment unlock", settings: map[string]string{registrationsettings.KeyPaymentUnlock: "true"}, paid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newFingerprintSQLMock(t)
+			defer func() { _ = db.Close() }()
+			past := time.Now().Add(-time.Hour)
+			mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
+				WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+					AddRow(3, RiskActionMedium, `[]`, past, false, true, "manual review"))
+			if tc.paid {
+				mock.ExpectQuery("SELECT COALESCE\\(SUM").WithArgs(int64(986)).
+					WillReturnRows(sqlmock.NewRows([]string{"paid"}).AddRow(20.0))
+				mock.ExpectExec("UPDATE custom_registration_risk_profiles").WithArgs(int64(986)).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			policy := NewPolicy(policySettingsStub{values: tc.settings}, NewStore(db))
+			err := policy.CheckinRewardAllowed(context.Background(), 986)
+			require.Error(t, err)
+			require.Equal(t, "CHECKIN_ACCESS_DISABLED", infraerrors.Reason(err))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestManualRiskDecisionTakesPrecedenceOverPaymentsAndExpiry(t *testing.T) {

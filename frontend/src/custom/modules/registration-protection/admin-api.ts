@@ -23,6 +23,20 @@ export interface RegistrationRiskItem {
   related_accounts?: RegistrationRiskRelatedAccount[]
   expires_at: string | null
   payment_unlocked: boolean
+  manual_checkin_blocked?: boolean
+  manual_checkin_reason?: string
+}
+
+export interface RegistrationRiskUser {
+  user_id: number
+  email: string
+  manual_checkin_blocked: boolean
+  manual_checkin_reason: string
+}
+
+export interface RegistrationRiskCheckinResponse {
+  user_id: number
+  manual_checkin_blocked: boolean
 }
 
 export interface RegistrationRiskListResponse {
@@ -58,10 +72,36 @@ export async function lockRegistrationRisk(userID: number, reason: string): Prom
   return data
 }
 
+export async function searchRegistrationRiskUser(query: string): Promise<RegistrationRiskUser> {
+  const { data } = await apiClient.get<RegistrationRiskUser>('/custom/admin/registration-risk/search', {
+    params: { query },
+  })
+  return data
+}
+
+export async function manualBlockCheckin(userID: number, reason: string): Promise<RegistrationRiskCheckinResponse> {
+  const { data } = await apiClient.post<RegistrationRiskCheckinResponse>(
+    '/custom/admin/registration-risk/manual-checkin-block',
+    { user_id: userID, reason },
+  )
+  return data
+}
+
+export async function manualUnblockCheckin(userID: number, reason: string): Promise<RegistrationRiskCheckinResponse> {
+  const { data } = await apiClient.post<RegistrationRiskCheckinResponse>(
+    `/custom/admin/registration-risk/${userID}/manual-checkin-unblock`,
+    { reason },
+  )
+  return data
+}
+
 const registrationRiskAPI = {
   list: listRegistrationRisk,
   unlock: unlockRegistrationRisk,
   lock: lockRegistrationRisk,
+  searchUser: searchRegistrationRiskUser,
+  manualBlockCheckin,
+  manualUnblockCheckin,
 }
 
 export default registrationRiskAPI

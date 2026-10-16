@@ -28,13 +28,15 @@ var ErrTrialRPMLimit = fmt.Errorf("registration trial rpm limit exceeded")
 var ErrTrialCostLimit = fmt.Errorf("registration trial cost limit exceeded")
 
 type RiskDecision struct {
-	Score       int
-	Action      string
-	Signals     []string
-	ExpiresAt   time.Time
-	NetworkHash string
-	UAHash      string
-	Network     string
+	Score                int
+	Action               string
+	Signals              []string
+	ExpiresAt            time.Time
+	NetworkHash          string
+	UAHash               string
+	Network              string
+	ManualCheckinBlocked bool
+	ManualCheckinReason  string
 }
 
 // Preflight evaluates the signals that are already durable before an account
@@ -185,7 +187,11 @@ func (s *RiskStore) Decision(ctx context.Context, userID int64) (RiskDecision, e
 	var signals []byte
 	var expires *time.Time
 	var paymentUnlocked bool
-	err := s.db.QueryRowContext(ctx, `SELECT risk_score, risk_action, risk_signals, risk_expires_at, payment_unlocked FROM custom_registration_risk_profiles WHERE user_id = $1`, userID).Scan(&d.Score, &d.Action, &signals, &expires, &paymentUnlocked)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT risk_score, risk_action, risk_signals, risk_expires_at, payment_unlocked,
+		       manual_checkin_blocked, manual_checkin_reason
+		FROM custom_registration_risk_profiles WHERE user_id = $1`, userID).
+		Scan(&d.Score, &d.Action, &signals, &expires, &paymentUnlocked, &d.ManualCheckinBlocked, &d.ManualCheckinReason)
 	if err == sql.ErrNoRows {
 		return RiskDecision{Action: RiskActionNone}, nil
 	}
@@ -219,7 +225,9 @@ func (s *RiskStore) Decision(ctx context.Context, userID int64) (RiskDecision, e
 			FROM payment_orders
 			WHERE user_id = $1 AND status = 'COMPLETED' AND pay_amount > refund_amount`, userID).Scan(&paid); paymentErr == nil && paid >= config.PaymentAmount {
 			_, _ = s.db.ExecContext(ctx, `UPDATE custom_registration_risk_profiles SET risk_action = 'none', payment_unlocked = TRUE, updated_at = NOW() WHERE user_id = $1 AND admin_override = ''`, userID)
-			return RiskDecision{Action: RiskActionNone}, nil
+			d.Action = RiskActionNone
+			d.Signals = nil
+			return d, nil
 		}
 		if paymentUnlocked && d.Action != "manual_lock" {
 			if d.Score >= config.ClusterHigh {
@@ -236,7 +244,9 @@ func (s *RiskStore) Decision(ctx context.Context, userID int64) (RiskDecision, e
 		}
 	}
 	if expires != nil && expires.Before(time.Now().UTC()) && d.Action != "manual_lock" {
-		return RiskDecision{Action: RiskActionNone}, nil
+		d.Action = RiskActionNone
+		d.Signals = nil
+		return d, nil
 	}
 	_ = json.Unmarshal(signals, &d.Signals)
 	if expires != nil {
