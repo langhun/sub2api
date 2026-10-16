@@ -1180,9 +1180,129 @@ func TestLowSampleSpeedShrinksTowardPeerPrior(t *testing.T) {
 	}
 }
 
+func TestSparsePeerPriorUsesOnlyReliablePeers(t *testing.T) {
+	got := reliablePeerSpeedPrior(2, map[int64]float64{1: 300, 2: 100, 3: 50}, map[int64]int64{1: minSamples, 2: 1, 3: 1})
+	if got != 300 {
+		t.Fatalf("sparse peer prior = %.2f, want reliable peer speed 300", got)
+	}
+}
+
 func TestZeroSpeedEvidenceRemainsNeutral(t *testing.T) {
 	if got := shrinkSpeedTowardPeerPrior(0, 1, 300); got != 0 {
 		t.Fatalf("zero speed evidence = %.2f, want 0 unknown speed", got)
+	}
+}
+
+func TestSparseSpeedWithoutReliablePeerIsNeutralForRanking(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const (
+		primaryID   int64 = 4201
+		candidateID int64 = 4202
+	)
+	primary := &service.Group{ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	candidate := &service.Group{ID: candidateID, Name: "candidate", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	m := &Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(primaryID, candidateID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{primaryID: primary, candidateID: candidate}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			primaryID:   {{ID: 1, Status: service.StatusActive, Schedulable: true}},
+			candidateID: {{ID: 2, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+	statsRows := func(speed int64) *sqlmock.Rows {
+		speedValue := sql.NullInt64{Int64: speed, Valid: true}
+		return sqlmock.NewRows([]string{
+			"samples", "success", "speed_samples", "speed", "speed_p90",
+			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
+		}).AddRow(1, 1, 1, speedValue, speedValue, 1, 1, 1, speedValue, speedValue)
+	}
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(300))
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(100))
+
+	profile := &Profile{Strategy: "speed", PriceWeight: 15, SpeedWeight: 70, SuccessWeight: 15, Groups: []Group{{GroupID: candidateID, Enabled: true}}}
+	mainID := primaryID
+	ranked, err := m.rank(context.Background(), &service.APIKey{ID: 42, GroupID: &mainID, Group: primary}, profile, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	for _, group := range ranked {
+		if group.GroupID == candidateID {
+			if group.SpeedMs != 100 {
+				t.Fatalf("candidate raw sparse speed = %d, want 100", group.SpeedMs)
+			}
+			if group.SpeedScore != 50 {
+				t.Fatalf("candidate sparse speed score = %.2f, want neutral 50", group.SpeedScore)
+			}
+			return
+		}
+	}
+	t.Fatalf("rank did not return candidate group: %#v", ranked)
+}
+
+func TestSparseSuccessSmoothingIsOpenAISpecific(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const (
+		openAIID    int64 = 4301
+		anthropicID int64 = 4302
+	)
+	openAI := &service.Group{ID: openAIID, Name: "openai", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	anthropic := &service.Group{ID: anthropicID, Name: "anthropic", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	accounts := &routingAccountRepoStub{groups: map[int64][]service.Account{
+		openAIID:    {{ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
+		anthropicID: {{ID: 2, Platform: service.PlatformAnthropic, Status: service.StatusActive, Schedulable: true}},
+	}}
+	statsRows := func(speedSamples int64, speed sql.NullInt64) *sqlmock.Rows {
+		return sqlmock.NewRows([]string{
+			"samples", "success", "speed_samples", "speed", "speed_p90",
+			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
+		}).AddRow(4, 1, speedSamples, speed, speed, 4, 1, speedSamples, speed, speed)
+	}
+
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(openAIID, "gpt-5", "", false).WillReturnRows(statsRows(0, sql.NullInt64{}))
+	openAIKeyID := openAIID
+	openAIRanked, err := (&Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(openAIID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{openAIID: openAI}},
+		accounts:        accounts,
+	}).rank(context.Background(), &service.APIKey{ID: 43, GroupID: &openAIKeyID, Group: openAI}, &Profile{Strategy: "success", PriceWeight: 15, SpeedWeight: 15, SuccessWeight: 70}, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("OpenAI rank returned error: %v", err)
+	}
+	if len(openAIRanked) != 1 || openAIRanked[0].SuccessRate <= 0.25 || openAIRanked[0].SuccessRate >= 0.5 {
+		t.Fatalf("OpenAI sparse success rate = %#v, want smoothed value between 0.25 and 0.5", openAIRanked)
+	}
+
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(anthropicID, "gpt-5", "messages", false).WillReturnRows(statsRows(1, sql.NullInt64{Int64: 100, Valid: true}))
+	anthropicKeyID := anthropicID
+	anthropicRanked, err := (&Module{
+		repo:            NewRepository(db),
+		availableGroups: allowRoutingGroups(anthropicID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{anthropicID: anthropic}},
+		accounts:        accounts,
+	}).rank(service.WithSmartRoutingState(context.Background(), &service.SmartRoutingRequestState{EndpointType: "messages"}), &service.APIKey{ID: 44, GroupID: &anthropicKeyID, Group: anthropic}, &Profile{Strategy: "success", PriceWeight: 15, SpeedWeight: 15, SuccessWeight: 70}, "gpt-5", nil)
+	if err != nil {
+		t.Fatalf("Anthropic rank returned error: %v", err)
+	}
+	if len(anthropicRanked) != 1 || anthropicRanked[0].SuccessRate != 0.5 {
+		t.Fatalf("Anthropic sparse success rate = %#v, want unchanged neutral 0.5", anthropicRanked)
+	}
+	if anthropicRanked[0].SpeedMs != 0 || anthropicRanked[0].SpeedScore != 50 {
+		t.Fatalf("Anthropic sparse speed = %#v, want unchanged neutral speed", anthropicRanked[0])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
 	}
 }
 
@@ -1255,8 +1375,8 @@ func TestRankPopulatesSparseSpeedEvidence(t *testing.T) {
 	if candidateRanked == nil || peerRanked == nil {
 		t.Fatalf("ranked groups missing candidate or peer: %#v", ranked)
 	}
-	if candidateRanked.SpeedMs <= 100 || candidateRanked.SpeedMs >= 300 {
-		t.Fatalf("candidate sparse speed = %d, want between 100 and 300", candidateRanked.SpeedMs)
+	if candidateRanked.SpeedMs != 100 {
+		t.Fatalf("candidate raw sparse speed = %d, want 100", candidateRanked.SpeedMs)
 	}
 	if peerRanked.SpeedMs != 50 {
 		t.Fatalf("peer speed = %d, want supported 50ms evidence", peerRanked.SpeedMs)

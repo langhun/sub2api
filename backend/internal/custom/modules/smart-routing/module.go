@@ -1282,6 +1282,9 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 	seen := map[int64]bool{}
 	out := make([]Group, 0, len(candidates))
 	rawSpeedByGroup := make(map[int64]float64, len(candidates))
+	speedSamplesByGroup := make(map[int64]int64, len(candidates))
+	rankingSpeedByGroup := make(map[int64]float64, len(candidates))
+	sparseScoringEnabled := main.Platform == service.PlatformOpenAI
 	for _, g := range candidates {
 		if seen[g.GroupID] {
 			continue
@@ -1378,11 +1381,18 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 		}
 		g.Samples = st.Samples
 		g.SpeedSamples = st.SpeedSamples
-		g.SuccessRate = smoothedSuccessRate(st.Success, st.Samples)
-		if st.SpeedMs.Valid && st.SpeedMs.Int64 > 0 {
+		if sparseScoringEnabled {
+			g.SuccessRate = smoothedSuccessRate(st.Success, st.Samples)
+		} else {
+			g.SuccessRate = 0.5
+			if reliableSamples {
+				g.SuccessRate = float64(st.Success+1) / float64(st.Samples+2)
+			}
+		}
+		if st.SpeedMs.Valid && st.SpeedMs.Int64 > 0 && (sparseScoringEnabled || reliableSpeedSamples) {
 			g.SpeedMs = st.SpeedMs.Int64
 		}
-		if st.SpeedP90Ms.Valid && st.SpeedP90Ms.Int64 > 0 {
+		if st.SpeedP90Ms.Valid && st.SpeedP90Ms.Int64 > 0 && (sparseScoringEnabled || reliableSpeedSamples) {
 			g.SpeedP90Ms = float64(st.SpeedP90Ms.Int64)
 		}
 		// For OpenAI speed routing, prefer the current healthy upstream lane
@@ -1399,7 +1409,11 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 				g.SpeedSamples = upstreamSamples
 			}
 		}
-		rawSpeedByGroup[g.GroupID] = effectiveGroupSpeedMs(g)
+		if g.Eligible {
+			rawSpeedByGroup[g.GroupID] = effectiveGroupSpeedMs(g)
+			speedSamplesByGroup[g.GroupID] = g.SpeedSamples
+			rankingSpeedByGroup[g.GroupID] = rawSpeedByGroup[g.GroupID]
+		}
 		out = append(out, g)
 	}
 	eligible := make([]*Group, 0, len(out))
@@ -1408,25 +1422,11 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 			eligible = append(eligible, &out[i])
 		}
 	}
-	for _, g := range eligible {
-		peers := make([]float64, 0, len(eligible)-1)
-		for _, peer := range eligible {
-			if peer.GroupID == g.GroupID {
-				continue
-			}
-			if speed := rawSpeedByGroup[peer.GroupID]; speed > 0 {
-				peers = append(peers, speed)
-			}
-		}
-		peerPrior := medianPositive(peers)
-		if g.SpeedSamples < minSamples {
-			shrunk := shrinkSpeedTowardPeerPrior(rawSpeedByGroup[g.GroupID], g.SpeedSamples, peerPrior)
-			if shrunk > 0 {
-				g.SpeedMs = int64(math.Round(shrunk))
-				g.SpeedP90Ms = 0
-			} else {
-				g.SpeedMs = 0
-				g.SpeedP90Ms = 0
+	if sparseScoringEnabled {
+		for _, g := range eligible {
+			peerPrior := reliablePeerSpeedPrior(g.GroupID, rawSpeedByGroup, speedSamplesByGroup)
+			if g.SpeedSamples < minSamples {
+				rankingSpeedByGroup[g.GroupID] = shrinkSpeedTowardPeerPrior(rawSpeedByGroup[g.GroupID], g.SpeedSamples, peerPrior)
 			}
 		}
 	}
@@ -1453,7 +1453,7 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 		if g.SuccessRate < minS {
 			minS = g.SuccessRate
 		}
-		speedMs := effectiveGroupSpeedMs(*g)
+		speedMs := rankingSpeedByGroup[g.GroupID]
 		if speedMs > 0 && (minSpeed == 0 || speedMs < minSpeed) {
 			minSpeed = speedMs
 		}
@@ -1470,7 +1470,7 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 		if maxS > minS {
 			successScore = 100 * (g.SuccessRate - minS) / (maxS - minS)
 		}
-		speedScore := relativeSpeedScoreFloat(effectiveGroupSpeedMs(*g), minSpeed, maxSpeed)
+		speedScore := relativeSpeedScoreFloat(rankingSpeedByGroup[g.GroupID], minSpeed, maxSpeed)
 		wP, wS, wE := routingWeights(p)
 		g.PriceScore, g.SpeedScore, g.SuccessScore = priceScore, speedScore, successScore
 		g.Score = priceScore*wP/100 + speedScore*wS/100 + successScore*wE/100
@@ -1552,6 +1552,19 @@ func medianPositive(values []float64) float64 {
 		return positive[middle]
 	}
 	return (positive[middle-1] + positive[middle]) / 2
+}
+
+func reliablePeerSpeedPrior(groupID int64, speeds map[int64]float64, samples map[int64]int64) float64 {
+	peers := make([]float64, 0, len(speeds))
+	for peerID, speed := range speeds {
+		if peerID == groupID || samples[peerID] < minSamples {
+			continue
+		}
+		if speed > 0 {
+			peers = append(peers, speed)
+		}
+	}
+	return medianPositive(peers)
 }
 
 func effectiveGroupSpeedMs(group Group) float64 {
