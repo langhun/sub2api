@@ -18,6 +18,7 @@ vi.mock('@/api/channelMonitorV2', () => ({
   MONITOR_ERROR_CATEGORIES: ['authentication', 'network'],
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: { groups: { getAllIncludingInactive: mocks.groups } } }))
+vi.mock('@/custom/registry', () => ({ customChannelMonitorV2SettingsExtensions: [] }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({
   cachedPublicSettings: { channel_monitor_enabled: true },
   showError: mocks.showError,

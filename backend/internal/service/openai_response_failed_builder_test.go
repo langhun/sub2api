@@ -9,7 +9,7 @@ import (
 )
 
 func TestBuildOpenAIResponseFailedSSE_DefaultSequenceAndError(t *testing.T) {
-	frame := buildOpenAIResponseFailedSSE("resp_test", "gpt-test", nil, "upstream unavailable")
+	frame := buildOpenAIResponseFailedSSE("resp_test", "gpt-test", 0, nil, "upstream unavailable")
 	require.True(t, strings.HasPrefix(frame, "event: response.failed\ndata: "))
 	payload := strings.TrimSpace(strings.TrimPrefix(frame, "event: response.failed\ndata: "))
 	require.True(t, gjson.Valid(payload))
