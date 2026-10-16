@@ -32,7 +32,7 @@ const (
 	auditWriteTimeout         = 2 * time.Second
 	defaultExplorationRateMax = 0.01
 	explorationBucketBits     = 24
-	coldStartSamplesThreshold = minSamples
+	coldStartWarmupSamples    = 3
 	sparsePriorStrength       = int64(5)
 )
 
@@ -745,12 +745,17 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	// lower-cost primary group is selected immediately. Upstream account-level
 	// stickiness remains responsible for provider session continuity.
 	requestID, _ := ctx.Value(ctxkey.RequestID).(string)
-	if exploreIndex := m.explorationIndex(key, p, ranked, state.MainGroupID, requestID, model); requestID != "" && exploreIndex >= 0 && state.Attempt == 0 && state.CapacityRetries == 0 && len(state.ExhaustedGroups) == 0 {
+	if exploreIndex := m.explorationIndexForState(key, p, ranked, state.MainGroupID, requestID, model, state, maxSwitches, excluded); requestID != "" && exploreIndex >= 0 && state.Attempt == 0 && state.CapacityRetries == 0 && len(state.ExhaustedGroups) == 0 {
 		// Exploration is applied only after hard eligibility checks. It gives a
 		// cold candidate a bounded opportunity without making routing
-		// nondeterministic for a given request. Price is a soft signal, so
-		// even price-only strategies may explore.
+		// nondeterministic for a given request. The state gates above keep
+		// account failover, continuity, permissions, and switch budgets
+		// authoritative.
+		cold := isColdStartCandidate(p, ranked[exploreIndex])
 		ranked[0], ranked[exploreIndex] = ranked[exploreIndex], ranked[0]
+		if cold {
+			state.ColdStartExplorationUsed = true
+		}
 	}
 	for i := range ranked {
 		g := &ranked[i]
@@ -869,6 +874,25 @@ func routeStateAllowsGroup(state *service.SmartRoutingRequestState, groupID int6
 		return true
 	}
 	return state.CurrentGroupID <= 0 || groupID == state.CurrentGroupID || state.GroupSwitches < maxSwitches
+}
+
+func explorationStateAllowsGroup(state *service.SmartRoutingRequestState, groupID int64, maxSwitches int) bool {
+	if state == nil {
+		return true
+	}
+	if _, exhausted := state.ExhaustedGroups[groupID]; exhausted {
+		return false
+	}
+	if _, rejected := state.BillingRejectedGroups[groupID]; rejected {
+		return false
+	}
+	if _, rejected := state.PermissionRejectedGroups[groupID]; rejected {
+		return false
+	}
+	if _, tried := state.TriedGroups[groupID]; tried {
+		return false
+	}
+	return routeStateAllowsGroup(state, groupID, maxSwitches)
 }
 
 // smartRoutingTransportAllowed reports whether the request uses the text HTTP
@@ -1628,9 +1652,10 @@ func (m *Module) SuppressSameAccountRetry(err *service.UpstreamFailoverError) bo
 }
 
 func (m *Module) explorationIndex(key *service.APIKey, p *Profile, ranked []Group, primaryGroupID int64, requestID, model string) int {
-	// Exploration is only a cold-start aid for the automatic strategy. A
-	// user-selected price/speed/success/custom strategy is an explicit policy,
-	// so silently sending traffic to an unknown candidate would violate it.
+	return m.explorationIndexForState(key, p, ranked, primaryGroupID, requestID, model, nil, 0, nil)
+}
+
+func (m *Module) explorationIndexForState(key *service.APIKey, p *Profile, ranked []Group, primaryGroupID int64, requestID, model string, state *service.SmartRoutingRequestState, maxSwitches int, excluded map[int64]struct{}) int {
 	if p == nil {
 		return -1
 	}
@@ -1638,29 +1663,109 @@ func (m *Module) explorationIndex(key *service.APIKey, p *Profile, ranked []Grou
 	if strategy == "" {
 		strategy = "auto"
 	}
-	if strategy != "auto" || key == nil || !finiteNonNegative(p.ExplorationRate) || p.ExplorationRate <= 0 || len(ranked) < 2 {
+	// Price is an explicit cost policy and must not receive quality
+	// exploration. The other strategies need a bounded real-traffic warm-up
+	// even when exploration_rate is zero.
+	if !qualityExplorationEnabled(p) || key == nil || len(ranked) < 2 {
+		return -1
+	}
+	if len(excluded) > 0 || (state != nil && state.ColdStartExplorationUsed) {
+		return -1
+	}
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%s:%s", key.ID, p.Version, requestID, model)))
+	bestCold, bestSamples, bestSortOrder := -1, int64(0), 0
+	bestHash := ^uint64(0)
+	for i := range ranked {
+		if !ranked[i].Eligible || ranked[i].GroupID == primaryGroupID || !isColdStartCandidate(p, ranked[i]) {
+			continue
+		}
+		if state != nil && !explorationStateAllowsGroup(state, ranked[i].GroupID, maxSwitches) {
+			continue
+		}
+		tieHash := explorationCandidateHash(key.ID, p.Version, requestID, model, ranked[i].GroupID)
+		samples := explorationSamplesForCandidate(p, ranked[i])
+		if bestCold < 0 || samples < bestSamples ||
+			(samples == bestSamples && ranked[i].SortOrder < bestSortOrder) ||
+			(samples == bestSamples && ranked[i].SortOrder == bestSortOrder && tieHash < bestHash) {
+			bestCold, bestSamples, bestSortOrder, bestHash = i, samples, ranked[i].SortOrder, tieHash
+		}
+	}
+	if bestCold >= 0 {
+		return bestCold
+	}
+	if !finiteNonNegative(p.ExplorationRate) || p.ExplorationRate <= 0 {
 		return -1
 	}
 	// Profiles created before the 1% cap may still carry the historical 5%
 	// value until the normalization migration runs. Clamp them instead of
 	// silently disabling exploration or preserving excessive traffic.
 	explorationRate := min(p.ExplorationRate, defaultExplorationRateMax)
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%s:%s", key.ID, p.Version, requestID, model)))
 	bucket := uint32(digest[0])<<16 | uint32(digest[1])<<8 | uint32(digest[2])
-	if bucket >= uint32(explorationRate*(1<<24)) {
+	if bucket >= uint32(explorationRate*(1<<explorationBucketBits)) {
 		return -1
 	}
 	candidates := make([]int, 0, len(ranked))
 	for i := range ranked {
-		if !ranked[i].Eligible || ranked[i].GroupID == primaryGroupID || ranked[i].Samples >= minSamples {
-			continue
+		if ranked[i].Eligible && ranked[i].GroupID != primaryGroupID && explorationSamplesForCandidate(p, ranked[i]) < minSamples &&
+			(state == nil || explorationStateAllowsGroup(state, ranked[i].GroupID, maxSwitches)) {
+			candidates = append(candidates, i)
 		}
-		candidates = append(candidates, i)
 	}
 	if len(candidates) == 0 {
 		return -1
 	}
 	return candidates[int(digest[3])%len(candidates)]
+}
+
+func isColdStartCandidate(p *Profile, group Group) bool {
+	return explorationSamplesForCandidate(p, group) < coldStartWarmupSamples
+}
+
+func qualityExplorationEnabled(p *Profile) bool {
+	if p == nil {
+		return false
+	}
+	strategy := strings.ToLower(strings.TrimSpace(p.Strategy))
+	if strategy == "" {
+		strategy = "auto"
+	}
+	if strategy == "price" {
+		return false
+	}
+	if strategy == "custom" {
+		_, speedWeight, successWeight := routingWeights(p)
+		return speedWeight > 0 || successWeight > 0
+	}
+	return true
+}
+
+func explorationSamplesForCandidate(p *Profile, group Group) int64 {
+	if p == nil {
+		return group.Samples
+	}
+	strategy := strings.ToLower(strings.TrimSpace(p.Strategy))
+	switch strategy {
+	case "speed":
+		return group.SpeedSamples
+	case "custom":
+		_, speedWeight, _ := routingWeights(p)
+		if speedWeight > 0 {
+			return group.SpeedSamples
+		}
+	}
+	return group.Samples
+}
+
+func explorationCandidateHash(keyID, version int64, requestID, model string, groupID int64) uint64 {
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%s:%s:%d", keyID, version, requestID, model, groupID)))
+	return uint64(digest[0])<<56 |
+		uint64(digest[1])<<48 |
+		uint64(digest[2])<<40 |
+		uint64(digest[3])<<32 |
+		uint64(digest[4])<<24 |
+		uint64(digest[5])<<16 |
+		uint64(digest[6])<<8 |
+		uint64(digest[7])
 }
 
 // dispatchModelForGroup returns the model that the selected group's

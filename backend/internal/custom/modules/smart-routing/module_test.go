@@ -1093,7 +1093,7 @@ func TestExplorationIndexOnlyTargetsColdEligibleCandidates(t *testing.T) {
 	key := &service.APIKey{ID: 17}
 	ranked := []Group{
 		{GroupID: 1, Eligible: true, Samples: 100},
-		{GroupID: 2, Eligible: true, Samples: 0},
+		{GroupID: 2, Eligible: true, Samples: coldStartWarmupSamples},
 		{GroupID: 3, Eligible: false, Samples: 0},
 	}
 	// Find a deterministic session that falls inside the 1% bucket. The test
@@ -1116,16 +1116,151 @@ func TestExplorationIndexOnlyTargetsColdEligibleCandidates(t *testing.T) {
 	}
 }
 
-func TestExplorationIndexDisabledForExplicitStrategies(t *testing.T) {
+func TestExplorationIndexWarmsQualityStrategiesButNotPrice(t *testing.T) {
 	key := &service.APIKey{ID: 17}
-	ranked := []Group{{GroupID: 1, Eligible: true, Samples: 100}, {GroupID: 2, Eligible: true, Samples: 0}}
-	for _, strategy := range []string{"price", "speed", "success", "custom"} {
-		p := &Profile{Version: 1, Strategy: strategy, ExplorationRate: 0.01}
-		for i := 0; i < 500; i++ {
-			if got := (&Module{}).explorationIndex(key, p, ranked, 1, fmt.Sprintf("%s-%d", strategy, i), "gpt-test"); got >= 0 {
-				t.Fatalf("strategy %q unexpectedly explored index %d", strategy, got)
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 2, SpeedSamples: 2, SortOrder: 0},
+		{GroupID: 3, Eligible: true, Samples: 0, SpeedSamples: 0, SortOrder: 1},
+		{GroupID: 4, Eligible: false, Samples: 0, SortOrder: 2},
+	}
+	for _, strategy := range []string{"auto", "speed", "success", "custom"} {
+		t.Run(strategy, func(t *testing.T) {
+			p := &Profile{Version: 1, Strategy: strategy, ExplorationRate: 0}
+			if got := (&Module{}).explorationIndex(key, p, ranked, 1, "cold-start", "gpt-test"); got != 2 {
+				t.Fatalf("strategy %q cold candidate index = %d, want 2", strategy, got)
 			}
+		})
+	}
+	t.Run("price", func(t *testing.T) {
+		p := &Profile{Version: 1, Strategy: "price", ExplorationRate: 0.01}
+		if got := (&Module{}).explorationIndex(key, p, ranked, 1, "cold-start", "gpt-test"); got >= 0 {
+			t.Fatalf("price strategy unexpectedly explored index %d", got)
 		}
+	})
+	t.Run("custom price only", func(t *testing.T) {
+		p := &Profile{Version: 1, Strategy: "custom", PriceWeight: 100, ExplorationRate: 0}
+		if got := (&Module{}).explorationIndex(key, p, ranked, 1, "cold-start", "gpt-test"); got >= 0 {
+			t.Fatalf("custom price-only strategy unexpectedly explored index %d", got)
+		}
+	})
+}
+
+func TestExplorationIndexUsesPersistedOrderThenRequestHashForColdTies(t *testing.T) {
+	key := &service.APIKey{ID: 18}
+	profile := &Profile{Version: 1, Strategy: "success", ExplorationRate: 0}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 1, SortOrder: 9},
+		{GroupID: 3, Eligible: true, Samples: 1, SortOrder: 1},
+	}
+	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "tie", "gpt-test"); got != 2 {
+		t.Fatalf("cold tie index = %d, want persisted-order candidate index 2", got)
+	}
+	ranked[1].SortOrder, ranked[2].SortOrder = 1, 9
+	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "tie", "gpt-test"); got != 1 {
+		t.Fatalf("cold tie index after order change = %d, want persisted-order candidate index 1", got)
+	}
+	ranked[1].SortOrder, ranked[2].SortOrder = 0, 0
+	seen := map[int]bool{}
+	for i := 0; i < 100; i++ {
+		got := (&Module{}).explorationIndex(key, profile, ranked, 1, fmt.Sprintf("tie-%d", i), "gpt-test")
+		if got != 1 && got != 2 {
+			t.Fatalf("request-hash tie index = %d, want one tied candidate", got)
+		}
+		seen[got] = true
+	}
+	if len(seen) < 2 {
+		t.Fatalf("request hash did not break tied cold candidates: %#v", seen)
+	}
+}
+
+func TestExplorationIndexStopsColdWarmupAfterThreeSamples(t *testing.T) {
+	key := &service.APIKey{ID: 19}
+	profile := &Profile{Version: 1, Strategy: "auto", ExplorationRate: 0}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 3, SortOrder: 0},
+	}
+	if got := (&Module{}).explorationIndex(key, profile, ranked, 1, "warm", "gpt-test"); got >= 0 {
+		t.Fatalf("warm candidates unexpectedly explored at rate 0: index %d", got)
+	}
+}
+
+func TestExplorationIndexWarmsMissingSpeedEvidence(t *testing.T) {
+	key := &service.APIKey{ID: 21}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 20, SpeedSamples: 0, SortOrder: 0},
+	}
+	speed := &Profile{Version: 1, Strategy: "speed", ExplorationRate: 0}
+	if got := (&Module{}).explorationIndex(key, speed, ranked, 1, "speed-cold", "gpt-test"); got != 1 {
+		t.Fatalf("speed candidate with no speed evidence index = %d, want 1", got)
+	}
+	ranked = []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 20, SpeedSamples: 2, SortOrder: 0},
+		{GroupID: 3, Eligible: true, Samples: 20, SpeedSamples: 1, SortOrder: 1},
+	}
+	if got := (&Module{}).explorationIndex(key, speed, ranked, 1, "speed-cold-tie", "gpt-test"); got != 2 {
+		t.Fatalf("speed cold candidates were not ordered by speed samples: index %d, want 2", got)
+	}
+	ranked[1].SpeedSamples, ranked[2].SpeedSamples = 3, 4
+	speed.ExplorationRate = 0.01
+	found := false
+	for i := 0; i < 10000; i++ {
+		if (&Module{}).explorationIndex(key, speed, ranked, 1, fmt.Sprintf("speed-warm-%d", i), "gpt-test") >= 0 {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("speed candidate with 3-19 speed samples never received bounded exploration")
+	}
+	ranked = ranked[:2]
+	ranked[1].SpeedSamples = coldStartWarmupSamples
+	speed.ExplorationRate = 0
+	if got := (&Module{}).explorationIndex(key, speed, ranked, 1, "speed-warm", "gpt-test"); got >= 0 {
+		t.Fatalf("speed candidate with warm speed evidence unexpectedly explored: %d", got)
+	}
+	custom := &Profile{Version: 1, Strategy: "custom", PriceWeight: 10, SpeedWeight: 80, SuccessWeight: 10, ExplorationRate: 0}
+	ranked[1].SpeedSamples = 0
+	if got := (&Module{}).explorationIndex(key, custom, ranked, 1, "custom-cold", "gpt-test"); got != 1 {
+		t.Fatalf("custom speed-weight candidate with no speed evidence index = %d, want 1", got)
+	}
+}
+
+func TestExplorationStateGatesRejectForbiddenCandidates(t *testing.T) {
+	state := &service.SmartRoutingRequestState{
+		MainGroupID:              1,
+		CurrentGroupID:           1,
+		ContinuityLocked:         true,
+		ContinuityGroupID:        1,
+		TriedGroups:              map[int64]struct{}{2: {}},
+		ExhaustedGroups:          map[int64]struct{}{3: {}},
+		BillingRejectedGroups:    map[int64]struct{}{4: {}},
+		PermissionRejectedGroups: map[int64]struct{}{5: {}},
+	}
+	for _, groupID := range []int64{2, 3, 4, 5, 6} {
+		if explorationStateAllowsGroup(state, groupID, 2) {
+			t.Fatalf("forbidden candidate %d passed exploration state gates", groupID)
+		}
+	}
+	if !explorationStateAllowsGroup(state, 1, 2) {
+		t.Fatal("primary continuity target should remain allowed")
+	}
+	ranked := []Group{
+		{GroupID: 1, Eligible: true, Samples: 100, SortOrder: -1},
+		{GroupID: 2, Eligible: true, Samples: 0, SortOrder: 0},
+		{GroupID: 6, Eligible: true, Samples: 1, SortOrder: 1},
+	}
+	state = &service.SmartRoutingRequestState{TriedGroups: map[int64]struct{}{2: {}}}
+	if got := (&Module{}).explorationIndexForState(&service.APIKey{ID: 20}, &Profile{Strategy: "auto"}, ranked, 1, "state-gated", "gpt-test", state, 2, nil); got != 2 {
+		t.Fatalf("state-gated cold candidate index = %d, want untried candidate index 2", got)
+	}
+	state.ColdStartExplorationUsed = true
+	if got := (&Module{}).explorationIndexForState(&service.APIKey{ID: 20}, &Profile{Strategy: "auto"}, ranked, 1, "state-gated", "gpt-test", state, 2, nil); got >= 0 {
+		t.Fatalf("used cold exploration unexpectedly returned index %d", got)
 	}
 }
 

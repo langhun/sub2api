@@ -215,6 +215,10 @@ type SmartRoutingRequestState struct {
 	// re-entering the resolver forever when every candidate is unavailable and
 	// the resolver restores the primary without increasing GroupSwitches.
 	SmartRoutingPrimaryRetryUsed bool
+	// ColdStartExplorationUsed ensures one request cannot select more than one
+	// low-sample quality candidate when the resolver is re-entered before the
+	// scheduler records an attempt.
+	ColdStartExplorationUsed bool
 	// SmartRoutingActive is set only after the Overlay has confirmed an
 	// enabled smart profile for a supported text HTTP endpoint. It prevents
 	// ordinary single-group requests from retrying their selection loop when
