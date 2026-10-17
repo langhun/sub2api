@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	activitycontract "github.com/Wei-Shaw/sub2api/internal/custom/modules/activity/contract"
 	registrationsettings "github.com/Wei-Shaw/sub2api/internal/custom/modules/registration-protection/settings"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,52 @@ func TestManualCheckinBlockStopsCheckinWithoutBlockingAPIKeyCreation(t *testing.
 			AddRow(0, RiskActionNone, `[]`, nil, false, true, "manual review"))
 	require.NoError(t, policy.AllowAPIKeyCreation(context.Background(), 986))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestCheckinAvailabilityReflectsExistingRewardRestriction(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	policy := NewPolicy(policySettingsStub{}, NewStore(db))
+
+	mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
+		WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+			AddRow(0, RiskActionNone, `[]`, nil, false, true, "manual review"))
+
+	var provider activitycontract.CheckinAvailabilityProvider = policy
+	availability, err := provider.CheckinAvailability(context.Background(), 986)
+	require.NoError(t, err)
+	require.False(t, availability.Allowed)
+	require.Equal(t, "reward_restricted", availability.Reason)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestCheckinAvailabilityMatchesExistingRiskActionPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		action  string
+		allowed bool
+	}{
+		{name: "high risk", action: RiskActionHigh},
+		{name: "manual lock", action: RiskActionManualLock},
+		{name: "manual unlock", action: RiskActionManualUnlock, allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newFingerprintSQLMock(t)
+			defer func() { _ = db.Close() }()
+			policy := NewPolicy(policySettingsStub{}, NewStore(db))
+			mock.ExpectQuery("SELECT risk_score, risk_action, risk_signals").WithArgs(int64(986)).
+				WillReturnRows(sqlmock.NewRows([]string{"risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason"}).
+					AddRow(0, tc.action, `[]`, nil, false, false, ""))
+
+			availability, err := policy.CheckinAvailability(context.Background(), 986)
+			require.NoError(t, err)
+			require.Equal(t, tc.allowed, availability.Allowed)
+			if !tc.allowed {
+				require.Equal(t, "reward_restricted", availability.Reason)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestManualCheckinBlockSurvivesAutomaticExpiryAndPaymentUnlock(t *testing.T) {

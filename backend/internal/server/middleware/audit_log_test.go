@@ -157,6 +157,87 @@ func TestPasskeyLoginAuditUsesCanonicalLoginActionAndOmitsCredentialBody(t *test
 	require.Contains(t, auditBodyOmittedRoutes, route)
 }
 
+func TestAuthAuditOmitsCredentialBearingRequestBodies(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	router.Use(RequestLogger())
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	var authBodyReadable bool
+	for _, path := range []string{
+		"/api/v1/auth/login",
+		"/api/v1/auth/login/2fa",
+		"/api/v1/auth/register",
+		"/api/v1/auth/oauth/google/start",
+		"/api/v1/auth/oauth/google/callback",
+		"/api/v1/auth/oauth/pending/create-account",
+		"/api/v1/auth/oauth/google/complete-registration",
+		"/api/v1/auth/send-verify-code",
+		"/api/v1/auth/oauth/pending/send-verify-code",
+	} {
+		path := path
+		router.POST(path, func(c *gin.Context) {
+			if c.Request.URL.Path == "/api/v1/auth/login" {
+				var body struct {
+					Password string `json:"password"`
+				}
+				require.NoError(t, c.ShouldBindJSON(&body))
+				authBodyReadable = body.Password == "audit-password-canary"
+			}
+			c.Status(http.StatusBadRequest)
+		})
+	}
+
+	requests := []struct {
+		path   string
+		body   string
+		action string
+	}{
+		{"/api/v1/auth/login", `{"email":"audit-user@example.com","password":"audit-password-canary","turnstile_token":"audit-captcha-canary"}`, service.AuditActionLogin},
+		{"/api/v1/auth/login/2fa", `{"temp_token":"audit-temp-token-canary","totp_code":"123456"}`, service.AuditActionLogin2FA},
+		{"/api/v1/auth/register", `{"email":"audit-user@example.com","password":"audit-password-canary","verify_code":"audit-verify-code-canary","tencent_captcha_ticket":"audit-ticket-canary","tencent_captcha_randstr":"audit-randstr-canary"}`, service.AuditActionRegister},
+		{"/api/v1/auth/oauth/google/start", `{"code":"audit-oauth-code-canary","state":"audit-oauth-state-canary"}`, "auth.oauth.google.start.create"},
+		{"/api/v1/auth/oauth/google/callback", `{"code":"audit-oauth-code-canary","state":"audit-oauth-state-canary"}`, "auth.oauth.google.callback.create"},
+		{"/api/v1/auth/oauth/pending/create-account", `{"code":"audit-oauth-code-canary","state":"audit-oauth-state-canary","turnstile_token":"audit-captcha-canary"}`, "auth.oauth.pending.create_account.create"},
+		{"/api/v1/auth/oauth/google/complete-registration", `{"verify_code":"audit-verify-code-canary","password":"audit-password-canary"}`, "auth.oauth.google.complete_registration.create"},
+		{"/api/v1/auth/send-verify-code", `{"email":"audit-user@example.com","verify_code":"audit-verify-code-canary","tencent_captcha_ticket":"audit-ticket-canary"}`, "auth.send_verify_code.create"},
+		{"/api/v1/auth/oauth/pending/send-verify-code", `{"email":"audit-user@example.com","verify_code":"audit-verify-code-canary","tencent_captcha_ticket":"audit-ticket-canary"}`, "auth.oauth.pending.send_verify_code.create"},
+	}
+	for _, item := range requests {
+		request := httptest.NewRequest(http.MethodPost, item.path, bytes.NewBufferString(item.body))
+		request.RemoteAddr = "192.0.2.42:1234"
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("CF-Ray", "audit-ray-123")
+		request.Header.Set("User-Agent", "audit-test-agent")
+		request.Header.Set("X-Request-ID", "audit-request-123")
+		request.Header.Set("CF-Connecting-IP", "1.1.1.1")
+		request.Header.Set("X-Forwarded-For", "8.8.8.8")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+	}
+	auditService.Stop()
+
+	require.True(t, authBodyReadable, "audit body omission must preserve the request body for the auth handler")
+	repository.mu.Lock()
+	logs := append([]*service.AuditLog(nil), repository.logs...)
+	repository.mu.Unlock()
+	require.Len(t, logs, len(requests))
+	for index, entry := range logs {
+		require.Equal(t, "<credential-bearing body omitted>", entry.RequestBody)
+		require.NotContains(t, entry.RequestBody, "audit-")
+		require.Equal(t, http.StatusBadRequest, entry.StatusCode)
+		require.Equal(t, "audit-request-123", entry.RequestID)
+		require.Equal(t, "audit-test-agent", entry.UserAgent)
+		require.Equal(t, "192.0.2.42", entry.ClientIP)
+		require.Equal(t, requests[index].action, entry.Action)
+	}
+}
+
 func TestSupportTicketMutationsOmitCustomerText(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repository := &auditCaptureRepository{}

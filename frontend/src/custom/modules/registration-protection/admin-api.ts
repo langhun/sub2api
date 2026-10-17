@@ -10,6 +10,21 @@ export interface RegistrationRiskEvidence {
 export interface RegistrationRiskRelatedAccount {
   user_id: number
   email: string
+  signal_types?: string[]
+}
+
+export interface RegistrationRiskCheckinCorrelation {
+  user_id: number
+  email: string
+  relation: string
+  shared_days: number
+  latest_shared_at: string | null
+}
+
+export interface RegistrationRiskEventCounts {
+  fingerprint_repeats: number
+  cluster_registrations: number
+  checkin_pair_days: number
 }
 
 export interface RegistrationRiskItem {
@@ -20,7 +35,13 @@ export interface RegistrationRiskItem {
   signals: string[]
   /** Added by the risk API; optional for compatibility with older responses. */
   evidence?: RegistrationRiskEvidence[]
+  profile_present?: boolean
+  event_only?: boolean
+  event_sources?: string[]
+  event_counts?: RegistrationRiskEventCounts
+  last_event_at?: string | null
   related_accounts?: RegistrationRiskRelatedAccount[]
+  checkin_correlations?: RegistrationRiskCheckinCorrelation[]
   expires_at: string | null
   payment_unlocked: boolean
   manual_checkin_blocked?: boolean

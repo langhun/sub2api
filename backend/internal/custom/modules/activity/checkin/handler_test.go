@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/custom/modules/activity/contract"
+	ippkg "github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -90,28 +92,74 @@ func TestHandlerCheckinVerifiesProtectionBeforeReward(t *testing.T) {
 	require.Equal(t, int64(42), serviceStub.checkinUserID)
 }
 
-func TestHandlerCheckinUsesTrustedProxyClientIP(t *testing.T) {
+func TestHandlerCheckinUsesTrustedClientIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	serviceStub := &handlerServiceStub{}
-	protectorStub := &handlerProtectorStub{}
-	router := gin.New()
-	require.NoError(t, router.SetTrustedProxies(nil))
-	handler := NewHandler(serviceStub, nil, protectorStub)
-	router.POST("/checkin", func(c *gin.Context) {
-		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
-		handler.Checkin(c)
-	})
+	for _, tc := range []struct {
+		name           string
+		trustForwarded bool
+		trustedProxies []string
+		remoteAddr     string
+		headers        map[string]string
+		wantIP         string
+	}{
+		{
+			name:       "ignores spoofed forwarding headers without compatibility mode",
+			remoteAddr: "203.0.113.20:4321",
+			headers: map[string]string{
+				"CF-Connecting-IP": "1.1.1.1",
+				"X-Real-IP":        "1.2.3.4",
+				"X-Forwarded-For":  "8.8.8.8",
+			},
+			wantIP: "203.0.113.20",
+		},
+		{
+			name:           "uses configured trusted proxy chain",
+			trustedProxies: []string{"127.0.0.1"},
+			remoteAddr:     "127.0.0.1:4321",
+			headers: map[string]string{
+				"X-Forwarded-For": "8.8.8.8",
+			},
+			wantIP: "8.8.8.8",
+		},
+		{
+			name:           "ignores forwarded headers even when compatibility mode is enabled",
+			trustForwarded: true,
+			remoteAddr:     "203.0.113.20:4321",
+			headers: map[string]string{
+				"X-Real-IP": "1.2.3.4",
+			},
+			wantIP: "203.0.113.20",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.SetTrustForwardedIPForAPIKeyACL(tc.trustForwarded)
 
-	request := httptest.NewRequest(http.MethodPost, "/checkin", strings.NewReader(`{}`))
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("CF-Connecting-IP", "1.1.1.1")
-	request.Header.Set("X-Forwarded-For", "8.8.8.8")
-	request.RemoteAddr = "203.0.113.20:4321"
-	writer := httptest.NewRecorder()
-	router.ServeHTTP(writer, request)
+			serviceStub := &handlerServiceStub{}
+			protectorStub := &handlerProtectorStub{}
+			router := gin.New()
+			require.NoError(t, router.SetTrustedProxies(tc.trustedProxies))
+			router.Use(middleware.SessionBindingContext(cfg))
+			handler := NewHandler(serviceStub, nil, protectorStub)
+			router.POST("/checkin", func(c *gin.Context) {
+				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+				handler.Checkin(c)
+				require.Equal(t, ippkg.GetTrustedClientIP(c), protectorStub.remoteIP)
+			})
 
-	require.Equal(t, http.StatusOK, writer.Code)
-	require.Equal(t, "203.0.113.20", protectorStub.remoteIP)
+			request := httptest.NewRequest(http.MethodPost, "/checkin", strings.NewReader(`{}`))
+			request.Header.Set("Content-Type", "application/json")
+			for name, value := range tc.headers {
+				request.Header.Set(name, value)
+			}
+			request.RemoteAddr = tc.remoteAddr
+			writer := httptest.NewRecorder()
+			router.ServeHTTP(writer, request)
+
+			require.Equal(t, http.StatusOK, writer.Code)
+			require.Equal(t, tc.wantIP, protectorStub.remoteIP)
+		})
+	}
 }
 
 func TestHandlerCheckinStopsBeforeRewardWhenProtectionFails(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	activitycontract "github.com/Wei-Shaw/sub2api/internal/custom/modules/activity/contract"
 	registrationsettings "github.com/Wei-Shaw/sub2api/internal/custom/modules/registration-protection/settings"
 	"github.com/Wei-Shaw/sub2api/internal/custom/settings/contract"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -145,6 +146,10 @@ func (p *Policy) Begin(ctx context.Context, clientIP, userAgent, deviceID, signu
 // CheckinRewardAllowed implements the check-in reward gate. Existing accounts
 // remain usable; risk restrictions and manual decisions apply to rewards only.
 func (p *Policy) CheckinRewardAllowed(ctx context.Context, userID int64) error {
+	return p.checkinRewardDecision(ctx, userID)
+}
+
+func (p *Policy) checkinRewardDecision(ctx context.Context, userID int64) error {
 	if p == nil || (p.fingerprint == nil && p.risk == nil) {
 		return nil
 	}
@@ -183,6 +188,18 @@ func (p *Policy) CheckinRewardAllowed(ctx context.Context, userID int64) error {
 		}
 	}
 	return nil
+}
+
+// CheckinAvailability projects the reward policy into a stable status reason.
+// The check-in mutation continues to call CheckinRewardAllowed directly.
+func (p *Policy) CheckinAvailability(ctx context.Context, userID int64) (activitycontract.CheckinAvailability, error) {
+	if err := p.checkinRewardDecision(ctx, userID); err != nil {
+		if infraerrors.IsForbidden(err) {
+			return activitycontract.CheckinAvailability{Allowed: false, Reason: "reward_restricted"}, nil
+		}
+		return activitycontract.CheckinAvailability{Allowed: false, Reason: "temporarily_unavailable"}, nil
+	}
+	return activitycontract.CheckinAvailability{Allowed: true}, nil
 }
 
 // AllowAPIKeyCreation is the narrow policy consumed by APIKeyService. It

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,18 +21,37 @@ func riskTestRouter(db *sql.DB) *gin.Engine {
 	return router
 }
 
+type riskListTestItem struct {
+	riskListItem
+	ProfilePresent bool     `json:"profile_present"`
+	EventOnly      bool     `json:"event_only"`
+	EventSources   []string `json:"event_sources"`
+	EventCounts    struct {
+		FingerprintRepeats   int `json:"fingerprint_repeats"`
+		ClusterRegistrations int `json:"cluster_registrations"`
+		CheckinPairDays      int `json:"checkin_pair_days"`
+	} `json:"event_counts"`
+	LastEventAt     *time.Time `json:"last_event_at"`
+	RelatedAccounts []struct {
+		UserID      int64    `json:"user_id"`
+		Email       string   `json:"email"`
+		SignalTypes []string `json:"signal_types"`
+		Relation    string   `json:"relation"`
+	} `json:"related_accounts"`
+}
+
 func TestRiskListIncludesLowScoresAndRetainsHistoricalEvidence(t *testing.T) {
 	db, mock := newFingerprintSQLMock(t)
 	defer func() { _ = db.Close() }()
 	expired := time.Now().UTC().Add(-48 * time.Hour)
 	// The predicate must retain low-score and expired evidence, even when the
 	// scoring action is none. Limits use a lookahead row for pagination.
-	mock.ExpectQuery(regexp.QuoteMeta("WHERE p.risk_action <> 'none' OR p.risk_score > 0 OR p.risk_signals <> '[]'::jsonb OR p.manual_checkin_blocked = TRUE ORDER BY p.updated_at DESC, p.user_id DESC LIMIT $1 OFFSET $2")).
+	mock.ExpectQuery("WITH successful_checkins AS").
 		WithArgs(3, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason", "related_accounts"}).
-			AddRow(986, "test4@example.com", 2, "none", `["exact_fingerprint_repeat"]`, expired, false, false, "", `[{"user_id":741,"email":"other@example.com"}]`).
-			AddRow(985, "test3@example.com", 2, "none", `["fast_checkin","fast_checkin"]`, nil, false, true, "manual review", `[]`).
-			AddRow(741, "other@example.com", 3, "medium", `[]`, expired, false, false, "", `[]`))
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(986, "test4@example.com", 2, "none", `["exact_fingerprint_repeat"]`, expired, false, false, "", `[{"user_id":741,"email":"other@example.com","signal_types":["exact_fingerprint"]}]`, true, false, `["fingerprint_repeat"]`, `{"fingerprint_repeats":1,"cluster_registrations":0,"checkin_pair_days":0}`, expired, `[]`).
+			AddRow(985, "test3@example.com", 2, "none", `["fast_checkin","fast_checkin"]`, nil, false, true, "manual review", `[]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`).
+			AddRow(741, "other@example.com", 3, "medium", `[]`, expired, false, false, "", `[]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`))
 
 	rec := httptest.NewRecorder()
 	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=2", nil))
@@ -49,7 +67,7 @@ func TestRiskListIncludesLowScoresAndRetainsHistoricalEvidence(t *testing.T) {
 	require.Equal(t, 2, result.Items[0].Score)
 	require.Equal(t, "fingerprint_repeat", result.Items[0].Evidence[0].Detail)
 	require.Contains(t, rec.Body.String(), "test4@example.com")
-	require.Equal(t, []riskRelatedAccount{{UserID: 741, Email: "other@example.com"}}, result.Items[0].RelatedAccounts)
+	require.Equal(t, []riskRelatedAccount{{UserID: 741, Email: "other@example.com", SignalTypes: []string{"exact_fingerprint"}}}, result.Items[0].RelatedAccounts)
 	require.Equal(t, "observe", result.Items[1].Action)
 	require.Equal(t, []string{"fast_checkin"}, result.Items[1].Signals)
 	require.Len(t, result.Items[1].Evidence, 1)
@@ -58,16 +76,115 @@ func TestRiskListIncludesLowScoresAndRetainsHistoricalEvidence(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestRiskListFiltersEmptyProfilesAndKeepsEventCandidateUnions(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(101, 100).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()))
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=100&offset=100", nil))
+	require.NoError(t, mock.ExpectationsWereMet())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.JSONEq(t, `{"items":[],"has_more":false}`, rec.Body.String())
+}
+
+func TestRiskListCapsOversizedLimitAtDefaultPageSize(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(101, 0).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()))
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=500", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.JSONEq(t, `{"items":[],"has_more":false}`, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskListIncludesEmptyProfilesAndDeduplicatedEventOnlyUsers(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(4, 0).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(986, "profile@example.com", 1, "none", `["exact_fingerprint_repeat"]`, nil, false, false, "", `[]`, true, false, `["fingerprint_repeat"]`, `{"fingerprint_repeats":1,"cluster_registrations":0,"checkin_pair_days":0}`, time.Date(2026, 10, 16, 11, 0, 0, 0, time.UTC), `[]`).
+			AddRow(741, "events@example.com", 0, "none", `[]`, nil, false, false, "", `[{"user_id":603,"email":"peer@example.com","signal_types":["exact_fingerprint","network_ua_cluster"]}]`, false, true, `["fingerprint_repeat","network_ua_cluster"]`, `{"fingerprint_repeats":2,"cluster_registrations":1,"checkin_pair_days":0}`, time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC), `[]`).
+			AddRow(852, "checkin-only@example.com", 0, "none", `[]`, nil, false, false, "", `[]`, false, true, `["shared_checkin_ip_ua"]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":4}`, time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC), `[{"user_id":741,"email":"events@example.com","relation":"shared_checkin_ip_ua","shared_days":4,"latest_shared_at":"2026-10-16T12:00:00Z"}]`))
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=3", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var result struct {
+		Items   []riskListTestItem `json:"items"`
+		HasMore bool               `json:"has_more"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Len(t, result.Items, 3)
+	require.False(t, result.HasMore)
+	require.True(t, result.Items[0].ProfilePresent)
+	require.False(t, result.Items[0].EventOnly)
+	require.Equal(t, "observe", result.Items[0].Action)
+	require.Equal(t, 1, result.Items[0].Score)
+	require.Equal(t, []string{"exact_fingerprint_repeat"}, result.Items[0].Signals)
+	eventOnly := result.Items[1]
+	require.False(t, eventOnly.ProfilePresent)
+	require.True(t, eventOnly.EventOnly)
+	require.Equal(t, []string{"fingerprint_repeat", "network_ua_cluster"}, eventOnly.EventSources)
+	require.Equal(t, 2, eventOnly.EventCounts.FingerprintRepeats)
+	require.Equal(t, 1, eventOnly.EventCounts.ClusterRegistrations)
+	require.Zero(t, eventOnly.EventCounts.CheckinPairDays)
+	require.NotNil(t, eventOnly.LastEventAt)
+	require.Equal(t, time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC), *eventOnly.LastEventAt)
+	require.Len(t, eventOnly.RelatedAccounts, 1)
+	require.ElementsMatch(t, []string{"exact_fingerprint", "network_ua_cluster"}, eventOnly.RelatedAccounts[0].SignalTypes)
+	checkinOnly := result.Items[2]
+	require.False(t, checkinOnly.ProfilePresent)
+	require.True(t, checkinOnly.EventOnly)
+	require.Equal(t, []string{"shared_checkin_ip_ua"}, checkinOnly.EventSources)
+	require.Zero(t, checkinOnly.EventCounts.FingerprintRepeats)
+	require.Zero(t, checkinOnly.EventCounts.ClusterRegistrations)
+	require.Equal(t, 4, checkinOnly.EventCounts.CheckinPairDays)
+	require.Len(t, checkinOnly.CheckinCorrelations, 1)
+	require.Equal(t, "shared_checkin_ip_ua", checkinOnly.CheckinCorrelations[0].Relation)
+	require.Equal(t, 4, checkinOnly.CheckinCorrelations[0].SharedDays)
+	require.NotContains(t, rec.Body.String(), "203.0.113.9")
+	require.NotContains(t, rec.Body.String(), "Mozilla/5.0")
+	require.NotContains(t, rec.Body.String(), strings.Repeat("a", 64))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskListPaginatesAfterCandidateDeduplication(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(2, 1).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).AddRow(741, "events@example.com", 0, "none", `[]`, nil, false, false, "", `[]`, false, true, `["fingerprint_repeat"]`, `{"fingerprint_repeats":2,"cluster_registrations":0,"checkin_pair_days":0}`, time.Now().UTC(), `[]`))
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?limit=1&offset=1", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var result struct {
+		Items   []riskListTestItem `json:"items"`
+		HasMore bool               `json:"has_more"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Len(t, result.Items, 1)
+	require.False(t, result.HasMore)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestRiskListNextPageAndEmptyState(t *testing.T) {
 	db, mock := newFingerprintSQLMock(t)
 	defer func() { _ = db.Close() }()
-	mock.ExpectQuery("SELECT p.user_id").WithArgs(101, 100).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason", "related_accounts"}))
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(101, 100).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()))
 	rec := httptest.NewRecorder()
 	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk?offset=100", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.JSONEq(t, `{"items":[],"has_more":false}`, rec.Body.String())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func riskListColumns() []string {
+	return []string{"user_id", "email", "risk_score", "risk_action", "risk_signals", "risk_expires_at", "payment_unlocked", "manual_checkin_blocked", "manual_checkin_reason", "related_accounts", "profile_present", "event_only", "event_sources", "event_counts", "last_event_at", "checkin_correlations"}
 }
 
 func TestRiskListRejectsInvalidOffset(t *testing.T) {

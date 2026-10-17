@@ -13,7 +13,7 @@ export const useCheckinStore = defineStore('checkin', () => {
   const blindboxResult = ref<BlindboxResult | null>(null)
 
 	const canCheckin = computed(() => status.value?.can_checkin ?? false)
-	const accessDisabled = computed(() => status.value?.unavailable_reason === 'admin_disabled')
+	const accessDisabled = computed(() => Boolean(status.value?.unavailable_reason))
   const enabled = computed(() => (status.value?.enabled ?? false) || (status.value?.luck_enabled ?? false))
   const normalEnabled = computed(() => status.value?.enabled ?? false)
   const luckEnabled = computed(() => status.value?.luck_enabled ?? false)
