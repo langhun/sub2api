@@ -18,6 +18,8 @@ import (
 )
 
 const unavailableReasonAdminDisabled = "admin_disabled"
+const unavailableReasonRewardRestricted = "reward_restricted"
+const unavailableReasonTemporarilyUnavailable = "temporarily_unavailable"
 
 var errUserNotFound = errors.New("check-in access user not found")
 
@@ -174,7 +176,7 @@ func setAccess(ctx context.Context, db *sql.DB, userID int64, disabled bool, upd
 
 // CheckinRewardAllowed is consumed by ordinary and lucky check-in mutations.
 func (e *Eligibility) CheckinRewardAllowed(ctx context.Context, userID int64) error {
-	availability, err := e.CheckinAvailability(ctx, userID)
+	availability, err := e.checkAccessAvailability(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -190,6 +192,33 @@ func (e *Eligibility) CheckinRewardAllowed(ctx context.Context, userID int64) er
 // CheckinAvailability lets the existing custom check-in status endpoint hide
 // actions before a disabled user tries a mutation.
 func (e *Eligibility) CheckinAvailability(ctx context.Context, userID int64) (activitycontract.CheckinAvailability, error) {
+	availability, err := e.checkAccessAvailability(ctx, userID)
+	if err != nil || !availability.Allowed {
+		return availability, err
+	}
+	if e.next == nil {
+		return availability, nil
+	}
+	if provider, ok := e.next.(activitycontract.CheckinAvailabilityProvider); ok {
+		downstream, err := provider.CheckinAvailability(ctx, userID)
+		if err != nil {
+			return activitycontract.CheckinAvailability{Allowed: false, Reason: unavailableReasonTemporarilyUnavailable}, nil
+		}
+		if !downstream.Allowed && downstream.Reason == "" {
+			downstream.Reason = unavailableReasonRewardRestricted
+		}
+		return downstream, nil
+	}
+	if err := e.next.CheckinRewardAllowed(ctx, userID); err != nil {
+		if infraerrors.IsForbidden(err) {
+			return activitycontract.CheckinAvailability{Allowed: false, Reason: unavailableReasonRewardRestricted}, nil
+		}
+		return activitycontract.CheckinAvailability{Allowed: false, Reason: unavailableReasonTemporarilyUnavailable}, nil
+	}
+	return availability, nil
+}
+
+func (e *Eligibility) checkAccessAvailability(ctx context.Context, userID int64) (activitycontract.CheckinAvailability, error) {
 	if e == nil || e.db == nil {
 		return activitycontract.CheckinAvailability{}, infraerrors.ServiceUnavailable("CHECKIN_ACCESS_UNAVAILABLE", "check-in access is temporarily unavailable")
 	}

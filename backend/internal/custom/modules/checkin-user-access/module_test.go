@@ -26,6 +26,18 @@ func (s *eligibilityStub) CheckinRewardAllowed(context.Context, int64) error {
 	return s.err
 }
 
+type availabilityEligibilityStub struct {
+	eligibilityStub
+	availability activitycontract.CheckinAvailability
+	statusErr    error
+	statusCalls  int
+}
+
+func (s *availabilityEligibilityStub) CheckinAvailability(context.Context, int64) (activitycontract.CheckinAvailability, error) {
+	s.statusCalls++
+	return s.availability, s.statusErr
+}
+
 func TestEligibilityDeniesDisabledUsersBeforeNextPolicy(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
 	require.NoError(t, err)
@@ -64,6 +76,54 @@ func TestEligibilityPassesAllowedUsersToExistingPolicy(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"disabled"}))
 	err = policy.CheckinRewardAllowed(context.Background(), 8)
 	require.ErrorIs(t, err, nextErr)
+	require.Equal(t, 1, next.calls)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestEligibilityAvailabilityIncludesDownstreamRewardRestrictions(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	next := &availabilityEligibilityStub{availability: activitycontract.CheckinAvailability{
+		Allowed: false,
+		Reason:  "reward_restricted",
+	}}
+	policy := NewModule(db, next).Eligibility
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT disabled FROM custom_checkin_user_access WHERE user_id = $1")).
+		WithArgs(int64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"disabled"}))
+
+	availability, err := policy.CheckinAvailability(context.Background(), 9)
+	require.NoError(t, err)
+	require.False(t, availability.Allowed)
+	require.Equal(t, "reward_restricted", availability.Reason)
+	require.Equal(t, 1, next.statusCalls)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestEligibilityStatusFailureDoesNotChangeSubmissionDecision(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	next := &availabilityEligibilityStub{
+		availability: activitycontract.CheckinAvailability{Allowed: true},
+		statusErr:    errors.New("status lookup failed"),
+	}
+	policy := NewModule(db, next).Eligibility
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT disabled FROM custom_checkin_user_access WHERE user_id = $1")).
+		WithArgs(int64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"disabled"}))
+	availability, err := policy.CheckinAvailability(context.Background(), 9)
+	require.NoError(t, err)
+	require.False(t, availability.Allowed)
+	require.Equal(t, "temporarily_unavailable", availability.Reason)
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT disabled FROM custom_checkin_user_access WHERE user_id = $1")).
+		WithArgs(int64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"disabled"}))
+	require.NoError(t, policy.CheckinRewardAllowed(context.Background(), 9))
 	require.Equal(t, 1, next.calls)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
