@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -46,16 +47,29 @@ type riskListItem struct {
 	PaymentOpen          bool                 `json:"payment_unlocked"`
 	ManualCheckinBlocked bool                 `json:"manual_checkin_blocked"`
 	ManualCheckinReason  string               `json:"manual_checkin_reason"`
+	ProfilePresent       bool                 `json:"profile_present"`
+	EventOnly            bool                 `json:"event_only"`
+	EventSources         []string             `json:"event_sources"`
+	EventCounts          riskEventCounts      `json:"event_counts"`
+	LastEventAt          any                  `json:"last_event_at"`
+	CheckinCorrelations  []checkinCorrelation `json:"checkin_correlations"`
+}
+
+type riskEventCounts struct {
+	FingerprintRepeats   int `json:"fingerprint_repeats"`
+	ClusterRegistrations int `json:"cluster_registrations"`
+	CheckinPairDays      int `json:"checkin_pair_days"`
 }
 
 type riskRelatedAccount struct {
-	UserID int64  `json:"user_id"`
-	Email  string `json:"email"`
+	UserID      int64    `json:"user_id"`
+	Email       string   `json:"email"`
+	SignalTypes []string `json:"signal_types"`
 }
 
 // riskEvidence is intentionally descriptive rather than raw telemetry. The
 // detail is a stable translation key consumed by the admin UI, so this API
-// never exposes IP addresses, email addresses, user agents, or device values.
+// never exposes raw IP addresses, user agents, device values, or fingerprints.
 type riskEvidence struct {
 	Signal string `json:"signal"`
 	Detail string `json:"detail"`
@@ -89,7 +103,7 @@ func (m *Module) list(c *gin.Context) {
 	}
 	limit := 100
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 500 {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 100 {
 			limit = parsed
 		}
 	}
@@ -102,38 +116,7 @@ func (m *Module) list(c *gin.Context) {
 		}
 		offset = parsed
 	}
-	rows, err := m.db.QueryContext(c.Request.Context(), `
-		SELECT p.user_id, COALESCE(u.email, ''), p.risk_score, p.risk_action,
-		       p.risk_signals, p.risk_expires_at, p.payment_unlocked,
-		       p.manual_checkin_blocked, p.manual_checkin_reason,
-		       COALESCE(related.related_accounts, '[]'::jsonb)
-		FROM custom_registration_risk_profiles p
-		LEFT JOIN users u ON u.id = p.user_id
-		LEFT JOIN LATERAL (
-			SELECT jsonb_agg(
-				jsonb_build_object('user_id', matches.user_id, 'email', matches.email)
-				ORDER BY matches.registered_at, matches.user_id
-			) AS related_accounts
-			FROM (
-				SELECT e.user_id, COALESCE(u2.email, '') AS email, MIN(e.registered_at) AS registered_at
-				FROM custom_registration_fingerprint_events e
-				LEFT JOIN users u2 ON u2.id = e.user_id
-				WHERE e.user_id IS NOT NULL
-				  AND e.user_id <> p.user_id
-				  AND e.fingerprint_hash IN (
-					SELECT DISTINCT e2.fingerprint_hash
-					FROM custom_registration_fingerprint_events e2
-					WHERE e2.user_id = p.user_id AND e2.is_repeat = TRUE
-				  )
-				GROUP BY e.user_id, u2.email
-				ORDER BY MIN(e.registered_at), e.user_id
-				LIMIT 50
-			) matches
-		) related ON TRUE
-		WHERE p.risk_action <> 'none'
-		   OR p.risk_score > 0 OR p.risk_signals <> '[]'::jsonb
-		   OR p.manual_checkin_blocked = TRUE
-		ORDER BY p.updated_at DESC, p.user_id DESC LIMIT $1 OFFSET $2`, limit+1, offset)
+	rows, err := m.db.QueryContext(c.Request.Context(), riskListQuery, limit+1, offset)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk profiles"})
 		return
@@ -144,7 +127,10 @@ func (m *Module) list(c *gin.Context) {
 		var item riskListItem
 		var raw []byte
 		var relatedRaw []byte
-		if err := rows.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw); err != nil {
+		var eventSourcesRaw []byte
+		var eventCountsRaw []byte
+		var checkinRaw []byte
+		if err := rows.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw, &item.ProfilePresent, &item.EventOnly, &eventSourcesRaw, &eventCountsRaw, &item.LastEventAt, &checkinRaw); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk profile"})
 			return
 		}
@@ -166,6 +152,24 @@ func (m *Module) list(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode related registration accounts"})
 			return
 		}
+		if err := json.Unmarshal(eventSourcesRaw, &item.EventSources); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk event sources"})
+			return
+		}
+		if err := json.Unmarshal(eventCountsRaw, &item.EventCounts); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk event counts"})
+			return
+		}
+		if err := json.Unmarshal(checkinRaw, &item.CheckinCorrelations); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode check-in correlations"})
+			return
+		}
+		if item.EventSources == nil {
+			item.EventSources = make([]string, 0)
+		}
+		if item.CheckinCorrelations == nil {
+			item.CheckinCorrelations = make([]checkinCorrelation, 0)
+		}
 		if item.Action == RiskActionNone {
 			item.Action = "observe"
 		}
@@ -178,6 +182,11 @@ func (m *Module) list(c *gin.Context) {
 	hasMore := len(items) > limit
 	if hasMore {
 		items = items[:limit]
+	}
+	for i := range items {
+		sort.Slice(items[i].RelatedAccounts, func(a, b int) bool {
+			return items[i].RelatedAccounts[a].UserID < items[i].RelatedAccounts[b].UserID
+		})
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "has_more": hasMore})
 }
