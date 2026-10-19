@@ -38,6 +38,11 @@ func TestSmartRoutingProfileReadIsAuditedAsSensitiveRead(t *testing.T) {
 	require.Equal(t, "keys.routing.read", auditSensitiveReads[route])
 }
 
+func TestRegistrationRiskReadsAreAuditedAsSensitiveReads(t *testing.T) {
+	require.Equal(t, "admin.registration_risk.list", auditSensitiveReads["GET /api/v1/custom/admin/registration-risk"])
+	require.Equal(t, "admin.registration_risk.search", auditSensitiveReads["GET /api/v1/custom/admin/registration-risk/search"])
+}
+
 type auditCaptureRepository struct {
 	mu   sync.Mutex
 	logs []*service.AuditLog

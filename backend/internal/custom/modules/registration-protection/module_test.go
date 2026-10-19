@@ -270,7 +270,7 @@ func TestManualCheckinBlockCanBeClearedWithAnAuditReason(t *testing.T) {
 	db, mock := newFingerprintSQLMock(t)
 	defer func() { _ = db.Close() }()
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE custom_registration_risk_profiles").
+	mock.ExpectExec("UPDATE custom_registration_risk_profiles\\s+SET manual_checkin_blocked = FALSE, manual_checkin_reason = '', updated_at = NOW\\(\\)\\s+WHERE user_id = \\$1$").
 		WithArgs(int64(986)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO custom_registration_risk_audit").WithArgs(int64(986), "manual_checkin_unblock", "review completed").
@@ -282,6 +282,26 @@ func TestManualCheckinBlockCanBeClearedWithAnAuditReason(t *testing.T) {
 		`{"reason":"review completed"}`,
 	)))
 	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"user_id":986,"manual_checkin_blocked":false}`, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestManualCheckinUnblockIsIdempotentForAlreadyClearedProfile(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE custom_registration_risk_profiles\\s+SET manual_checkin_blocked = FALSE, manual_checkin_reason = '', updated_at = NOW\\(\\)\\s+WHERE user_id = \\$1$").
+		WithArgs(int64(986)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO custom_registration_risk_audit").WithArgs(int64(986), "manual_checkin_unblock", "retry after timeout").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/986/manual-checkin-unblock", strings.NewReader(
+		`{"reason":"retry after timeout"}`,
+	)))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.JSONEq(t, `{"user_id":986,"manual_checkin_blocked":false}`, rec.Body.String())
 	require.NoError(t, mock.ExpectationsWereMet())
 }

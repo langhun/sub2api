@@ -331,7 +331,7 @@ func (m *Module) setManualCheckinBlock(c *gin.Context, userID int64, blocked boo
 		result, err := tx.ExecContext(c.Request.Context(), `
 			UPDATE custom_registration_risk_profiles
 			SET manual_checkin_blocked = FALSE, manual_checkin_reason = '', updated_at = NOW()
-			WHERE user_id = $1 AND manual_checkin_blocked = TRUE`, userID)
+			WHERE user_id = $1`, userID)
 		if err != nil {
 			return err
 		}

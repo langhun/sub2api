@@ -71,6 +71,7 @@ function mountView() {
 describe('admin RegistrationRiskView', () => {
   beforeEach(() => {
     list.mockReset()
+    list.mockResolvedValue({ items: [] })
     lock.mockReset()
     unlock.mockReset()
     searchUser.mockReset()
@@ -106,6 +107,8 @@ describe('admin RegistrationRiskView', () => {
     expect(manualBlock).toHaveBeenCalledWith(986, '人工复核羊毛账号')
     expect(wrapper.text()).toContain('admin.registrationRisk.manualCheckinBlocked')
     expect(wrapper.text()).toContain('人工复核羊毛账号')
+    await wrapper.find('[data-test="risk-view-queue"]').trigger('click')
+    expect(wrapper.find('[data-risk-row="986"]').text()).toContain('admin.registrationRisk.manualCheckinBlocked')
   })
 
   it('renders localized signals and descriptive evidence', async () => {
@@ -189,6 +192,8 @@ describe('admin RegistrationRiskView', () => {
         email: 'event@example.com',
         profile_present: false,
         event_only: true,
+        signals: [],
+        evidence: [],
         event_sources: ['fingerprint_repeat', 'fingerprint_associated_account', 'network_ua_cluster'],
         event_counts: { fingerprint_repeats: 2, cluster_registrations: 1, checkin_pair_days: 0 },
         last_event_at: '2026-10-16T10:00:00Z',
@@ -330,6 +335,24 @@ describe('admin RegistrationRiskView', () => {
     expect(panel.text()).toContain('重复签到节律')
   })
 
+  it('does not offer general risk unlock while manual check-in remains blocked', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(60),
+        manual_checkin_blocked: true,
+        manual_checkin_reason: '重复签到节律',
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-details-60"]').trigger('click')
+    const panel = wrapper.find('[data-testid="risk-detail-panel"]')
+    expect(panel.text()).toContain('admin.registrationRisk.manualCheckinBlocked')
+    expect(panel.text()).toContain('重复签到节律')
+    expect(panel.find('[data-test="risk-allow-detail-60"]').exists()).toBe(false)
+  })
+
   it('keeps ordinary manual search limited to the search API contract', async () => {
     searchUser.mockResolvedValue({
       user_id: 51,
@@ -434,6 +457,45 @@ describe('admin RegistrationRiskView', () => {
     expect(list).toHaveBeenNthCalledWith(3, 100, 1)
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('List unavailable')
+  })
+
+  it('retries a failed appended page from its current offset', async () => {
+    list.mockResolvedValueOnce({ items: [observation()], has_more: true })
+      .mockRejectedValueOnce(new Error('List unavailable'))
+      .mockResolvedValueOnce({ items: [observation(43)], has_more: false })
+    const wrapper = mountView()
+    const more = () => wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.loadMore')!
+    await flushPromises()
+
+    await more().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="risk-retry"]').exists()).toBe(true)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+
+    await wrapper.find('[data-test="risk-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(list).toHaveBeenNthCalledWith(3, 100, 1)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('List unavailable')
+  })
+
+  it('shows the localized not-found message for a structured search 404', async () => {
+    searchUser.mockRejectedValue({
+      status: 404,
+      error: 'user not found',
+      message: 'Request failed with status code 404',
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-view-manual"]').trigger('click')
+    await wrapper.find('input').setValue('missing@example.com')
+    await wrapper.findAll('button').find(button => button.text().includes('admin.registrationRisk.searchUser'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('admin.registrationRisk.userNotFound')
+    expect(wrapper.text()).not.toContain('Request failed with status code 404')
   })
 
   it('requires a reason and keeps a failed lock open for retry', async () => {

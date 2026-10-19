@@ -328,7 +328,7 @@
           <button v-if="!selectedItem.event_only && selectedItem.action !== 'manual_lock'" :data-test="`risk-lock-detail-${selectedItem.user_id}`" type="button" class="btn btn-secondary" @click="openOverride(selectedItem, 'lock')">
             <Icon name="lock" size="sm" class="mr-1" />{{ t('admin.registrationRisk.lock') }}
           </button>
-          <button v-if="!selectedItem.event_only && selectedItem.action !== 'manual_unlock'" :data-test="`risk-allow-detail-${selectedItem.user_id}`" type="button" class="btn btn-secondary" @click="openOverride(selectedItem, 'unlock')">
+          <button v-if="!selectedItem.event_only && !selectedItem.manual_checkin_blocked && selectedItem.action !== 'manual_unlock'" :data-test="`risk-allow-detail-${selectedItem.user_id}`" type="button" class="btn btn-secondary" @click="openOverride(selectedItem, 'unlock')">
             <Icon name="check" size="sm" class="mr-1" />{{ t('admin.registrationRisk.unlock') }}
           </button>
           <button v-if="selectedItem.event_only" :data-test="`risk-review-checkin-detail-${selectedItem.user_id}`" type="button" class="btn btn-secondary" @click="openEventOnlyCheckinReview(selectedItem)">
@@ -402,6 +402,7 @@ const hasMore = ref(false)
 const nextOffset = ref(0)
 const saving = ref(false)
 const errorMessage = ref('')
+const failedAppend = ref(false)
 const selectedItem = ref<RegistrationRiskItem | null>(null)
 const detailsVisible = ref(false)
 const searchQuery = ref('')
@@ -450,7 +451,9 @@ async function load(append = false) {
       : nextItems
     nextOffset.value = offset + nextItems.length
     hasMore.value = response.has_more ?? false
+    failedAppend.value = false
   } catch (error: any) {
+    failedAppend.value = append
     errorMessage.value = error?.message || t('admin.registrationRisk.loadFailed')
   } finally {
     loading.value = false
@@ -472,7 +475,7 @@ function resetPageScroll() {
 }
 
 function retryLoad() {
-  void load()
+  void load(failedAppend.value)
 }
 
 function signalLabel(signal: string) {
@@ -603,7 +606,7 @@ async function searchManualUser() {
   try {
     manualUser.value = await registrationRiskAPI.searchUser(searchQuery.value)
   } catch (error: any) {
-    manualSearchError.value = error?.response?.status === 404
+    manualSearchError.value = (error?.status ?? error?.response?.status) === 404
       ? t('admin.registrationRisk.userNotFound')
       : error?.message || t('admin.registrationRisk.searchFailed')
   } finally {
