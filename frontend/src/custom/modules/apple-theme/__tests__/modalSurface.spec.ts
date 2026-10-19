@@ -80,8 +80,8 @@ describe('Apple overlay surface contracts', () => {
   })
 
   it.each([
-    ['light', false, 'html[data-theme="apple"]:not(.dark)', 'rgb(var(--ui-material-rgb) / 42%)'],
-    ['dark', true, 'html[data-theme="apple"].dark', 'rgb(var(--ui-material-rgb) / 42%)'],
+    ['light', false, 'html[data-theme="apple"]:not(.dark)', 'rgb(var(--ui-material-rgb) / 55%)'],
+    ['dark', true, 'html[data-theme="apple"].dark', 'rgb(var(--ui-material-rgb) / 58%)'],
   ])('keeps ordinary surfaces translucent in %s mode', (_mode, dark, selector, expected) => {
     document.documentElement.dataset.theme = 'apple'
     document.documentElement.classList.toggle('dark', dark)
