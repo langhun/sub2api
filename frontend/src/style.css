@@ -87,23 +87,56 @@
   }
 
   .btn-primary {
-    @apply bg-gradient-to-r from-primary-500 to-primary-600;
-    @apply text-white shadow-md shadow-primary-500/25;
-    @apply hover:from-primary-600 hover:to-primary-700 hover:shadow-lg hover:shadow-primary-500/30;
-    @apply dark:shadow-primary-500/20;
+    @apply text-white;
+    /* Token-driven material: themes redeclare --btn-primary-* variables
+       instead of patching the gradient with background-image: none !important.
+       Fallbacks preserve the legacy gradient for the default theme. */
+    background: var(--btn-primary-bg, linear-gradient(90deg, #2997ff, #0071e3));
+    box-shadow: var(--btn-primary-shadow, 0 4px 6px -1px rgb(41 151 255 / 0.25));
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--btn-primary-bg-hover, linear-gradient(90deg, #0071e3, #0066cc));
+    box-shadow: var(--btn-primary-shadow-hover, 0 10px 15px -3px rgb(41 151 255 / 0.3));
   }
 
   .btn-secondary {
-    @apply bg-white dark:bg-dark-800;
-    @apply text-gray-700 dark:text-gray-200;
-    @apply border border-gray-200 dark:border-dark-600;
-    @apply shadow-sm hover:bg-gray-50 dark:hover:bg-dark-700;
-    @apply hover:border-gray-300 dark:hover:border-dark-500;
+    /* Token-driven material (phase 2): fallbacks preserve the legacy utility
+       colors; dark mode re-declares the variables below — but only when no
+       glass theme is active, so theme tokens keep winning under [data-theme]. */
+    background: var(--btn-secondary-bg, #fff);
+    color: var(--btn-secondary-text, #374151);
+    border: 1px solid var(--btn-secondary-border, #e5e7eb);
+    box-shadow: var(--btn-secondary-shadow, 0 1px 2px 0 rgb(0 0 0 / 0.05));
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--btn-secondary-bg-hover, #f9fafb);
+    border-color: var(--btn-secondary-border-hover, #d1d5db);
+  }
+
+  .dark:not([data-theme='apple']):not([data-glass]) .btn-secondary {
+    --btn-secondary-bg: #1e293b;
+    --btn-secondary-text: #e5e7eb;
+    --btn-secondary-border: #475569;
+    --btn-secondary-bg-hover: #334155;
+    --btn-secondary-border-hover: #64748b;
   }
 
   .btn-ghost {
-    @apply bg-transparent text-gray-600 dark:text-gray-300;
-    @apply hover:bg-gray-100 dark:hover:bg-dark-800;
+    background: var(--btn-ghost-bg, transparent);
+    color: var(--btn-ghost-text, #4b5563);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--btn-ghost-bg-hover, #f3f4f6);
+    color: var(--btn-ghost-text-hover, #4b5563);
+  }
+
+  .dark:not([data-theme='apple']):not([data-glass]) .btn-ghost {
+    --btn-ghost-text: #d1d5db;
+    --btn-ghost-bg-hover: #1e293b;
+    --btn-ghost-text-hover: #d1d5db;
   }
 
   .btn-danger {
@@ -542,9 +575,11 @@
   }
 
   /* ============ Toast 通知 ============ */
+  /* Legacy class kept for safety; live toasts are rendered by Toast.vue
+     (Teleport), which already ships responsive width + aria-live. */
   .toast {
     @apply fixed right-4 top-4 z-[100];
-    @apply min-w-[320px] max-w-md;
+    @apply w-[min(28rem,calc(100vw-2rem))] min-w-0 max-w-md;
     @apply bg-white dark:bg-dark-800;
     @apply rounded-xl shadow-lg;
     @apply border-l-4;

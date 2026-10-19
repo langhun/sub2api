@@ -121,7 +121,8 @@ tests
 !deploy/tests/**
 CLAUDE.md
 .claude
-scripts
+scripts/*
+!scripts/contrast-audit.mjs
 !frontend/src/custom/modules/docs/scripts/
 !frontend/src/custom/modules/docs/scripts/**
 !backend/scripts/

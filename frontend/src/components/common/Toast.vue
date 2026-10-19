@@ -17,6 +17,7 @@
           v-for="toast in toasts"
           :key="toast.id"
           data-glass-popover
+          :role="toast.type === 'error' ? 'alert' : 'status'"
           :class="[
             'pointer-events-auto w-[min(28rem,calc(100vw-2rem))] min-w-0 max-w-md overflow-hidden rounded-xl shadow-lg',
             'bg-white dark:bg-dark-800',
@@ -57,7 +58,7 @@
               <button
                 type="button"
                 @click="removeToast(toast.id)"
-                class="-m-1 flex-shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
+                class="-m-1 flex-shrink-0 rounded-md p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
                 aria-label="Close notification"
               >
                 <Icon name="x" size="sm" />

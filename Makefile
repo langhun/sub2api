@@ -52,6 +52,7 @@ test-backend:
 test-frontend:
 	@pnpm --dir frontend run lint:check
 	@pnpm --dir frontend run typecheck
+	@node scripts/contrast-audit.mjs
 	@$(MAKE) test-frontend-critical
 
 test-frontend-critical:

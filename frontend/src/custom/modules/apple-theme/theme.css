@@ -11,12 +11,14 @@
   --ui-primary: #2563eb;
   --ui-primary-strong: #1d4ed8;
   /* Aqua is an ambient tint only; controls stay on Apple's blue semantic scale. */
-  --ui-fluid-1: #70a9a4;
-  --ui-fluid-2: #a9d5d0;
+  --ui-fluid-1: #7aa8a4;
+  --ui-fluid-2: #a9d0cf;
   --ui-fluid-3: #e5f2f0;
-  --ui-success: #16876f;
-  --ui-warning: #b7791f;
+  --ui-success: #10755d;
+  --ui-warning: #9a610f;
   --ui-danger: #c93434;
+  --ui-danger-strong: #dc2626;
+  --ui-danger-text: #b91c1c;
   --ui-info: #0071e3;
   --ui-surface: rgb(255 255 255 / 92%);
   --ui-surface-strong: rgb(255 255 255 / 98%);
@@ -42,19 +44,25 @@ html[data-theme="apple"]:not(.dark),
 html[data-glass]:not(.dark) {
   --ui-bg: #f4f8fd;
   --ui-text: #1d1d1f;
-  --ui-muted: #6e6e73;
+  /* #5d5d63 keeps small muted text >= 4.5:1 over the translucent surface
+     even where the animated fluid backdrop darkens locally (WCAG AA). */
+  --ui-muted: #5d5d63;
   --ui-primary: #0071e3;
   --ui-primary-strong: #0066cc;
-  --ui-fluid-1: #70a9a4;
-  --ui-fluid-2: #a9d5d0;
+  --ui-fluid-1: #7aa8a4;
+  --ui-fluid-2: #a9d0cf;
   --ui-fluid-3: #e5f2f0;
-  --ui-success: #16876f;
-  --ui-warning: #a96817;
+  --ui-success: #10755d;
+  --ui-warning: #9a610f;
   --ui-danger: #c93434;
+  --ui-danger-strong: #dc2626;
+  --ui-danger-text: #b91c1c;
   --ui-info: #0071e3;
 
   --ui-material-rgb: 255 255 255;
-  --ui-surface: rgb(var(--ui-material-rgb) / 42%);
+  /* 55% opacity: the minimum white content surface that keeps #5d5d63 muted
+     text above 4.5:1 against the fluid ambient backdrop. */
+  --ui-surface: rgb(var(--ui-material-rgb) / 55%);
   --ui-surface-strong: rgb(232 241 244 / 96%);
   --ui-surface-subtle: rgb(248 250 252 / 25%);
   --ui-nav-surface: rgb(var(--ui-material-rgb) / 58%);
@@ -65,7 +73,7 @@ html[data-glass]:not(.dark) {
   --ui-subglass: rgb(255 255 255 / 45%);
   --ui-subglass-hover: rgb(255 255 255 / 70%);
   --ui-control-text: #1d1d1f;
-  --ui-control-muted: #6e6e73;
+  --ui-control-muted: #5d5d63;
 
   --ui-border: rgb(29 29 31 / 12%);
   --ui-border-soft: rgb(29 29 31 / 8%);
@@ -74,6 +82,12 @@ html[data-glass]:not(.dark) {
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 10px 30px rgb(19 45 83 / 10%);
   --ui-blur: 14px;
   --ui-modal-filter: blur(28px);
+  /* Explicit nav header height; kept as a token so light/dark modes and the
+     collapse animation read one source of truth (base layer assumes h-16). */
+  --ui-header-height: 80px;
+  /* Content row height: 78px + 2px borders = 80px total, so the app header
+     is exactly as tall as the sidebar header (--ui-header-height). */
+  --ui-header-content: 78px;
 }
 
 /* ==========================================================================
@@ -94,10 +108,12 @@ html[data-glass].dark {
   --ui-success: #63c7ad;
   --ui-warning: #f0b35a;
   --ui-danger: #ff6b63;
+  --ui-danger-strong: #ff837d;
+  --ui-danger-text: #ffb4ab;
   --ui-info: #2997ff;
 
   --ui-material-rgb: 34 38 47;
-  --ui-surface: rgb(var(--ui-material-rgb) / 42%);
+  --ui-surface: rgb(var(--ui-material-rgb) / 58%);
   --ui-surface-strong: rgb(26 36 47 / 96%);
   --ui-surface-subtle: rgb(34 43 57 / 22%);
   --ui-nav-surface: rgb(var(--ui-material-rgb) / 74%);
@@ -117,6 +133,12 @@ html[data-glass].dark {
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 10px 36px rgb(2 6 14 / 50%);
   --ui-blur: 14px;
   --ui-modal-filter: blur(28px);
+  /* Explicit nav header height; kept as a token so light/dark modes and the
+     collapse animation read one source of truth (base layer assumes h-16). */
+  --ui-header-height: 80px;
+  /* Content row height: 78px + 2px borders = 80px total, so the app header
+     is exactly as tall as the sidebar header (--ui-header-height). */
+  --ui-header-content: 78px;
 }
 
 /* ==========================================================================
@@ -178,7 +200,9 @@ html[data-glass] [data-glass-fluid-canvas] {
 }
 
 @keyframes glass-breathe {
-  from { opacity: 0.86; }
+  /* Floor raised from 0.86 to 0.93 so ambient color swings cannot push
+     muted text below the WCAG AA contrast ratio. */
+  from { opacity: 0.93; }
   to { opacity: 1; }
 }
 
@@ -219,8 +243,10 @@ html[data-glass] .card-footer {
 html[data-theme="apple"] .app-header,
 html[data-glass] .app-header {
   position: sticky !important;
-  top: 14px !important;
-  margin: 14px 16px 0 16px !important;
+  /* 12px matches the sidebar island inset so both nav surfaces share the
+     same top baseline and identical height (80px each). */
+  top: 12px !important;
+  margin: 12px 16px 0 16px !important;
   border-radius: 18px !important;
   border: 1px solid var(--ui-border-soft) !important;
   background: var(--ui-nav-surface) !important;
@@ -234,7 +260,25 @@ html[data-glass] .app-header {
 @media (min-width: 1024px) {
   html[data-theme="apple"] .app-header,
   html[data-glass] .app-header {
-    margin: 14px 24px 0 24px !important;
+    margin: 12px 24px 0 24px !important;
+  }
+}
+
+/* Mobile: the floating island wastes vertical space and jitters under the
+   iOS collapsing address bar. Dock the header to the top edge, keep the
+   rounded bottom corners, and respect the notch safe area. */
+@media (max-width: 767px) {
+  html[data-theme="apple"] .app-header,
+  html[data-glass] .app-header {
+    top: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 0 18px 18px !important;
+    border-top: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    padding-top: env(safe-area-inset-top, 0px);
+    /* Docked header keeps the compact 56px content row on small screens. */
+    --ui-header-content: 56px;
   }
 }
 
@@ -300,13 +344,15 @@ html[data-glass].dark .sidebar {
   /* Clear the inset and shadow as well as the drawer width when closed. */
   html[data-theme="apple"] .sidebar[class~="-translate-x-full"],
   html[data-glass] .sidebar[class~="-translate-x-full"] {
-    --tw-translate-x: calc(-100% - var(--sidebar-island-left) - 40px);
+    /* Clear the inset and shadow as well as the drawer width when closed.
+       12px matches --sidebar-island-left instead of a magic 40px buffer. */
+    --tw-translate-x: calc(-100% - var(--sidebar-island-left) - 12px);
   }
 }
 
 html[data-theme="apple"] .sidebar-header,
 html[data-glass] .sidebar-header {
-  height: 80px !important;
+  height: var(--ui-header-height, 80px) !important;
   padding: 0 20px !important;
   border-bottom: 0 !important;
 }
@@ -370,40 +416,27 @@ html[data-glass].dark .sidebar-link-active {
 
 /* Shared controls use the Apple blue semantic accent instead of legacy
    gradients and unrelated utility colors from the default theme. */
-:is(html[data-theme="apple"], html[data-glass]) .btn-primary {
-  background: var(--ui-primary) !important;
-  background-image: none !important;
-  color: #fff !important;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--ui-primary) 24%, transparent) !important;
+/* Buttons are token-driven from the base layer (see style.css .btn-primary,
+   .btn-secondary, .btn-ghost): this theme only redefines the material
+   variables — no !important patches needed for the shared button set. */
+:is(html[data-theme="apple"], html[data-glass]) {
+  --btn-primary-bg: var(--ui-primary);
+  --btn-primary-bg-hover: var(--ui-primary-strong);
+  --btn-primary-shadow: 0 6px 16px color-mix(in srgb, var(--ui-primary) 24%, transparent);
+  --btn-primary-shadow-hover: 0 8px 20px color-mix(in srgb, var(--ui-primary) 30%, transparent);
+  --btn-secondary-bg: var(--ui-subglass);
+  --btn-secondary-bg-hover: var(--ui-subglass-hover);
+  --btn-secondary-text: var(--ui-control-text);
+  --btn-secondary-border: color-mix(in srgb, var(--ui-text) 11%, transparent);
+  --btn-secondary-border-hover: color-mix(in srgb, var(--ui-text) 16%, transparent);
+  --btn-secondary-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+  --btn-ghost-text: var(--ui-control-muted);
+  --btn-ghost-bg-hover: var(--ui-subglass);
+  --btn-ghost-text-hover: var(--ui-control-text);
 }
 
-:is(html[data-theme="apple"], html[data-glass]) .btn-primary:hover:not(:disabled) {
-  background: var(--ui-primary-strong) !important;
-  background-image: none !important;
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--ui-primary) 30%, transparent) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .btn-secondary {
-  background: var(--ui-subglass) !important;
-  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
-  color: var(--ui-control-text) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .btn-secondary:hover:not(:disabled) {
-  background: var(--ui-subglass-hover) !important;
-  border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .btn-ghost {
-  background: transparent !important;
-  color: var(--ui-control-muted) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .btn-ghost:hover:not(:disabled) {
-  background: var(--ui-subglass) !important;
-  color: var(--ui-control-text) !important;
-}
+/* .btn-secondary / .btn-ghost theme overrides removed: both now consume
+   --btn-secondary-* / --btn-ghost-* tokens declared above. */
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.input, select, textarea, .date-picker-trigger, .select-trigger) {
   border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
@@ -443,7 +476,9 @@ html[data-glass] th,
 html[data-glass] td {
   background: transparent !important;
   background-color: transparent !important;
-  border-color: var(--ui-border-soft) !important;
+  /* 12% border keeps row guides readable on long tables; the previous 8%
+     "soft" value let rows visually merge past ~5 columns. */
+  border-color: var(--ui-border) !important;
 }
 
 html[data-theme="apple"] th,
@@ -451,7 +486,9 @@ html[data-theme="apple"] thead th,
 html[data-glass] th,
 html[data-glass] thead th {
   border: none !important;
-  border-bottom: none !important;
+  /* Header anchor line: a single 1px rule separates header from body and
+     gives the eye a stable reference while scanning columns. */
+  border-bottom: 1px solid var(--ui-border) !important;
   color: var(--ui-muted) !important;
   font-weight: 600 !important;
   font-size: 0.75rem !important;
@@ -528,9 +565,12 @@ html[data-glass] .card button.group,
 html[data-glass] .card a.group,
 html[data-glass] [class*="quick-action"] button,
 html[data-glass] [class*="quick-action"] a {
+/* Material rule: at most ONE backdrop-filter per stacking region. These
+   tiles live inside blurred cards, so they layer with translucency and
+   inset highlights only — no nested blur (GPU cost, Chromium artifacts). */
   background: var(--ui-subglass) !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: none !important;
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), 0 3px 10px rgba(19, 45, 83, 0.04) !important;
   border-radius: 14px !important;
@@ -564,8 +604,10 @@ html[data-glass] textarea,
 html[data-glass] .date-picker-trigger,
 html[data-glass] .select-trigger {
   background: var(--ui-subglass) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
+  /* Inputs sit on already-blurred card surfaces; blur them again would nest
+     backdrop filters. Translucency alone preserves the material look. */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
   color: var(--ui-text) !important;
   border-radius: 10px !important;
@@ -614,13 +656,13 @@ html[data-glass] .select-trigger:focus {
 
 /* Error state must remain visible even though glass inputs have no hard border. */
 :is(html[data-theme="apple"], html[data-glass]) :is(.input-error, [aria-invalid="true"]) {
-  border-color: #ef4444 !important;
-  box-shadow: 0 0 0 3px rgb(239 68 68 / 20%) !important;
+  border-color: var(--ui-danger) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-danger) 20%, transparent) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.input-error, [aria-invalid="true"]):focus {
-  border-color: #dc2626 !important;
-  box-shadow: 0 0 0 3px rgb(239 68 68 / 24%) !important;
+  border-color: var(--ui-danger-strong) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-danger) 24%, transparent) !important;
 }
 
 /* ==========================================================================
@@ -679,17 +721,10 @@ html[data-glass] .select-trigger:focus {
   background-color: transparent !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) .btn-secondary {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
 :is(html[data-theme="apple"], html[data-glass]) .pagination-bar {
   border: 0 !important;
   border-radius: 14px;
   background: var(--ui-surface) !important;
-  backdrop-filter: blur(var(--ui-blur));
-  -webkit-backdrop-filter: blur(var(--ui-blur));
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .support-tickets-page > section {
@@ -873,6 +908,15 @@ html[data-glass] .pagination-bar button.bg-primary-50 {
   color: var(--ui-primary) !important;
 }
 
+/* Touch ergonomics: 44x44 minimum hit area on phones (HIG / WCAG 2.5.5). */
+@media (max-width: 767px) {
+  html[data-theme="apple"] .pagination-bar button,
+  html[data-glass] .pagination-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* Status and warning panels use color to communicate state; their utility
    borders become hard seams against the glass surface, so retain the tint but
    let the panel be layered by translucency and shadow instead. */
@@ -992,8 +1036,6 @@ html[data-glass]:not(.dark) pre,
 html[data-theme="apple"]:not(.dark) .docs-markdown pre,
 html[data-glass]:not(.dark) .docs-markdown pre {
   background: rgba(255, 255, 255, 0.45) !important;
-  backdrop-filter: blur(16px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
   border: none !important;
   box-shadow: inset 0 1px 1px #ffffff, 0 4px 16px rgba(19, 45, 83, 0.05) !important;
   color: #0f172a !important;
@@ -1005,8 +1047,6 @@ html[data-glass].dark pre,
 html[data-theme="apple"].dark .docs-markdown pre,
 html[data-glass].dark .docs-markdown pre {
   background: rgba(20, 30, 44, 0.50) !important;
-  backdrop-filter: blur(16px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
   border: none !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35) !important;
   color: #f1f5f9 !important;
@@ -1051,9 +1091,9 @@ html[data-glass].dark code:not(pre code) {
    Dense admin content shares one surface; controls retain their own contrast.
    ============================================================================ */
 :is(html[data-theme="apple"], html[data-glass]):not(.dark) [data-glass-content] {
-  --ui-surface: rgb(var(--ui-material-rgb) / 42%);
-  --ui-subglass: rgb(255 255 255 / 45%);
-  --ui-subglass-hover: rgb(255 255 255 / 58%);
+  --ui-surface: rgb(var(--ui-material-rgb) / 55%);
+  --ui-subglass: rgb(255 255 255 / 52%);
+  --ui-subglass-hover: rgb(255 255 255 / 64%);
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 10px 30px rgb(19 45 83 / 9%);
   --ui-content-muted: #465565;
 }
@@ -1061,16 +1101,6 @@ html[data-glass].dark code:not(pre code) {
 :is(html[data-theme="apple"], html[data-glass]) .key-editor-form .input:focus {
   border-color: var(--ui-primary) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 20%, transparent) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .key-editor-footer .btn-primary {
-  background: var(--ui-primary) !important;
-  background-image: none !important;
-  color: #fff !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .key-editor-footer .btn-primary:hover:not(:disabled) {
-  background: var(--ui-primary-strong) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.routing-panel, .key-routing-cell) {
@@ -1081,13 +1111,13 @@ html[data-glass].dark code:not(pre code) {
   --text-primary: var(--ui-text);
   --text-secondary: var(--ui-muted);
   --border-color: color-mix(in srgb, var(--ui-text) 18%, transparent);
-  --error-bg: color-mix(in srgb, #dc2626 10%, transparent);
-  --error-border: color-mix(in srgb, #dc2626 35%, transparent);
-  --error-text: #b91c1c;
+  --error-bg: color-mix(in srgb, var(--ui-danger-strong) 10%, transparent);
+  --error-border: color-mix(in srgb, var(--ui-danger-strong) 35%, transparent);
+  --error-text: var(--ui-danger-text);
 }
 
 :is(html[data-theme="apple"], html[data-glass]).dark :is(.routing-panel, .key-routing-cell) {
-  --error-text: #ffb4ab;
+  --error-text: var(--ui-danger-text);
 }
 
 :is(html[data-theme="apple"], html[data-glass]).dark [data-glass-content] {
