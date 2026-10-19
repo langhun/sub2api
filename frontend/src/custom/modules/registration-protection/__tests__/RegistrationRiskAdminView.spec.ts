@@ -92,6 +92,7 @@ describe('admin RegistrationRiskView', () => {
     const wrapper = mountView()
     await flushPromises()
 
+    await wrapper.find('[data-test="risk-view-manual"]').trigger('click')
     await wrapper.find('input').setValue('user@example.com')
     await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.searchUser')!.trigger('click')
     await flushPromises()
@@ -125,17 +126,10 @@ describe('admin RegistrationRiskView', () => {
       }],
     })
 
-    const wrapper = mount(RegistrationRiskView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          BaseDialog: true,
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountView()
     await flushPromises()
 
+    await wrapper.find('[data-test="risk-details-42"]').trigger('click')
     expect(wrapper.text()).toContain('admin.registrationRisk.signalLabels.exact_fingerprint_repeat')
     expect(wrapper.text()).toContain('future_signal')
     expect(wrapper.text()).toContain('admin.registrationRisk.evidenceDetails.fingerprint_repeat')
@@ -156,21 +150,14 @@ describe('admin RegistrationRiskView', () => {
       }],
     })
 
-    const wrapper = mount(RegistrationRiskView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          BaseDialog: true,
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountView()
     await flushPromises()
 
+    await wrapper.find('[data-test="risk-details-43"]').trigger('click')
     expect(wrapper.text()).toContain('admin.registrationRisk.noEvidence')
   })
 
-  it('shows low-score signal records as observation and offers lock and allow actions', async () => {
+  it('keeps the queue compact and offers lock and allow actions inside account evidence', async () => {
     list.mockResolvedValue({
       items: [{
         user_id: 44,
@@ -184,20 +171,15 @@ describe('admin RegistrationRiskView', () => {
       }],
     })
 
-    const wrapper = mount(RegistrationRiskView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          BaseDialog: true,
-          Icon: true,
-        },
-      },
-    })
+    const wrapper = mountView()
     await flushPromises()
 
     expect(wrapper.text()).toContain('admin.registrationRisk.observe')
-    expect(wrapper.text()).toContain('admin.registrationRisk.lock')
-    expect(wrapper.text()).toContain('admin.registrationRisk.unlock')
+    expect(wrapper.find('[data-test="risk-details-44"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="risk-lock-44"]').exists()).toBe(false)
+    await wrapper.find('[data-test="risk-details-44"]').trigger('click')
+    expect(wrapper.find('[data-test="risk-lock-detail-44"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="risk-allow-detail-44"]').exists()).toBe(true)
   })
 
   it('shows event-only evidence and separate check-in correlations without general risk actions', async () => {
@@ -223,11 +205,12 @@ describe('admin RegistrationRiskView', () => {
     const wrapper = mountView()
     await flushPromises()
 
+    await wrapper.find('[data-test="risk-details-51"]').trigger('click')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventOnly')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventCounts.fingerprintRepeats')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventCounts.clusterRegistrations')
     expect(wrapper.text()).toContain('admin.registrationRisk.lastEvent')
-    expect(wrapper.text()).toContain('admin.registrationRisk.evidenceSources')
+    expect(wrapper.text()).toContain('admin.registrationRisk.observedSources')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.fingerprint_repeat')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.fingerprint_associated_account')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
@@ -241,10 +224,110 @@ describe('admin RegistrationRiskView', () => {
     expect(wrapper.text()).toContain('admin.registrationRisk.sharedDays')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventOnlyWriteDisabled')
     expect(wrapper.text()).not.toContain('192.0.2.')
-    expect(wrapper.find('tbody tr').findAll('button').some(button => button.text().includes('admin.registrationRisk.lock'))).toBe(false)
-    expect(wrapper.find('tbody tr').findAll('button').some(button => button.text().includes('admin.registrationRisk.unlock'))).toBe(false)
-    expect(wrapper.find('tbody tr').findAll('button').some(button => button.text().includes('admin.registrationRisk.reviewCheckin'))).toBe(true)
+    const detail = wrapper.find('[data-testid="risk-detail-panel"]')
+    expect(detail.find('[data-test="risk-lock-detail-51"]').exists()).toBe(false)
+    expect(detail.find('[data-test="risk-allow-detail-51"]').exists()).toBe(false)
+    expect(detail.find('[data-test="risk-review-checkin-detail-51"]').exists()).toBe(true)
 
+  })
+
+  it('localizes event sources in the compact queue before details are opened', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(57),
+        event_only: true,
+        profile_present: false,
+        signals: [],
+        event_sources: ['network_ua_cluster'],
+        event_counts: { fingerprint_repeats: 0, cluster_registrations: 3, checkin_pair_days: 0 },
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.find('[data-risk-row="57"]')
+    expect(row.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
+    expect(row.text()).not.toContain('admin.registrationRisk.signalLabels.network_ua_cluster')
+  })
+
+  it('localizes event source fallbacks on profile rows too', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(571),
+        signals: [],
+        event_sources: ['network_ua_cluster'],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.find('[data-risk-row="571"]')
+    expect(row.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
+    expect(row.text()).not.toContain('admin.registrationRisk.signalLabels.network_ua_cluster')
+  })
+
+  it('does not infer payment state for event-only observations', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(572),
+        event_only: true,
+        profile_present: false,
+        signals: [],
+        event_sources: ['network_ua_cluster'],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-test="risk-details-572"]').trigger('click')
+
+    expect(wrapper.text()).not.toContain('admin.registrationRisk.paymentStatus')
+    expect(wrapper.text()).not.toContain('admin.registrationRisk.paymentLocked')
+  })
+
+  it('does not present an initial list error as an empty queue', async () => {
+    list.mockRejectedValueOnce(new Error('List unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('List unavailable')
+    expect(wrapper.text()).not.toContain('admin.registrationRisk.empty')
+    expect(wrapper.find('[data-test="risk-retry-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-risk-row="44"]').exists()).toBe(false)
+  })
+
+  it('shows policy restrictions separately from payment and check-in status', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(58),
+        action: 'manual_lock',
+        manual_checkin_blocked: false,
+        payment_unlocked: false,
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.find('[data-risk-row="58"]')
+    expect(row.text()).toContain('admin.registrationRisk.riskPolicyActionRecord')
+    expect(row.text()).not.toContain('admin.registrationRisk.noRestrictionInSnapshot')
+  })
+
+  it('keeps expiry and manual restriction context visible in the evidence panel', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(59),
+        expires_at: '2026-10-20T00:00:00Z',
+        manual_checkin_blocked: true,
+        manual_checkin_reason: '重复签到节律',
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-test="risk-details-59"]').trigger('click')
+
+    const panel = wrapper.find('[data-testid="risk-detail-panel"]')
+    expect(panel.text()).toContain('admin.registrationRisk.expires')
+    expect(panel.text()).toContain('重复签到节律')
   })
 
   it('keeps ordinary manual search limited to the search API contract', async () => {
@@ -257,6 +340,7 @@ describe('admin RegistrationRiskView', () => {
     const wrapper = mountView()
     await flushPromises()
 
+    await wrapper.find('[data-test="risk-view-manual"]').trigger('click')
     await wrapper.find('input').setValue('event@example.com')
     await wrapper.findAll('button').find(button => button.text().includes('admin.registrationRisk.searchUser'))!.trigger('click')
     await flushPromises()
@@ -272,12 +356,14 @@ describe('admin RegistrationRiskView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('tbody tr').findAll('button')[0].trigger('click')
+    await wrapper.find('[data-test="risk-details-53"]').trigger('click')
+    await wrapper.find('[data-test="risk-lock-detail-53"]').trigger('click')
     expect(wrapper.text()).toContain('#53')
     expect(wrapper.text()).toContain('review@example.com')
     await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.cancel')!.trigger('click')
 
-    await wrapper.find('tbody tr').findAll('button')[1].trigger('click')
+    await wrapper.find('[data-test="risk-details-53"]').trigger('click')
+    await wrapper.find('[data-test="risk-allow-detail-53"]').trigger('click')
     expect(wrapper.text()).toContain('#53')
     expect(wrapper.text()).toContain('review@example.com')
   })
@@ -297,7 +383,8 @@ describe('admin RegistrationRiskView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.findAll('button').find(button => button.text().includes('admin.registrationRisk.reviewCheckin'))!.trigger('click')
+    await wrapper.find('[data-test="risk-details-55"]').trigger('click')
+    await wrapper.find('[data-test="risk-review-checkin-detail-55"]').trigger('click')
     expect(wrapper.text()).toContain('event-row@example.com')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventOnly')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.shared_checkin_ip_ua')
@@ -355,7 +442,8 @@ describe('admin RegistrationRiskView', () => {
     lock.mockRejectedValueOnce(new Error('Audit unavailable')).mockResolvedValueOnce({})
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.find('tbody tr').findAll('button')[0].trigger('click')
+    await wrapper.find('[data-test="risk-details-44"]').trigger('click')
+    await wrapper.find('[data-test="risk-lock-detail-44"]').trigger('click')
     const confirm = () => wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.confirm')!
     await confirm().trigger('click')
     expect(lock).not.toHaveBeenCalled()
@@ -371,7 +459,7 @@ describe('admin RegistrationRiskView', () => {
     expect(lock).toHaveBeenLastCalledWith(44, 'reviewed duplicate')
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(wrapper.find('tbody tr').text()).toContain('admin.registrationRisk.manualLock')
-    expect(wrapper.find('tbody tr').findAll('button')).toHaveLength(1)
+    expect(wrapper.find('[data-risk-row="44"]').findAll('button')).toHaveLength(1)
   })
 
   it('allows an observation directly without first locking the account', async () => {
@@ -380,12 +468,79 @@ describe('admin RegistrationRiskView', () => {
     unlock.mockResolvedValue({})
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.find('tbody tr').findAll('button')[1].trigger('click')
+    await wrapper.find('[data-test="risk-details-44"]').trigger('click')
+    await wrapper.find('[data-test="risk-allow-detail-44"]').trigger('click')
     await wrapper.find('textarea').setValue('verified legitimate customer')
     await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.confirm')!.trigger('click')
     await flushPromises()
     expect(unlock).toHaveBeenCalledWith(44, 'verified legitimate customer')
     expect(lock).not.toHaveBeenCalled()
-    expect(wrapper.find('tbody tr').text()).toContain('admin.registrationRisk.manualUnlock')
+    expect(wrapper.find('[data-risk-row="44"]').text()).toContain('admin.registrationRisk.manualUnlock')
+  })
+
+  it('keeps the queue compact and opens grouped evidence on demand', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(61),
+        evidence: [{ signal: 'exact_fingerprint_repeat', detail: 'fingerprint_repeat' }],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.find('[data-risk-row="61"]')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('l***@example.com')
+    expect(row.text()).not.toContain('admin.registrationRisk.evidenceDetails.fingerprint_repeat')
+
+    await wrapper.find('[data-test="risk-details-61"]').trigger('click')
+
+    expect(wrapper.text()).toContain('admin.registrationRisk.evidenceDetails.fingerprint_repeat')
+    expect(wrapper.text()).toContain('admin.registrationRisk.associationNotice')
+  })
+
+  it('separates account check-in lookup from the risk review queue', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('#manual-risk-user').exists()).toBe(false)
+    await wrapper.find('[data-test="risk-view-manual"]').trigger('click')
+    expect(wrapper.find('#manual-risk-user').exists()).toBe(true)
+    expect(wrapper.text()).toContain('admin.registrationRisk.manualCheckinScope')
+  })
+
+  it('returns to the page top when switching between review views', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 100 })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-view-manual"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="risk-view-queue"]').trigger('click')
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 120))
+
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    expect(scrollTo.mock.calls.length).toBeGreaterThanOrEqual(2)
+    scrollTo.mockRestore()
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  })
+
+  it('shows account evidence before confirming a risk lock', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(62),
+        evidence: [{ signal: 'exact_fingerprint_repeat', detail: 'fingerprint_repeat' }],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-details-62"]').trigger('click')
+    await wrapper.find('[data-test="risk-lock-detail-62"]').trigger('click')
+
+    expect(wrapper.text()).toContain('admin.registrationRisk.evidenceDetails.fingerprint_repeat')
+    expect(wrapper.text()).toContain('admin.registrationRisk.lockHint')
   })
 })
