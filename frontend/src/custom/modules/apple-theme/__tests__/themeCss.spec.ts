@@ -118,7 +118,7 @@ describe('dense glass content', () => {
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
     const innerCard = document.querySelector('.card .card')!
     const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
-    expect(surface).toBe('rgb(var(--ui-material-rgb) / 42%)')
+    expect(surface).toBe('rgb(var(--ui-material-rgb) / 55%)')
     expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
       expect(matchingDeclarations(outside, '--ui-surface')).toEqual([])
@@ -264,7 +264,7 @@ describe('floating glass sidebar', () => {
     expect(declarationsForSelector(sidebar, 'top', media)).toEqual(['max(12px, env(safe-area-inset-top, 0px))'])
     expect(declarationsForSelector(sidebar, 'bottom', media)).toEqual(['max(12px, env(safe-area-inset-bottom, 0px))'])
     expect(declarationsForSelector(`${sidebar}[class~="-translate-x-full"]`, '--tw-translate-x', media))
-      .toEqual(['calc(-100% - var(--sidebar-island-left) - 40px)'])
+      .toEqual(['calc(-100% - var(--sidebar-island-left) - 12px)'])
     expect(declarationsForSelector(`${root} .app-main-content`, 'margin-left', media)).toEqual([])
   })
 })
@@ -385,8 +385,9 @@ describe('glass layer readability and modal stacking', () => {
 
 describe('shared glass controls', () => {
   it('uses Apple semantic tokens for buttons, inputs, and custom routing controls', () => {
-    expect(themeCss).toContain('background: var(--ui-primary) !important;')
-    expect(themeCss).toContain('background-image: none !important;')
+    expect(themeCss).toContain('--btn-primary-bg: var(--ui-primary);')
+    expect(themeCss).toContain('--btn-primary-bg-hover: var(--ui-primary-strong);')
+    expect(themeCss).toContain('--btn-secondary-bg: var(--ui-subglass);')
     expect(themeCss).toContain('border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;')
     expect(themeCss).toContain(':is(.routing-panel, .key-routing-cell)')
     expect(themeCss).toContain('--primary-color: var(--ui-primary);')
@@ -405,10 +406,10 @@ describe('shared glass controls', () => {
     expect(themeCss).toContain('--ui-bg: #0c121b;')
     expect(themeCss).toContain('--ui-primary: #2997ff;')
     expect(themeCss).toContain('--ui-primary-strong: #3aa1ff;')
-    expect(themeCss).toContain('--ui-fluid-1: #70a9a4;')
-    expect(themeCss).toContain('--ui-fluid-2: #a9d5d0;')
+    expect(themeCss).toContain('--ui-fluid-1: #7aa8a4;')
+    expect(themeCss).toContain('--ui-fluid-2: #a9d0cf;')
     expect(themeCss).toContain('--ui-fluid-3: #e5f2f0;')
-    expect(themeCss).toContain('--ui-success: #16876f;')
+    expect(themeCss).toContain('--ui-success: #10755d;')
     expect(themeCss).toContain('--ui-danger: #c93434;')
     expect(themeCss).toContain('color-mix(in srgb, var(--ui-fluid-1) 12%, transparent)')
     for (const selector of ['html[data-theme="apple"]:not(.dark)', 'html[data-theme="apple"].dark']) {

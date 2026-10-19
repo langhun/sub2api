@@ -132,7 +132,7 @@ describe('custom overlay registry', () => {
     expect(customAccountActions.map((action) => action.id)).toContain('openai-rt')
     expect(accountActionMenuSource).toContain("import { customAccountActions } from '@/custom/registry'")
     expect(accountActionMenuSource).toContain("$emit('custom-action', action.id, account)")
-    expect(accountsViewSource).toContain("import OpenAIRTModal from '@/custom/modules/openai-rt/OpenAIRTModal.vue'")
+    expect(accountsViewSource).toContain("const OpenAIRTModal = defineAsyncComponent(() => import('@/custom/modules/openai-rt/OpenAIRTModal.vue'))")
     expect(accountsViewSource).toContain('@custom-action="handleCustomAccountAction"')
   })
 
