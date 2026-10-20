@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+
+enableAutoUnmount(afterEach)
 
 // 外审 F2:AccountActionMenu emit 'create-spark-shadow',但 AccountsView 此前未监听,
 // 导致按钮点击无效。本测试通过真实组件引用 emit 该事件,断言父页面接线调用 API。
@@ -12,6 +14,7 @@ const {
   listAccounts,
   listWithEtag,
   getBatchTodayStats,
+  getUpstreamBillingProbeSettings,
   getAllProxies,
   getAllGroups,
   duplicateAccount,
@@ -22,6 +25,7 @@ const {
   listAccounts: vi.fn(),
   listWithEtag: vi.fn(),
   getBatchTodayStats: vi.fn(),
+  getUpstreamBillingProbeSettings: vi.fn(),
   getAllProxies: vi.fn(),
   getAllGroups: vi.fn(),
   duplicateAccount: vi.fn(),
@@ -37,7 +41,7 @@ vi.mock('@/api/admin', () => ({
       listWithEtag,
       getBatchTodayStats,
       duplicate: duplicateAccount,
-      getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: true, interval_minutes: 30 }),
+      getUpstreamBillingProbeSettings,
       createSparkShadow,
       delete: vi.fn(),
       batchClearError: vi.fn(),
@@ -84,6 +88,7 @@ const mountView = () =>
         ReAuthAccountModal: true,
         AccountTestModal: true,
         AccountStatsModal: true,
+        OpenAIRTModal: true,
         ScheduledTestsPanel: true,
         SyncFromCrsModal: true,
         TempUnschedStatusModal: true,
@@ -106,12 +111,13 @@ const mountView = () =>
 describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   beforeEach(() => {
     localStorage.clear()
-    for (const fn of [listAccounts, listWithEtag, getBatchTodayStats, getAllProxies, getAllGroups, duplicateAccount, createSparkShadow, showSuccess, showError]) {
+    for (const fn of [listAccounts, listWithEtag, getBatchTodayStats, getUpstreamBillingProbeSettings, getAllProxies, getAllGroups, duplicateAccount, createSparkShadow, showSuccess, showError]) {
       fn.mockReset()
     }
     listAccounts.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     listWithEtag.mockResolvedValue({ notModified: true, etag: null, data: null })
     getBatchTodayStats.mockResolvedValue({ stats: {} })
+    getUpstreamBillingProbeSettings.mockResolvedValue({ enabled: true, interval_minutes: 30 })
     getAllProxies.mockResolvedValue([])
     getAllGroups.mockResolvedValue([])
     duplicateAccount.mockResolvedValue({ id: 998, name: 'parent-acc (Copy)' })
@@ -133,7 +139,6 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     expect(duplicateAccount).toHaveBeenCalledWith(42)
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.duplicateSuccess')
     expect(listAccounts.mock.calls.length).toBeGreaterThan(1)
-    wrapper.unmount()
   })
 
   it('同一账号复制请求未完成时忽略重复点击', async () => {
@@ -150,7 +155,6 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     expect(duplicateAccount).toHaveBeenCalledTimes(1)
     resolveDuplicate({ id: 998, name: 'parent-acc (Copy)' })
     await flushPromises()
-    wrapper.unmount()
   })
 
   it('复制失败时显示后端错误', async () => {
@@ -164,7 +168,6 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
 
     expect(showError).toHaveBeenCalledWith('duplicate failed')
     consoleError.mockRestore()
-    wrapper.unmount()
   })
 
   it('AccountActionMenu 的 create-spark-shadow 事件触发 createSparkShadow API + 成功提示', async () => {
@@ -186,7 +189,6 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     expect(createSparkShadow).toHaveBeenCalledTimes(1)
     expect(createSparkShadow).toHaveBeenCalledWith(42, { name: 'parent-acc (Spark)' })
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.createSparkShadowSuccess')
-    wrapper.unmount()
   })
 
   it('用户取消确认时不调用 API', async () => {
@@ -203,7 +205,6 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     await flushPromises()
 
     expect(createSparkShadow).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 })
 
@@ -236,6 +237,7 @@ const mountViewWithRow = () =>
         ReAuthAccountModal: true,
         AccountTestModal: true,
         AccountStatsModal: true,
+        OpenAIRTModal: true,
         ScheduledTestsPanel: true,
         SyncFromCrsModal: true,
         TempUnschedStatusModal: true,
@@ -258,11 +260,12 @@ const mountViewWithRow = () =>
 describe('admin AccountsView — 账号行展示', () => {
   beforeEach(() => {
     localStorage.clear()
-    for (const fn of [listAccounts, listWithEtag, getBatchTodayStats, getAllProxies, getAllGroups, duplicateAccount, createSparkShadow, showSuccess, showError]) {
+    for (const fn of [listAccounts, listWithEtag, getBatchTodayStats, getUpstreamBillingProbeSettings, getAllProxies, getAllGroups, duplicateAccount, createSparkShadow, showSuccess, showError]) {
       fn.mockReset()
     }
     listWithEtag.mockResolvedValue({ notModified: true, etag: null, data: null })
     getBatchTodayStats.mockResolvedValue({ stats: {} })
+    getUpstreamBillingProbeSettings.mockResolvedValue({ enabled: true, interval_minutes: 30 })
     getAllProxies.mockResolvedValue([])
     getAllGroups.mockResolvedValue([])
     vi.stubGlobal('confirm', vi.fn(() => true))
@@ -302,8 +305,6 @@ describe('admin AccountsView — 账号行展示', () => {
     expect(badge.props('planType')).toBe('plus')
     expect(badge.props('privacyMode')).toBe('false')
     expect(badge.props('subscriptionExpiresAt')).toBe('2027-01-01T00:00:00Z')
-
-    wrapper.unmount()
   })
 
   it('仅将具有安全 base_url 的 API Key 账号名称链接到站点主页', async () => {
@@ -340,8 +341,6 @@ describe('admin AccountsView — 账号行展示', () => {
     expect(link.attributes('aria-label')).toBe('https://relay.example.com')
     expect(wrapper.text()).toContain('oauth-account')
     expect(wrapper.text()).toContain('invalid-url')
-
-    wrapper.unmount()
   })
 
   it('prefers persisted Grok JWT tier over lagging billing/quota snapshots', async () => {
@@ -476,8 +475,6 @@ describe('admin AccountsView — 账号行展示', () => {
       'SuperGrok',
       'SuperGrok',
     ])
-
-    wrapper.unmount()
   })
 
   it('skips malformed Grok plan fields and safely uses the next valid fallback', async () => {
@@ -538,7 +535,6 @@ describe('admin AccountsView — 账号行展示', () => {
       'SuperGrok Heavy',
       undefined,
     ])
-    wrapper.unmount()
   })
 
   it('replaces a Grok row when auto refresh returns a changed canonical usage snapshot', async () => {
@@ -573,6 +569,5 @@ describe('admin AccountsView — 账号行展示', () => {
 
     expect(listWithEtag).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(PlatformTypeBadge).props('planType')).toBe('SuperGrok')
-    wrapper.unmount()
   })
 })

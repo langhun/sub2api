@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+
+enableAutoUnmount(afterEach)
 
 const {
   listAccounts,
@@ -184,6 +186,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -249,6 +252,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -323,6 +327,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -379,6 +384,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -454,6 +460,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -528,6 +535,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
@@ -600,6 +608,7 @@ describe('admin AccountsView bulk edit scope', () => {
           ReAuthAccountModal: true,
           AccountTestModal: true,
           AccountStatsModal: true,
+          OpenAIRTModal: true,
           ScheduledTestsPanel: true,
           SyncFromCrsModal: true,
           TempUnschedStatusModal: true,
