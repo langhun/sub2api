@@ -11,8 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 本文件覆盖：worker 池已停止（进程关停窗口）时，计费任务不得静默丢失，
-// 必须降级为内联同步执行；显式配置的 drop/sample 溢出丢弃仍按配置语义保留。
+// 本文件覆盖：计费任务不能因 worker 池停止或队列溢出而静默丢失。
 
 func newStoppedUsageRecordPoolForTest() *service.UsageRecordWorkerPool {
 	pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{
@@ -45,7 +44,7 @@ func TestOpenAIGatewayHandlerSubmitUsageRecordTask_StoppedPoolFallsBackToSync(t 
 	require.True(t, executed, "池已停止时计费任务必须内联同步执行")
 }
 
-func TestGatewayHandlerSubmitUsageRecordTask_DropPolicyOverflowStillDrops(t *testing.T) {
+func TestGatewayHandlerSubmitUsageRecordTask_DropPolicyOverflowFallsBackToSync(t *testing.T) {
 	pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{
 		WorkerCount:    1,
 		QueueSize:      1,
@@ -72,6 +71,37 @@ func TestGatewayHandlerSubmitUsageRecordTask_DropPolicyOverflowStillDrops(t *tes
 	h.submitUsageRecordTask(context.Background(), func(ctx context.Context) {
 		executed.Store(true)
 	})
-	time.Sleep(50 * time.Millisecond)
-	require.False(t, executed.Load(), "drop 溢出策略是运维显式配置的取舍，不应被同步兜底覆盖")
+	require.True(t, executed.Load(), "计费任务在 drop 策略下队列溢出也必须同步执行")
+}
+
+func TestOpenAIGatewayHandlerSubmitUsageRecordTask_SamplePolicyOverflowFallsBackToSync(t *testing.T) {
+	pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{
+		WorkerCount:           1,
+		QueueSize:             1,
+		TaskTimeout:           time.Minute,
+		OverflowPolicy:        config.UsageRecordOverflowPolicySample,
+		OverflowSamplePercent: 10,
+	})
+	t.Cleanup(pool.Stop)
+	h := &OpenAIGatewayHandler{usageRecordWorkerPool: pool}
+
+	started := make(chan struct{})
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	require.Equal(t, service.UsageRecordSubmitModeEnqueued, pool.Submit(func(ctx context.Context) {
+		close(started)
+		<-block
+	}))
+	<-started
+	require.Equal(t, service.UsageRecordSubmitModeEnqueued, pool.Submit(func(ctx context.Context) {}))
+	// Advance past the sample window; billing tasks must still run synchronously.
+	for i := 0; i < 10; i++ {
+		require.Equal(t, service.UsageRecordSubmitModeSync, pool.Submit(func(ctx context.Context) {}))
+	}
+
+	var executed atomic.Bool
+	h.submitUsageRecordTask(context.Background(), func(ctx context.Context) {
+		executed.Store(true)
+	})
+	require.True(t, executed.Load(), "计费任务在 sample 策略下队列溢出也必须同步执行")
 }

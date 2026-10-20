@@ -49,6 +49,145 @@ type AccountRuntimeBlocker interface {
 	ClearAccountSchedulingBlock(accountID int64)
 }
 
+type cooldownGenerationRateLimitWriter interface {
+	SetRateLimitedIfCooldownGeneration(context.Context, int64, int64, time.Time) (bool, error)
+}
+
+type cooldownGenerationRateLimitLaterWriter interface {
+	SetRateLimitedIfLaterAndCooldownGeneration(context.Context, int64, int64, time.Time) (bool, error)
+}
+
+type legacyRateLimitLaterWriter interface {
+	SetRateLimitedIfLater(context.Context, int64, time.Time) error
+}
+
+type cooldownGenerationOverloadWriter interface {
+	SetOverloadedIfCooldownGeneration(context.Context, int64, int64, time.Time) (bool, error)
+}
+
+type cooldownGenerationTempUnschedWriter interface {
+	SetTempUnschedulableIfCooldownGeneration(context.Context, int64, int64, time.Time, string) (bool, error)
+}
+
+// These helpers keep legacy repository test doubles working while making a
+// concrete repository's generation-aware writes the default. A rejected CAS
+// is reported as applied=false so callers do not reinstall a stale runtime
+// marker or cache entry.
+func (s *RateLimitService) setRateLimited(ctx context.Context, account *Account, resetAt time.Time) (bool, error) {
+	return setRateLimitedWithCooldownGeneration(ctx, s.accountRepo, account, resetAt)
+}
+
+func setRateLimitedWithCooldownGeneration(ctx context.Context, repo AccountRepository, account *Account, resetAt time.Time) (bool, error) {
+	if repo == nil || account == nil {
+		return false, fmt.Errorf("missing account repository or account")
+	}
+	if writer, ok := repo.(cooldownGenerationRateLimitWriter); ok {
+		return writer.SetRateLimitedIfCooldownGeneration(ctx, account.ID, account.CooldownGeneration, resetAt)
+	}
+	if account.CooldownGeneration == 0 {
+		return true, repo.SetRateLimited(ctx, account.ID, resetAt)
+	}
+	return false, fmt.Errorf("account repository does not support cooldown generation CAS for rate limits")
+}
+
+func (s *RateLimitService) setRateLimitedIfLater(ctx context.Context, account *Account, resetAt time.Time) (bool, error) {
+	return setRateLimitedIfLaterWithCooldownGeneration(ctx, s.accountRepo, account, resetAt)
+}
+
+func setRateLimitedIfLaterWithCooldownGeneration(ctx context.Context, repo AccountRepository, account *Account, resetAt time.Time) (bool, error) {
+	if repo == nil || account == nil {
+		return false, fmt.Errorf("missing account repository or account")
+	}
+	if writer, ok := repo.(cooldownGenerationRateLimitLaterWriter); ok {
+		return writer.SetRateLimitedIfLaterAndCooldownGeneration(ctx, account.ID, account.CooldownGeneration, resetAt)
+	}
+	if account.CooldownGeneration == 0 {
+		if writer, ok := repo.(legacyRateLimitLaterWriter); ok {
+			return true, writer.SetRateLimitedIfLater(ctx, account.ID, resetAt)
+		}
+		return true, repo.SetRateLimited(ctx, account.ID, resetAt)
+	}
+	return false, fmt.Errorf("account repository does not support cooldown generation CAS for rate limits")
+}
+
+func (s *RateLimitService) setOverloaded(ctx context.Context, account *Account, until time.Time) (bool, error) {
+	return setOverloadedWithCooldownGeneration(ctx, s.accountRepo, account, until)
+}
+
+func setOverloadedWithCooldownGeneration(ctx context.Context, repo AccountRepository, account *Account, until time.Time) (bool, error) {
+	if repo == nil || account == nil {
+		return false, fmt.Errorf("missing account repository or account")
+	}
+	if writer, ok := repo.(cooldownGenerationOverloadWriter); ok {
+		return writer.SetOverloadedIfCooldownGeneration(ctx, account.ID, account.CooldownGeneration, until)
+	}
+	if account.CooldownGeneration == 0 {
+		return true, repo.SetOverloaded(ctx, account.ID, until)
+	}
+	return false, fmt.Errorf("account repository does not support cooldown generation CAS for overloads")
+}
+
+func (s *RateLimitService) setTempUnschedulable(ctx context.Context, account *Account, until time.Time, reason string) (bool, error) {
+	return setTempUnschedulableWithCooldownGeneration(ctx, s.accountRepo, account, until, reason)
+}
+
+func setTempUnschedulableWithCooldownGeneration(ctx context.Context, repo AccountRepository, account *Account, until time.Time, reason string) (bool, error) {
+	if repo == nil || account == nil {
+		return false, fmt.Errorf("missing account repository or account")
+	}
+	if writer, ok := repo.(cooldownGenerationTempUnschedWriter); ok {
+		return writer.SetTempUnschedulableIfCooldownGeneration(ctx, account.ID, account.CooldownGeneration, until, reason)
+	}
+	if account.CooldownGeneration == 0 {
+		return true, repo.SetTempUnschedulable(ctx, account.ID, until, reason)
+	}
+	return false, fmt.Errorf("account repository does not support cooldown generation CAS for temporary unscheduling")
+}
+
+func (s *RateLimitService) persistRateLimitCooldown(ctx context.Context, account *Account, until time.Time, reason string) (bool, error) {
+	applied, err := s.setRateLimited(ctx, account, until)
+	if err != nil {
+		// The upstream has already told us this account is rate-limited. If the
+		// durable write is temporarily unavailable, keep a bounded local block
+		// so the scheduler does not immediately hammer the same account. A
+		// generation CAS rejection is different and must not reinstall stale
+		// state, so only the error path falls back locally.
+		s.notifyAccountSchedulingBlocked(account, until, reason)
+		return applied, err
+	}
+	if !applied {
+		return applied, err
+	}
+	s.notifyAccountSchedulingBlocked(account, until, reason)
+	return true, nil
+}
+
+func (s *RateLimitService) persistOverloadCooldown(ctx context.Context, account *Account, until time.Time, reason string) (bool, error) {
+	applied, err := s.setOverloaded(ctx, account, until)
+	if err != nil {
+		s.notifyAccountSchedulingBlocked(account, until, reason)
+		return applied, err
+	}
+	if !applied {
+		return applied, err
+	}
+	s.notifyAccountSchedulingBlocked(account, until, reason)
+	return true, nil
+}
+
+func (s *RateLimitService) persistTempUnschedulableCooldown(ctx context.Context, account *Account, until time.Time, reason, notifyReason string) (bool, error) {
+	applied, err := s.setTempUnschedulable(ctx, account, until, reason)
+	if err != nil {
+		s.notifyAccountSchedulingBlocked(account, until, notifyReason)
+		return applied, err
+	}
+	if !applied {
+		return applied, err
+	}
+	s.notifyAccountSchedulingBlocked(account, until, notifyReason)
+	return true, nil
+}
+
 // SuccessfulTestRecoveryResult 表示测试成功后恢复了哪些运行时状态。
 type SuccessfulTestRecoveryResult struct {
 	ClearedError     bool
@@ -195,11 +334,8 @@ func (s *RateLimitService) ApplyAccountSchedulingThreshold(ctx context.Context, 
 		return false
 	}
 
-	account.TempUnschedulableUntil = cloneTimePtr(decision.Until)
-	account.TempUnschedulableReason = reason
-	s.notifyAccountSchedulingBlocked(account, *decision.Until, "account_scheduling_threshold")
-
-	if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, *decision.Until, reason); err != nil {
+	applied, err := s.persistTempUnschedulableCooldown(ctx, account, *decision.Until, reason, "account_scheduling_threshold")
+	if err != nil {
 		slog.Warn("account_scheduling_threshold_set_temp_unsched_failed",
 			"account_id", account.ID,
 			"platform", decision.Platform,
@@ -209,8 +345,26 @@ func (s *RateLimitService) ApplyAccountSchedulingThreshold(ctx context.Context, 
 			"used_percent", decision.UsedPercent,
 			"until", decision.Until.UTC(),
 			"error", err)
-	} else if s.tempUnschedCache != nil {
+		// The local runtime blocker installed by persistTempUnschedulableCooldown
+		// is still useful when durable state is temporarily unavailable.
+		return true
+	} else if !applied {
+		// A generation CAS rejection means an administrator or a newer request
+		// already changed the account after this snapshot was selected. Do not
+		// mutate the stale object or report the account as newly blocked.
+		slog.Debug("account_scheduling_threshold_stale_cooldown_rejected", "account_id", account.ID)
+		return false
+	} else {
+		account.TempUnschedulableUntil = cloneTimePtr(decision.Until)
+		account.TempUnschedulableReason = reason
+	}
+
+	if s.tempUnschedCache != nil {
 		if state := tempUnschedStateFromStoredReason(reason, decision.Until.Unix()); state != nil {
+			// The reason may be a legacy JSON snapshot without a generation.
+			// Always bind the cache entry to the generation that won the DB CAS,
+			// so an admin clear cannot be followed by a stale Redis write.
+			state.CooldownGeneration = account.CooldownGeneration
 			if err := s.tempUnschedCache.SetTempUnsched(ctx, account.ID, state); err != nil {
 				slog.Warn("account_scheduling_threshold_cache_set_failed", "account_id", account.ID, "error", err)
 			}
@@ -524,8 +678,7 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 				cooldownMinutes = 10
 			}
 			until := time.Now().Add(time.Duration(cooldownMinutes) * time.Minute)
-			s.notifyAccountSchedulingBlocked(authAccount, until, "oauth_401")
-			if err := s.accountRepo.SetTempUnschedulable(ctx, authAccount.ID, until, msg); err != nil {
+			if _, err := s.persistTempUnschedulableCooldown(ctx, authAccount, until, msg, "oauth_401"); err != nil {
 				slog.Warn("oauth_401_set_temp_unschedulable_failed", "account_id", authAccount.ID, "error", err)
 			}
 			shouldDisable = true
@@ -1101,8 +1254,7 @@ func (s *RateLimitService) handleOpenAI403(ctx context.Context, account *Account
 
 	until := time.Now().Add(time.Duration(openAI403CooldownMinutesDefault) * time.Minute)
 	reason := fmt.Sprintf("OpenAI 403 temporary cooldown (%d/%d): %s", count, openAI403DisableThreshold, msg)
-	s.notifyAccountSchedulingBlocked(account, until, "openai_403_temp")
-	if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+	if _, err := s.persistTempUnschedulableCooldown(ctx, account, until, reason, "openai_403_temp"); err != nil {
 		slog.Warn("openai_403_set_temp_unschedulable_failed", "account_id", account.ID, "error", err)
 		s.handleAuthError(ctx, account, msg)
 		return true
@@ -1228,9 +1380,12 @@ func (s *RateLimitService) handle429(ctx context.Context, account *Account, head
 		s.persistOpenAICodexSnapshot(ctx, account, headers)
 		notifyOpenAIAutoReset(account.ID)
 		if resetAt := s.calculateOpenAI429ResetTime(headers); resetAt != nil {
-			s.notifyAccountSchedulingBlocked(account, *resetAt, "429")
-			if err := s.accountRepo.SetRateLimited(ctx, account.ID, *resetAt); err != nil {
+			applied, err := s.persistRateLimitCooldown(ctx, account, *resetAt, "429")
+			if err != nil {
 				slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+				return
+			}
+			if !applied {
 				return
 			}
 			slog.Info("openai_account_rate_limited", "account_id", account.ID, "reset_at", *resetAt)
@@ -1240,9 +1395,12 @@ func (s *RateLimitService) handle429(ctx context.Context, account *Account, head
 
 	// 2. Anthropic 平台：尝试解析 per-window 头（5h / 7d），选择实际触发的窗口
 	if result := calculateAnthropic429ResetTime(headers); result != nil {
-		s.notifyAccountSchedulingBlocked(account, result.resetAt, "429")
-		if err := s.accountRepo.SetRateLimited(ctx, account.ID, result.resetAt); err != nil {
+		applied, err := s.persistRateLimitCooldown(ctx, account, result.resetAt, "429")
+		if err != nil {
 			slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+			return
+		}
+		if !applied {
 			return
 		}
 
@@ -1270,9 +1428,12 @@ func (s *RateLimitService) handle429(ctx context.Context, account *Account, head
 			// 尝试解析 OpenAI 的 usage_limit_reached 错误
 			if resetAt := parseOpenAIRateLimitResetTime(responseBody); resetAt != nil {
 				resetTime := time.Unix(*resetAt, 0)
-				s.notifyAccountSchedulingBlocked(account, resetTime, "429")
-				if err := s.accountRepo.SetRateLimited(ctx, account.ID, resetTime); err != nil {
+				applied, err := s.persistRateLimitCooldown(ctx, account, resetTime, "429")
+				if err != nil {
 					slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+					return
+				}
+				if !applied {
 					return
 				}
 				slog.Info("account_rate_limited", "account_id", account.ID, "platform", account.Platform, "reset_at", resetTime, "reset_in", time.Until(resetTime).Truncate(time.Second))
@@ -1282,9 +1443,12 @@ func (s *RateLimitService) handle429(ctx context.Context, account *Account, head
 			// 尝试解析 Gemini 格式（用于其他平台）
 			if resetAt := ParseGeminiRateLimitResetTime(responseBody); resetAt != nil {
 				resetTime := time.Unix(*resetAt, 0)
-				s.notifyAccountSchedulingBlocked(account, resetTime, "429")
-				if err := s.accountRepo.SetRateLimited(ctx, account.ID, resetTime); err != nil {
+				applied, err := s.persistRateLimitCooldown(ctx, account, resetTime, "429")
+				if err != nil {
 					slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+					return
+				}
+				if !applied {
 					return
 				}
 				slog.Info("account_rate_limited", "account_id", account.ID, "platform", account.Platform, "reset_at", resetTime, "reset_in", time.Until(resetTime).Truncate(time.Second))
@@ -1321,9 +1485,12 @@ func (s *RateLimitService) handle429(ctx context.Context, account *Account, head
 	resetAt := time.Unix(ts, 0)
 
 	// 标记限流状态
-	s.notifyAccountSchedulingBlocked(account, resetAt, "429")
-	if err := s.accountRepo.SetRateLimited(ctx, account.ID, resetAt); err != nil {
+	applied, err := s.persistRateLimitCooldown(ctx, account, resetAt, "429")
+	if err != nil {
 		slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+		return
+	}
+	if !applied {
 		return
 	}
 
@@ -1346,8 +1513,7 @@ func (s *RateLimitService) apply429FallbackRateLimit(ctx context.Context, accoun
 
 	resetAt := time.Now().Add(cooldown)
 	slog.Warn("rate_limit_429_fallback_used", "account_id", account.ID, "platform", account.Platform, "reason", reason, "using_default", cooldown.String())
-	s.notifyAccountSchedulingBlocked(account, resetAt, "429_fallback")
-	if err := s.accountRepo.SetRateLimited(ctx, account.ID, resetAt); err != nil {
+	if _, err := s.persistRateLimitCooldown(ctx, account, resetAt, "429_fallback"); err != nil {
 		slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
 	}
 }
@@ -1524,8 +1690,7 @@ func (s *RateLimitService) persistAnthropicExhaustedWindowLimit(ctx context.Cont
 		return true
 	}
 
-	s.notifyAccountSchedulingBlocked(account, limit.resetAt, limit.reason)
-	if err := s.accountRepo.SetRateLimited(ctx, account.ID, limit.resetAt); err != nil {
+	if _, err := s.persistRateLimitCooldown(ctx, account, limit.resetAt, limit.reason); err != nil {
 		slog.Warn("anthropic_window_rate_limit_set_failed",
 			"account_id", account.ID,
 			"window", limit.window,
@@ -1995,8 +2160,7 @@ func (s *RateLimitService) handle529(ctx context.Context, account *Account) {
 	}
 
 	until := time.Now().Add(time.Duration(cooldownMinutes) * time.Minute)
-	s.notifyAccountSchedulingBlocked(account, until, "529")
-	if err := s.accountRepo.SetOverloaded(ctx, account.ID, until); err != nil {
+	if _, err := s.persistOverloadCooldown(ctx, account, until, "529"); err != nil {
 		slog.Warn("overload_set_failed", "account_id", account.ID, "error", err)
 		return
 	}
@@ -2143,7 +2307,7 @@ func (s *RateLimitService) ClearRateLimit(ctx context.Context, accountID int64) 
 		return err
 	}
 	if s.tempUnschedCache != nil {
-		if err := s.tempUnschedCache.DeleteTempUnsched(ctx, accountID); err != nil {
+		if err := deleteTempUnschedCacheAtCurrentGeneration(ctx, s.accountRepo, s.tempUnschedCache, accountID); err != nil {
 			slog.Warn("temp_unsched_cache_delete_failed", "account_id", accountID, "error", err)
 		}
 	}
@@ -2208,7 +2372,7 @@ func (s *RateLimitService) ClearTempUnschedulable(ctx context.Context, accountID
 		return err
 	}
 	if s.tempUnschedCache != nil {
-		if err := s.tempUnschedCache.DeleteTempUnsched(ctx, accountID); err != nil {
+		if err := deleteTempUnschedCacheAtCurrentGeneration(ctx, s.accountRepo, s.tempUnschedCache, accountID); err != nil {
 			slog.Warn("temp_unsched_cache_delete_failed", "account_id", accountID, "error", err)
 		}
 	}
@@ -2253,20 +2417,20 @@ func hasNonEmptyMapValue(extra map[string]any, key string) bool {
 
 func (s *RateLimitService) GetTempUnschedStatus(ctx context.Context, accountID int64) (*TempUnschedState, error) {
 	now := time.Now().Unix()
+	account, err := s.accountRepo.GetByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
 	if s.tempUnschedCache != nil {
 		state, err := s.tempUnschedCache.GetTempUnsched(ctx, accountID)
 		if err != nil {
 			return nil, err
 		}
-		if state != nil && state.UntilUnix > now {
+		if state != nil && state.UntilUnix > now && state.CooldownGeneration == account.CooldownGeneration {
 			return state, nil
 		}
 	}
 
-	account, err := s.accountRepo.GetByID(ctx, accountID)
-	if err != nil {
-		return nil, err
-	}
 	if account.TempUnschedulableUntil == nil {
 		return nil, nil
 	}
@@ -2275,7 +2439,8 @@ func (s *RateLimitService) GetTempUnschedStatus(ctx context.Context, accountID i
 	}
 
 	state := &TempUnschedState{
-		UntilUnix: account.TempUnschedulableUntil.Unix(),
+		UntilUnix:          account.TempUnschedulableUntil.Unix(),
+		CooldownGeneration: account.CooldownGeneration,
 	}
 
 	if account.TempUnschedulableReason != "" {
@@ -2793,13 +2958,14 @@ func (s *RateLimitService) triggerTempUnschedulable(ctx context.Context, account
 	modelScoped := tempUnschedHitUsesModelScope(account, rule, modelKey, statusCode, responseBody)
 
 	state := &TempUnschedState{
-		UntilUnix:       until.Unix(),
-		TriggeredAtUnix: now.Unix(),
-		StatusCode:      statusCode,
-		MatchedKeyword:  matchedKeyword,
-		RuleIndex:       ruleIndex,
-		ErrorMessage:    truncateTempUnschedMessage(responseBody, tempUnschedMessageMaxBytes),
-		Scope:           TempUnschedScopeAccount,
+		UntilUnix:          until.Unix(),
+		CooldownGeneration: account.CooldownGeneration,
+		TriggeredAtUnix:    now.Unix(),
+		StatusCode:         statusCode,
+		MatchedKeyword:     matchedKeyword,
+		RuleIndex:          ruleIndex,
+		ErrorMessage:       truncateTempUnschedMessage(responseBody, tempUnschedMessageMaxBytes),
+		Scope:              TempUnschedScopeAccount,
 	}
 	if modelScoped {
 		state.Scope = TempUnschedScopeModel
@@ -2827,10 +2993,13 @@ func (s *RateLimitService) triggerTempUnschedulable(ctx context.Context, account
 		return true
 	}
 
-	s.notifyAccountSchedulingBlocked(account, until, "temp_unschedulable")
-	if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+	applied, err := s.persistTempUnschedulableCooldown(ctx, account, until, reason, "temp_unschedulable")
+	if err != nil {
 		slog.Warn("temp_unsched_set_failed", "account_id", account.ID, "error", err)
 		return false
+	}
+	if !applied {
+		return true
 	}
 
 	if s.tempUnschedCache != nil {
@@ -2916,12 +3085,13 @@ func (s *RateLimitService) triggerStreamTimeoutTempUnsched(ctx context.Context, 
 	until := now.Add(time.Duration(settings.TempUnschedMinutes) * time.Minute)
 
 	state := &TempUnschedState{
-		UntilUnix:       until.Unix(),
-		TriggeredAtUnix: now.Unix(),
-		StatusCode:      0, // 超时没有状态码
-		MatchedKeyword:  "stream_timeout",
-		RuleIndex:       -1, // 表示系统级规则
-		ErrorMessage:    "Stream data interval timeout for model: " + model,
+		UntilUnix:          until.Unix(),
+		CooldownGeneration: account.CooldownGeneration,
+		TriggeredAtUnix:    now.Unix(),
+		StatusCode:         0, // 超时没有状态码
+		MatchedKeyword:     "stream_timeout",
+		RuleIndex:          -1, // 表示系统级规则
+		ErrorMessage:       "Stream data interval timeout for model: " + model,
 	}
 
 	reason := ""
@@ -2932,10 +3102,13 @@ func (s *RateLimitService) triggerStreamTimeoutTempUnsched(ctx context.Context, 
 		reason = state.ErrorMessage
 	}
 
-	s.notifyAccountSchedulingBlocked(account, until, "stream_timeout_temp_unschedulable")
-	if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+	applied, err := s.persistTempUnschedulableCooldown(ctx, account, until, reason, "stream_timeout_temp_unschedulable")
+	if err != nil {
 		slog.Warn("stream_timeout_set_temp_unsched_failed", "account_id", account.ID, "error", err)
 		return false
+	}
+	if !applied {
+		return true
 	}
 
 	if s.tempUnschedCache != nil {

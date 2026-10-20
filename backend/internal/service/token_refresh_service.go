@@ -1123,13 +1123,20 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 		return lastErr
 	}
 
-	s.notifyAccountSchedulingBlocked(account, until, "token_refresh_retry_exhausted")
-	if setErr := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); setErr != nil {
+	applied, setErr := setTempUnschedulableWithCooldownGeneration(ctx, s.accountRepo, account, until, reason)
+	if setErr != nil {
 		slog.Warn("token_refresh.set_temp_unschedulable_failed",
 			"account_id", account.ID,
 			"error", setErr,
 		)
+	} else if !applied {
+		slog.Info("token_refresh.temp_unschedulable_skipped_stale_cooldown",
+			"account_id", account.ID,
+			"cooldown_generation", account.CooldownGeneration,
+		)
+		return errRefreshSkipped
 	} else {
+		s.notifyAccountSchedulingBlocked(account, until, "token_refresh_retry_exhausted")
 		slog.Info("token_refresh.temp_unschedulable_set",
 			"account_id", account.ID,
 			"until", until.Format(time.RFC3339),
@@ -1187,7 +1194,7 @@ func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *A
 		}
 		// 同步清除 Redis 缓存，避免调度器读到过期的临时不可调度状态
 		if s.tempUnschedCache != nil {
-			if clearErr := s.tempUnschedCache.DeleteTempUnsched(ctx, account.ID); clearErr != nil {
+			if clearErr := deleteTempUnschedCacheAtCurrentGeneration(ctx, s.accountRepo, s.tempUnschedCache, account.ID); clearErr != nil {
 				slog.Warn("token_refresh.clear_temp_unsched_cache_failed",
 					"account_id", account.ID,
 					"error", clearErr,

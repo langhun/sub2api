@@ -2325,6 +2325,8 @@ type AccountMutation struct {
 	rate_limited_at             *time.Time
 	rate_limit_reset_at         *time.Time
 	overload_until              *time.Time
+	cooldown_generation         *int64
+	addcooldown_generation      *int64
 	temp_unschedulable_until    *time.Time
 	temp_unschedulable_reason   *string
 	session_window_start        *time.Time
@@ -3557,6 +3559,62 @@ func (m *AccountMutation) ResetOverloadUntil() {
 	delete(m.clearedFields, account.FieldOverloadUntil)
 }
 
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (m *AccountMutation) SetCooldownGeneration(i int64) {
+	m.cooldown_generation = &i
+	m.addcooldown_generation = nil
+}
+
+// CooldownGeneration returns the value of the "cooldown_generation" field in the mutation.
+func (m *AccountMutation) CooldownGeneration() (r int64, exists bool) {
+	v := m.cooldown_generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCooldownGeneration returns the old "cooldown_generation" field's value of the Account entity.
+// If the Account object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AccountMutation) OldCooldownGeneration(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCooldownGeneration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCooldownGeneration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCooldownGeneration: %w", err)
+	}
+	return oldValue.CooldownGeneration, nil
+}
+
+// AddCooldownGeneration adds i to the "cooldown_generation" field.
+func (m *AccountMutation) AddCooldownGeneration(i int64) {
+	if m.addcooldown_generation != nil {
+		*m.addcooldown_generation += i
+	} else {
+		m.addcooldown_generation = &i
+	}
+}
+
+// AddedCooldownGeneration returns the value that was added to the "cooldown_generation" field in this mutation.
+func (m *AccountMutation) AddedCooldownGeneration() (r int64, exists bool) {
+	v := m.addcooldown_generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCooldownGeneration resets all changes to the "cooldown_generation" field.
+func (m *AccountMutation) ResetCooldownGeneration() {
+	m.cooldown_generation = nil
+	m.addcooldown_generation = nil
+}
+
 // SetTempUnschedulableUntil sets the "temp_unschedulable_until" field.
 func (m *AccountMutation) SetTempUnschedulableUntil(t time.Time) {
 	m.temp_unschedulable_until = &t
@@ -4150,7 +4208,7 @@ func (m *AccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AccountMutation) Fields() []string {
-	fields := make([]string, 0, 31)
+	fields := make([]string, 0, 32)
 	if m.created_at != nil {
 		fields = append(fields, account.FieldCreatedAt)
 	}
@@ -4222,6 +4280,9 @@ func (m *AccountMutation) Fields() []string {
 	}
 	if m.overload_until != nil {
 		fields = append(fields, account.FieldOverloadUntil)
+	}
+	if m.cooldown_generation != nil {
+		fields = append(fields, account.FieldCooldownGeneration)
 	}
 	if m.temp_unschedulable_until != nil {
 		fields = append(fields, account.FieldTempUnschedulableUntil)
@@ -4300,6 +4361,8 @@ func (m *AccountMutation) Field(name string) (ent.Value, bool) {
 		return m.RateLimitResetAt()
 	case account.FieldOverloadUntil:
 		return m.OverloadUntil()
+	case account.FieldCooldownGeneration:
+		return m.CooldownGeneration()
 	case account.FieldTempUnschedulableUntil:
 		return m.TempUnschedulableUntil()
 	case account.FieldTempUnschedulableReason:
@@ -4371,6 +4434,8 @@ func (m *AccountMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldRateLimitResetAt(ctx)
 	case account.FieldOverloadUntil:
 		return m.OldOverloadUntil(ctx)
+	case account.FieldCooldownGeneration:
+		return m.OldCooldownGeneration(ctx)
 	case account.FieldTempUnschedulableUntil:
 		return m.OldTempUnschedulableUntil(ctx)
 	case account.FieldTempUnschedulableReason:
@@ -4562,6 +4627,13 @@ func (m *AccountMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetOverloadUntil(v)
 		return nil
+	case account.FieldCooldownGeneration:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCooldownGeneration(v)
+		return nil
 	case account.FieldTempUnschedulableUntil:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -4634,6 +4706,9 @@ func (m *AccountMutation) AddedFields() []string {
 	if m.addrate_multiplier != nil {
 		fields = append(fields, account.FieldRateMultiplier)
 	}
+	if m.addcooldown_generation != nil {
+		fields = append(fields, account.FieldCooldownGeneration)
+	}
 	return fields
 }
 
@@ -4652,6 +4727,8 @@ func (m *AccountMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedPriority()
 	case account.FieldRateMultiplier:
 		return m.AddedRateMultiplier()
+	case account.FieldCooldownGeneration:
+		return m.AddedCooldownGeneration()
 	}
 	return nil, false
 }
@@ -4695,6 +4772,13 @@ func (m *AccountMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddRateMultiplier(v)
+		return nil
+	case account.FieldCooldownGeneration:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCooldownGeneration(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Account numeric field %s", name)
@@ -4899,6 +4983,9 @@ func (m *AccountMutation) ResetField(name string) error {
 		return nil
 	case account.FieldOverloadUntil:
 		m.ResetOverloadUntil()
+		return nil
+	case account.FieldCooldownGeneration:
+		m.ResetCooldownGeneration()
 		return nil
 	case account.FieldTempUnschedulableUntil:
 		m.ResetTempUnschedulableUntil()

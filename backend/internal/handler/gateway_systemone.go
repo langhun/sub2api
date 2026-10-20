@@ -169,11 +169,19 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "No available accounts")
 				return
 			}
-			accountRelease, err = h.concurrencyHelper.AcquireAccountSlotWithWaitTimeout(c, account.ID, selection.WaitPlan.MaxConcurrency, selection.WaitPlan.Timeout, false, &streamStarted)
+			var schedulable bool
+			accountRelease, account, schedulable, err = h.acquireGatewayAccountSlotWithWait(c, selection, false, &streamStarted, model)
 			if err != nil {
-				reqLog.Warn("systemone.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				reqLog.Warn("systemone.account_slot_acquire_failed", zap.Int64("account_id", selection.Account.ID), zap.Error(err))
 				h.handleConcurrencyError(c, err, "account", false)
 				return
+			}
+			if !schedulable {
+				if accountRelease != nil {
+					accountRelease()
+				}
+				fs.FailedAccountIDs[account.ID] = struct{}{}
+				continue
 			}
 		}
 		// 准入终检：与其他网关入口一致，利润控制否决的账号不得承接本次请求。
@@ -206,7 +214,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		if forwardErr != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(forwardErr, &failoverErr) {
-				switch fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr) {
+				switch fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr, account.CooldownGeneration) {
 				case FailoverContinue:
 					reqLog.Warn("systemone.upstream_failover_switching",
 						zap.Int64("account_id", account.ID),

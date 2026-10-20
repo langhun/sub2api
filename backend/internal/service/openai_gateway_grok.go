@@ -1851,22 +1851,19 @@ func clearGrokRateLimitAfterRecovery(ctx context.Context, repo AccountRepository
 	}
 }
 
-func persistGrokRateLimit(ctx context.Context, repo AccountRepository, account *Account, resetAt time.Time) {
+func persistGrokRateLimit(ctx context.Context, repo AccountRepository, account *Account, resetAt time.Time) bool {
 	if repo == nil || account == nil || account.ID <= 0 {
-		return
+		return false
 	}
 	resetAt = normalizeGrokRateLimitResetAt(account, resetAt, time.Now())
 	stateCtx, cancel := openAIAccountStateContext(ctx)
 	defer cancel()
-	var err error
-	if extendingRepo, ok := repo.(grokRateLimitExtendingRepository); ok {
-		err = extendingRepo.SetRateLimitedIfLater(stateCtx, account.ID, resetAt)
-	} else {
-		err = repo.SetRateLimited(stateCtx, account.ID, resetAt)
-	}
+	applied, err := setRateLimitedIfLaterWithCooldownGeneration(stateCtx, repo, account, resetAt)
 	if err != nil {
 		slog.Warn("persist_grok_rate_limit_failed", "account_id", account.ID, "reset_at", resetAt.UTC(), "error", err)
+		return false
 	}
+	return applied
 }
 
 func (s *OpenAIGatewayService) rateLimitGrok(ctx context.Context, account *Account, resetAt time.Time) {
@@ -1880,8 +1877,9 @@ func (s *OpenAIGatewayService) rateLimitGrok(ctx context.Context, account *Accou
 	if account.TempUnschedulableUntil != nil && account.TempUnschedulableUntil.After(runtimeUntil) {
 		runtimeUntil = *account.TempUnschedulableUntil
 	}
-	s.BlockAccountScheduling(account, runtimeUntil, "429")
-	persistGrokRateLimit(ctx, s.accountRepo, account, resetAt)
+	if persistGrokRateLimit(ctx, s.accountRepo, account, resetAt) {
+		s.BlockAccountScheduling(account, runtimeUntil, "429")
+	}
 
 	// Propagate a short team+model cool so sibling OAuth accounts on the same
 	// xAI team skip the hot model without waiting for each to hit 429 alone.
@@ -2110,10 +2108,13 @@ func (s *OpenAIGatewayService) tempUnscheduleGrok(ctx context.Context, account *
 	if account.TempUnschedulableUntil != nil && account.TempUnschedulableUntil.After(until) {
 		until = *account.TempUnschedulableUntil
 	}
-	s.BlockAccountScheduling(account, until, reason)
 	if s.accountRepo != nil {
 		stateCtx, cancel := openAIAccountStateContext(ctx)
 		defer cancel()
-		_ = s.accountRepo.SetTempUnschedulable(stateCtx, account.ID, until, reason)
+		applied, err := setTempUnschedulableWithCooldownGeneration(stateCtx, s.accountRepo, account, until, reason)
+		if !applied || err != nil {
+			return
+		}
 	}
+	s.BlockAccountScheduling(account, until, reason)
 }

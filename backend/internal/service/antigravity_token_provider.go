@@ -198,7 +198,8 @@ func (p *AntigravityTokenProvider) markTempUnschedulable(account *Account, refre
 	until := now.Add(tokenRefreshTempUnschedDuration)
 	reason := "token refresh failed on request path: " + refreshErr.Error()
 	bgCtx := context.Background()
-	if err := p.accountRepo.SetTempUnschedulable(bgCtx, account.ID, until, reason); err != nil {
+	applied, err := setTempUnschedulableWithCooldownGeneration(bgCtx, p.accountRepo, account, until, reason)
+	if err != nil || !applied {
 		slog.Warn("antigravity_token_provider.set_temp_unschedulable_failed",
 			"account_id", account.ID,
 			"error", err,
@@ -213,9 +214,10 @@ func (p *AntigravityTokenProvider) markTempUnschedulable(account *Account, refre
 	// 同步写 Redis 缓存，调度器立即生效
 	if p.tempUnschedCache != nil {
 		state := &TempUnschedState{
-			UntilUnix:       until.Unix(),
-			TriggeredAtUnix: now.Unix(),
-			ErrorMessage:    reason,
+			UntilUnix:          until.Unix(),
+			CooldownGeneration: account.CooldownGeneration,
+			TriggeredAtUnix:    now.Unix(),
+			ErrorMessage:       reason,
 		}
 		if err := p.tempUnschedCache.SetTempUnsched(bgCtx, account.ID, state); err != nil {
 			slog.Warn("antigravity_token_provider.temp_unsched_cache_set_failed",

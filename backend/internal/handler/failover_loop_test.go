@@ -27,7 +27,7 @@ type tempUnscheduleCall struct {
 	failoverErr *service.UpstreamFailoverError
 }
 
-func (m *mockTempUnscheduler) TempUnscheduleRetryableError(_ context.Context, accountID int64, failoverErr *service.UpstreamFailoverError) {
+func (m *mockTempUnscheduler) TempUnscheduleRetryableError(_ context.Context, accountID, _ int64, failoverErr *service.UpstreamFailoverError) {
 	m.calls = append(m.calls, tempUnscheduleCall{accountID: accountID, failoverErr: failoverErr})
 }
 

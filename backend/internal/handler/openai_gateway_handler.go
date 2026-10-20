@@ -738,6 +738,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			if lastFailoverErr != nil {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+			} else if selectionExhaustedWithoutUpstreamError(failedAccountIDs, lastFailoverErr) {
+				markOpsRoutingCapacityLimited(c)
+				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable", streamStarted)
 			} else {
 				h.handleFailoverExhaustedSimple(c, 502, streamStarted)
 			}
@@ -827,7 +830,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, forwardModel)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, service.OpenAIAccountRecheckOptions{Platform: requestPlatform, RequiredCapability: requiredCapability, RequireCompact: requireCompact}, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
 			// 否决次数达上限则直接终止，避免排队抢槽后才终检的延迟放大。
@@ -1491,6 +1494,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				}
 				if lastFailoverErr != nil {
 					h.handleAnthropicFailoverExhausted(c, lastFailoverErr, streamStarted)
+				} else if selectionExhaustedWithoutUpstreamError(failedAccountIDs, lastFailoverErr) {
+					markOpsRoutingCapacityLimited(c)
+					h.anthropicStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable", streamStarted)
 				} else {
 					h.anthropicStreamingAwareError(c, http.StatusBadGateway, "api_error", "Upstream request failed", streamStarted)
 				}
@@ -1544,7 +1550,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		_ = scheduleDecision
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, forwardModel)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, service.OpenAIAccountRecheckOptions{Platform: requestPlatform, RequiredCapability: service.OpenAIEndpointCapabilityChatCompletions}, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
 			// 否决次数达上限则直接终止，避免排队抢槽后才终检的延迟放大。
@@ -2474,7 +2480,21 @@ func (h *OpenAIGatewayHandler) acquireResponsesAccountSlot(
 	reqLog *zap.Logger,
 	schedulerModel ...string,
 ) (func(), openAISlotAcquireResult) {
-	return h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil, schedulerModel...)
+	return h.acquireResponsesAccountSlotWithContract(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, service.OpenAIAccountRecheckOptions{}, schedulerModel...)
+}
+
+func (h *OpenAIGatewayHandler) acquireResponsesAccountSlotWithContract(
+	c *gin.Context,
+	groupID *int64,
+	sessionHash string,
+	selection *service.AccountSelectionResult,
+	reqStream bool,
+	streamStarted *bool,
+	reqLog *zap.Logger,
+	contract service.OpenAIAccountRecheckOptions,
+	schedulerModel ...string,
+) (func(), openAISlotAcquireResult) {
+	return h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil, contract, schedulerModel...)
 }
 
 type openAISlotErrorWriter func(status int, errType, code, message string)
@@ -2491,6 +2511,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	streamStarted *bool,
 	reqLog *zap.Logger,
 	writeError openAISlotErrorWriter,
+	admissionContract service.OpenAIAccountRecheckOptions,
 	schedulerModel ...string,
 ) (func(), openAISlotAcquireResult) {
 	if writeError == nil {
@@ -2508,7 +2529,70 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	// 门只存在于调度栈的局部 ctx，必须经选号结果重放到本函数的 ctx 上。
 	ctx := service.ContextWithSelectionProfitGate(c.Request.Context(), selection)
 	account := selection.Account
+	recheckAdmission := func(current *service.Account, model string) (*service.Account, bool) {
+		apiKey, _ := middleware2.GetAPIKeyFromContext(c)
+		contract := admissionContract
+		// Keep the legacy single-group terminal check when the caller did not
+		// provide an explicit contract. Smart-routing requests still fall
+		// through to the strict group/platform/capability check below, even
+		// when their route state had to supply the contract fields.
+		state := service.SmartRoutingStateFromContext(ctx)
+		if state == nil || !state.SmartRoutingActive {
+			if contract == (service.OpenAIAccountRecheckOptions{}) {
+				latest, ok, err := h.gatewayService.RecheckAccountSchedulableLatest(ctx, current, model)
+				if err != nil {
+					reqLog.Warn("openai.account_slot_schedulability_recheck_failed", zap.Int64("account_id", current.ID), zap.Error(err))
+					return current, false
+				}
+				return latest, ok
+			}
+		}
+		// Explicit endpoint contracts use the strict final check. The legacy
+		// no-contract path returned above keeps ordinary test doubles and
+		// scheduler snapshots that lack relation metadata compatible with the
+		// established single-group behavior.
+		if contract.GroupID == nil && state != nil && state.SmartRoutingActive {
+			contract.GroupID = groupID
+		}
+		if contract.Platform == "" {
+			contract.Platform = openAICompatibleRequestPlatform(ctx, apiKey)
+		}
+		if platform, ok := service.ResolvedTargetPlatformFromContext(ctx); ok && contract.Platform == "" {
+			contract.Platform = service.NormalizeOpenAICompatiblePlatform(platform)
+		}
+		if state != nil {
+			if contract.RequiredCapability == "" {
+				contract.RequiredCapability = state.RequiredOpenAICapability
+			}
+			if contract.RequiredImageCapability == "" {
+				contract.RequiredImageCapability = state.RequiredOpenAIImageCapability
+			}
+			contract.RequireCompact = contract.RequireCompact || state.RequireCompact
+		}
+		if contract.RequiredCapability == "" {
+			contract.RequiredCapability = service.OpenAIEndpointCapabilityChatCompletions
+		}
+		latest, ok, err := h.gatewayService.RecheckAccountSchedulableLatest(ctx, current, model, contract)
+		if err != nil {
+			reqLog.Warn("openai.account_slot_contract_recheck_failed", zap.Int64("account_id", current.ID), zap.Error(err))
+			return current, false
+		}
+		return latest, ok
+	}
 	if selection.Acquired {
+		requestedModel := service.OpenAIForwardModelFromContext(ctx)
+		if len(schedulerModel) > 0 {
+			requestedModel = strings.TrimSpace(schedulerModel[0])
+		}
+		latestSchedulable, schedulable := recheckAdmission(account, requestedModel)
+		if !schedulable {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			return nil, openAISlotAcquireUnschedulable
+		}
+		account = latestSchedulable
+		selection.Account = latestSchedulable
 		latest, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(ctx, account)
 		if vetoed {
 			if selection.ReleaseFunc != nil {
@@ -2548,6 +2632,19 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		return nil, openAISlotAcquireFailed
 	}
 	if fastAcquired {
+		requestedModel := service.OpenAIForwardModelFromContext(ctx)
+		if len(schedulerModel) > 0 {
+			requestedModel = strings.TrimSpace(schedulerModel[0])
+		}
+		latestSchedulable, schedulable := recheckAdmission(account, requestedModel)
+		if !schedulable {
+			if fastReleaseFunc != nil {
+				fastReleaseFunc()
+			}
+			return nil, openAISlotAcquireUnschedulable
+		}
+		account = latestSchedulable
+		selection.Account = latestSchedulable
 		// 分组利润控制：快速抢槽成功后终检。选号与抢槽之间账号
 		// 倍率可能刷新，越线则释放槽位交由调用方排除重选，不绑定粘连。
 		latest, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(ctx, account)
@@ -2566,9 +2663,11 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		return wrapReleaseOnDone(ctx, fastReleaseFunc), openAISlotAcquireOK
 	}
 
-	canWait, waitErr := h.concurrencyHelper.IncrementAccountWaitCount(ctx, account.ID, selection.WaitPlan.MaxWaiting)
+	canWait, waitErr := h.concurrencyHelper.concurrencyService.IncrementAccountWaitCountStrict(ctx, account.ID, selection.WaitPlan.MaxWaiting)
 	if waitErr != nil {
 		reqLog.Warn("openai.account_wait_counter_increment_failed", zap.Int64("account_id", account.ID), zap.Error(waitErr))
+		writeError(http.StatusServiceUnavailable, "api_error", "", "Account wait queue is temporarily unavailable")
+		return nil, openAISlotAcquireFailed
 	} else if !canWait {
 		if retrySmartRoutingCapacity(c, nil, account.ID) {
 			return nil, openAISlotAcquireRouteRetry
@@ -2617,17 +2716,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		// context cannot skip a model-scoped cooldown during WaitPlan recheck.
 		requestedModel = strings.TrimSpace(schedulerModel[0])
 	}
-	latestSchedulable, schedulable, recheckErr := h.gatewayService.RecheckAccountSchedulableLatest(ctx, account, requestedModel)
-	if recheckErr != nil {
-		if accountReleaseFunc != nil {
-			accountReleaseFunc()
-		}
-		reqLog.Warn("openai.account_slot_schedulability_recheck_failed",
-			zap.Int64("account_id", account.ID),
-			zap.Error(recheckErr),
-		)
-		return nil, openAISlotAcquireUnschedulable
-	}
+	latestSchedulable, schedulable := recheckAdmission(account, requestedModel)
 	if !schedulable {
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
@@ -3789,19 +3878,22 @@ func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, tas
 	if task == nil {
 		return
 	}
-	task, abandon := wrapUsageRecordTaskContext(parent, task)
+	task, _ = wrapUsageRecordTaskContext(parent, task)
 	if h.usageRecordWorkerPool != nil {
 		if mode := h.usageRecordWorkerPool.Submit(task); mode != service.UsageRecordSubmitModeDroppedStopped {
 			if mode.Dropped() {
-				abandon()
+				logger.L().With(
+					zap.String("component", "handler.openai_gateway.responses"),
+				).Warn("openai.usage_record_task_overflow_sync_fallback")
+			} else {
+				return
 			}
-			return
+		} else {
+			// 池已停止（进程关停窗口）：计费任务不能静默丢失，降级为内联同步执行。
+			logger.L().With(
+				zap.String("component", "handler.openai_gateway.responses"),
+			).Warn("openai.usage_record_task_stopped_sync_fallback")
 		}
-		// 池已停止（进程关停窗口）：计费任务不能静默丢失，降级为内联同步执行。
-		// 显式配置的 drop/sample 溢出丢弃仍按配置语义保留。
-		logger.L().With(
-			zap.String("component", "handler.openai_gateway.responses"),
-		).Warn("openai.usage_record_task_stopped_sync_fallback")
 	}
 	// 回退路径：worker 池未注入或已停止时同步执行，避免退回到无界 goroutine 模式。
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

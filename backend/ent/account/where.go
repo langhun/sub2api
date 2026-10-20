@@ -165,6 +165,11 @@ func OverloadUntil(v time.Time) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldOverloadUntil, v))
 }
 
+// CooldownGeneration applies equality check predicate on the "cooldown_generation" field. It's identical to CooldownGenerationEQ.
+func CooldownGeneration(v int64) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldCooldownGeneration, v))
+}
+
 // TempUnschedulableUntil applies equality check predicate on the "temp_unschedulable_until" field. It's identical to TempUnschedulableUntilEQ.
 func TempUnschedulableUntil(v time.Time) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldTempUnschedulableUntil, v))
@@ -1253,6 +1258,46 @@ func OverloadUntilIsNil() predicate.Account {
 // OverloadUntilNotNil applies the NotNil predicate on the "overload_until" field.
 func OverloadUntilNotNil() predicate.Account {
 	return predicate.Account(sql.FieldNotNull(FieldOverloadUntil))
+}
+
+// CooldownGenerationEQ applies the EQ predicate on the "cooldown_generation" field.
+func CooldownGenerationEQ(v int64) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldCooldownGeneration, v))
+}
+
+// CooldownGenerationNEQ applies the NEQ predicate on the "cooldown_generation" field.
+func CooldownGenerationNEQ(v int64) predicate.Account {
+	return predicate.Account(sql.FieldNEQ(FieldCooldownGeneration, v))
+}
+
+// CooldownGenerationIn applies the In predicate on the "cooldown_generation" field.
+func CooldownGenerationIn(vs ...int64) predicate.Account {
+	return predicate.Account(sql.FieldIn(FieldCooldownGeneration, vs...))
+}
+
+// CooldownGenerationNotIn applies the NotIn predicate on the "cooldown_generation" field.
+func CooldownGenerationNotIn(vs ...int64) predicate.Account {
+	return predicate.Account(sql.FieldNotIn(FieldCooldownGeneration, vs...))
+}
+
+// CooldownGenerationGT applies the GT predicate on the "cooldown_generation" field.
+func CooldownGenerationGT(v int64) predicate.Account {
+	return predicate.Account(sql.FieldGT(FieldCooldownGeneration, v))
+}
+
+// CooldownGenerationGTE applies the GTE predicate on the "cooldown_generation" field.
+func CooldownGenerationGTE(v int64) predicate.Account {
+	return predicate.Account(sql.FieldGTE(FieldCooldownGeneration, v))
+}
+
+// CooldownGenerationLT applies the LT predicate on the "cooldown_generation" field.
+func CooldownGenerationLT(v int64) predicate.Account {
+	return predicate.Account(sql.FieldLT(FieldCooldownGeneration, v))
+}
+
+// CooldownGenerationLTE applies the LTE predicate on the "cooldown_generation" field.
+func CooldownGenerationLTE(v int64) predicate.Account {
+	return predicate.Account(sql.FieldLTE(FieldCooldownGeneration, v))
 }
 
 // TempUnschedulableUntilEQ applies the EQ predicate on the "temp_unschedulable_until" field.

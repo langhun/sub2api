@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/tidwall/gjson"
 	"io"
@@ -18,6 +19,58 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestHandleResponsesStreamingResponse_UpstreamErrorEventBeforeOutputFailsOver(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_responses_error_event"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: error`,
+			`data: {"type":"error","error":{"type":"overloaded_error","message":"upstream overloaded"}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesStreamingResponse(
+		resp, c, "gpt-5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.True(t, errors.As(err, &failoverErr))
+	require.Equal(t, 529, failoverErr.StatusCode)
+	require.Contains(t, string(failoverErr.ResponseBody), "upstream overloaded")
+	require.Nil(t, result, "a pre-output failover must not submit partial usage")
+	require.Empty(t, rec.Body.String())
+}
+
+func TestHandleResponsesBufferedStreamingResponse_UpstreamErrorEventPreservesUsageAndFailover(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_responses_error_event_buffered"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_error_event_buffered","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","usage":{"input_tokens":11}}}`,
+			``,
+			`event: error`,
+			`data: {"type":"error","error":{"type":"overloaded_error","message":"upstream overloaded"}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesBufferedStreamingResponse(
+		resp, c, "gpt-5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.True(t, errors.As(err, &failoverErr))
+	require.Equal(t, 529, failoverErr.StatusCode)
+	require.Nil(t, result, "buffered failover must not submit partial usage")
+	require.Empty(t, rec.Body.String())
+}
 
 func TestAdaptResponsesClientToolsForAnthropic_FlattensNamespace(t *testing.T) {
 	t.Parallel()
@@ -260,6 +313,9 @@ func TestHandleResponsesBufferedStreamingResponse_PreservesMessageStartCacheUsag
 			`event: message_delta`,
 			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
 			``,
+			`event: message_stop`,
+			`data: {"type":"message_stop"}`,
+			``,
 		}, "\n"))),
 	}
 
@@ -388,6 +444,12 @@ func TestHandleResponsesStreamingResponse_NormalizesTerminalUsage(t *testing.T) 
 				resp := &http.Response{Body: io.NopCloser(strings.NewReader(strings.Join(lines, "\n")))}
 
 				result, err := (&GatewayService{}).handleResponsesStreamingResponse(resp, c, "k3", "k3", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+				if terminal == "eof" {
+					require.ErrorContains(t, err, "missing terminal event")
+					require.NotNil(t, result)
+					require.NotContains(t, rec.Body.String(), "event: response.completed")
+					return
+				}
 				require.NoError(t, err)
 				require.Equal(t, tt.wantInput, result.Usage.InputTokens)
 				require.Equal(t, tt.wantCached, result.Usage.CacheReadInputTokens)
@@ -517,6 +579,9 @@ func TestHandleResponsesBufferedStreamingResponse_CompactSSEFormat(t *testing.T)
 			`event:message_delta`,
 			`data:{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
 			``,
+			`event:message_stop`,
+			`data:{"type":"message_stop"}`,
+			``,
 		}, "\n"))),
 	}
 
@@ -561,6 +626,148 @@ func TestHandleResponsesStreamingResponse_CompactSSEFormat(t *testing.T) {
 	require.Equal(t, 15, result.Usage.InputTokens)
 	require.Equal(t, 6, result.Usage.OutputTokens)
 	require.Contains(t, rec.Body.String(), `response.completed`)
+}
+
+func TestHandleResponsesBufferedStreamingResponse_MissingTerminalReturnsPartialUsageError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_missing_terminal_buffered"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_missing_terminal_buffered","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":12}}}`,
+			``,
+			`event: message_delta`,
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesBufferedStreamingResponse(
+		resp,
+		c,
+		"claude-sonnet-4.5",
+		"claude-sonnet-4.5",
+		nil,
+		time.Now(),
+		apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Nil(t, result, "buffered failover must not submit partial usage")
+	require.Empty(t, rec.Body.String(), "buffered conversion must not emit a success response for an incomplete stream")
+}
+
+func TestHandleResponsesBufferedStreamingResponse_ReadErrorReturnsPartialUsageError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_read_error_buffered"}},
+		Body: &streamReadCloser{
+			payload: []byte(strings.Join([]string{
+				`event: message_start`,
+				`data: {"type":"message_start","message":{"id":"msg_read_error_buffered","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":13}}}`,
+				``,
+				`event: message_delta`,
+				`data: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":8}}`,
+				``,
+			}, "\n")),
+			err: io.ErrUnexpectedEOF,
+		},
+	}
+
+	result, err := (&GatewayService{}).handleResponsesBufferedStreamingResponse(
+		resp,
+		c,
+		"claude-sonnet-4.5",
+		"claude-sonnet-4.5",
+		nil,
+		time.Now(),
+		apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Nil(t, result, "buffered failover must not submit partial usage")
+	require.Empty(t, rec.Body.String(), "buffered conversion must not emit a success response after a read error")
+}
+
+func TestHandleResponsesStreamingResponse_MissingTerminalDoesNotSynthesizeCompleted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_missing_terminal_stream"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_missing_terminal_stream","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":14}}}`,
+			``,
+			`event: message_delta`,
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesStreamingResponse(
+		resp,
+		c,
+		"claude-sonnet-4.5",
+		"claude-sonnet-4.5",
+		nil,
+		time.Now(),
+		apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "missing terminal event")
+	require.NotNil(t, result)
+	require.Equal(t, 14, result.Usage.InputTokens)
+	require.Equal(t, 9, result.Usage.OutputTokens)
+	require.NotContains(t, rec.Body.String(), "event: response.completed")
+	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
+}
+
+func TestHandleResponsesStreamingResponse_ReadErrorDoesNotSynthesizeCompleted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_read_error_stream"}},
+		Body: &streamReadCloser{
+			payload: []byte(strings.Join([]string{
+				`event: message_start`,
+				`data: {"type":"message_start","message":{"id":"msg_read_error_stream","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":15}}}`,
+				``,
+				`event: message_delta`,
+				`data: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":10}}`,
+				``,
+			}, "\n")),
+			err: io.ErrUnexpectedEOF,
+		},
+	}
+
+	result, err := (&GatewayService{}).handleResponsesStreamingResponse(
+		resp,
+		c,
+		"claude-sonnet-4.5",
+		"claude-sonnet-4.5",
+		nil,
+		time.Now(),
+		apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "stream read error")
+	require.NotNil(t, result)
+	require.Equal(t, 15, result.Usage.InputTokens)
+	require.Equal(t, 10, result.Usage.OutputTokens)
+	require.NotContains(t, rec.Body.String(), "event: response.completed")
+	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
 }
 
 func TestClaude55ResponsesSignedThinkingBufferedAndStreamed(t *testing.T) {

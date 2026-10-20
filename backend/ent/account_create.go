@@ -321,6 +321,20 @@ func (_c *AccountCreate) SetNillableOverloadUntil(v *time.Time) *AccountCreate {
 	return _c
 }
 
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (_c *AccountCreate) SetCooldownGeneration(v int64) *AccountCreate {
+	_c.mutation.SetCooldownGeneration(v)
+	return _c
+}
+
+// SetNillableCooldownGeneration sets the "cooldown_generation" field if the given value is not nil.
+func (_c *AccountCreate) SetNillableCooldownGeneration(v *int64) *AccountCreate {
+	if v != nil {
+		_c.SetCooldownGeneration(*v)
+	}
+	return _c
+}
+
 // SetTempUnschedulableUntil sets the "temp_unschedulable_until" field.
 func (_c *AccountCreate) SetTempUnschedulableUntil(v time.Time) *AccountCreate {
 	_c.mutation.SetTempUnschedulableUntil(v)
@@ -577,6 +591,10 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultSchedulable
 		_c.mutation.SetSchedulable(v)
 	}
+	if _, ok := _c.mutation.CooldownGeneration(); !ok {
+		v := account.DefaultCooldownGeneration
+		_c.mutation.SetCooldownGeneration(v)
+	}
 	if _, ok := _c.mutation.QuotaDimension(); !ok {
 		v := account.DefaultQuotaDimension
 		_c.mutation.SetQuotaDimension(v)
@@ -644,6 +662,9 @@ func (_c *AccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.Schedulable(); !ok {
 		return &ValidationError{Name: "schedulable", err: errors.New(`ent: missing required field "Account.schedulable"`)}
+	}
+	if _, ok := _c.mutation.CooldownGeneration(); !ok {
+		return &ValidationError{Name: "cooldown_generation", err: errors.New(`ent: missing required field "Account.cooldown_generation"`)}
 	}
 	if v, ok := _c.mutation.SessionWindowStatus(); ok {
 		if err := account.SessionWindowStatusValidator(v); err != nil {
@@ -776,6 +797,10 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.OverloadUntil(); ok {
 		_spec.SetField(account.FieldOverloadUntil, field.TypeTime, value)
 		_node.OverloadUntil = &value
+	}
+	if value, ok := _c.mutation.CooldownGeneration(); ok {
+		_spec.SetField(account.FieldCooldownGeneration, field.TypeInt64, value)
+		_node.CooldownGeneration = value
 	}
 	if value, ok := _c.mutation.TempUnschedulableUntil(); ok {
 		_spec.SetField(account.FieldTempUnschedulableUntil, field.TypeTime, value)
@@ -1308,6 +1333,24 @@ func (u *AccountUpsert) UpdateOverloadUntil() *AccountUpsert {
 // ClearOverloadUntil clears the value of the "overload_until" field.
 func (u *AccountUpsert) ClearOverloadUntil() *AccountUpsert {
 	u.SetNull(account.FieldOverloadUntil)
+	return u
+}
+
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (u *AccountUpsert) SetCooldownGeneration(v int64) *AccountUpsert {
+	u.Set(account.FieldCooldownGeneration, v)
+	return u
+}
+
+// UpdateCooldownGeneration sets the "cooldown_generation" field to the value that was provided on create.
+func (u *AccountUpsert) UpdateCooldownGeneration() *AccountUpsert {
+	u.SetExcluded(account.FieldCooldownGeneration)
+	return u
+}
+
+// AddCooldownGeneration adds v to the "cooldown_generation" field.
+func (u *AccountUpsert) AddCooldownGeneration(v int64) *AccountUpsert {
+	u.Add(account.FieldCooldownGeneration, v)
 	return u
 }
 
@@ -1907,6 +1950,27 @@ func (u *AccountUpsertOne) UpdateOverloadUntil() *AccountUpsertOne {
 func (u *AccountUpsertOne) ClearOverloadUntil() *AccountUpsertOne {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearOverloadUntil()
+	})
+}
+
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (u *AccountUpsertOne) SetCooldownGeneration(v int64) *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetCooldownGeneration(v)
+	})
+}
+
+// AddCooldownGeneration adds v to the "cooldown_generation" field.
+func (u *AccountUpsertOne) AddCooldownGeneration(v int64) *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.AddCooldownGeneration(v)
+	})
+}
+
+// UpdateCooldownGeneration sets the "cooldown_generation" field to the value that was provided on create.
+func (u *AccountUpsertOne) UpdateCooldownGeneration() *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateCooldownGeneration()
 	})
 }
 
@@ -2692,6 +2756,27 @@ func (u *AccountUpsertBulk) UpdateOverloadUntil() *AccountUpsertBulk {
 func (u *AccountUpsertBulk) ClearOverloadUntil() *AccountUpsertBulk {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearOverloadUntil()
+	})
+}
+
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (u *AccountUpsertBulk) SetCooldownGeneration(v int64) *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetCooldownGeneration(v)
+	})
+}
+
+// AddCooldownGeneration adds v to the "cooldown_generation" field.
+func (u *AccountUpsertBulk) AddCooldownGeneration(v int64) *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.AddCooldownGeneration(v)
+	})
+}
+
+// UpdateCooldownGeneration sets the "cooldown_generation" field to the value that was provided on create.
+func (u *AccountUpsertBulk) UpdateCooldownGeneration() *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateCooldownGeneration()
 	})
 }
 

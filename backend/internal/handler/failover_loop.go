@@ -15,7 +15,7 @@ import (
 // TempUnscheduler 用于 HandleFailoverError 中同账号重试耗尽后的临时封禁。
 // GatewayService 隐式实现此接口。
 type TempUnscheduler interface {
-	TempUnscheduleRetryableError(ctx context.Context, accountID int64, failoverErr *service.UpstreamFailoverError)
+	TempUnscheduleRetryableError(ctx context.Context, accountID, cooldownGeneration int64, failoverErr *service.UpstreamFailoverError)
 }
 
 // FailoverAction 表示 failover 错误处理后的下一步动作
@@ -243,6 +243,7 @@ func (s *FailoverState) HandleFailoverError(
 	platform string,
 	retryLimit int,
 	failoverErr *service.UpstreamFailoverError,
+	cooldownGenerations ...int64,
 ) FailoverAction {
 	// 客户端已断开：failover 只会用已取消的 context 重新选号并必然失败，
 	// 不应再被当成账号耗尽处理（误报 502）。
@@ -283,7 +284,11 @@ func (s *FailoverState) HandleFailoverError(
 
 	// 同账号重试用尽，执行临时封禁
 	if failoverErr.RetryableOnSameAccount {
-		gatewayService.TempUnscheduleRetryableError(ctx, accountID, failoverErr)
+		cooldownGeneration := int64(0)
+		if len(cooldownGenerations) > 0 {
+			cooldownGeneration = cooldownGenerations[0]
+		}
+		gatewayService.TempUnscheduleRetryableError(ctx, accountID, cooldownGeneration, failoverErr)
 	}
 
 	// 加入失败列表

@@ -975,6 +975,20 @@ func TrySmartRoutingGroupFailover(ctx context.Context, failoverErr *UpstreamFail
 	if failoverErr != nil && !failoverErr.ShouldRetryNextAccount() {
 		return false
 	}
+	state := SmartRoutingStateFromContext(ctx)
+	if state == nil || !state.SmartRoutingActive || state.NoRoute || state.ContractInvalid || state.ContinuityLocked || state.MainGroupID <= 0 || state.CurrentGroupID <= 0 {
+		return false
+	}
+	state.attemptMu.Lock()
+	maxAttempts := state.SmartRoutingMaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = SmartRoutingDefaultMaxAttempts
+	}
+	budgetExhausted := state.TotalAttempts >= maxAttempts
+	state.attemptMu.Unlock()
+	if budgetExhausted {
+		return false
+	}
 	MarkSmartRoutingGroupExhausted(ctx)
 	return ShouldRetrySmartRoutingGroup(ctx)
 }

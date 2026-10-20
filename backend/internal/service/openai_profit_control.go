@@ -367,19 +367,68 @@ func (s *OpenAIGatewayService) RecheckAccountSchedulableLatest(
 	ctx context.Context,
 	selected *Account,
 	requestedModel string,
+	options ...OpenAIAccountRecheckOptions,
 ) (*Account, bool, error) {
-	if s == nil || s.accountRepo == nil || selected == nil {
+	if s == nil || selected == nil {
 		return selected, false, errors.New("account schedulability recheck is unavailable")
 	}
-	latest, err := s.accountRepo.GetByID(ctx, selected.ID)
-	if err != nil {
-		return nil, false, err
+	if len(options) > 0 && s.accountRepo == nil {
+		return nil, false, errors.New("account repository is unavailable for contract recheck")
+	}
+	latest := selected
+	if s.accountRepo != nil {
+		fresh, err := s.accountRepo.GetByID(ctx, selected.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		latest = fresh
 	}
 	if latest == nil {
 		return nil, false, nil
 	}
-	if !latest.IsSchedulableForModelWithContext(ctx, requestedModel) ||
-		s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel) {
+	if len(options) == 0 {
+		if !latest.IsSchedulableForModelWithContext(ctx, requestedModel) || s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel) {
+			return latest, false, nil
+		}
+		if latest.IsGrok() && (isGrokRequestModelCoolingDown(latest, requestedModel, time.Now()) || len(s.filterGrokFreeQuotaAccountsForOpenAI(ctx, []Account{*latest})) == 0) {
+			return latest, false, nil
+		}
+		return latest, true, nil
+	}
+	var contract OpenAIAccountRecheckOptions
+	contract = options[0]
+	if contract.GroupID == nil {
+		if state := SmartRoutingStateFromContext(ctx); state != nil && state.CurrentGroupID > 0 {
+			groupID := state.CurrentGroupID
+			contract.GroupID = &groupID
+		}
+	}
+	if contract.Platform == "" {
+		if platform, ok := ResolvedTargetPlatformFromContext(ctx); ok {
+			contract.Platform = NormalizeOpenAICompatiblePlatform(platform)
+		} else {
+			contract.Platform = NormalizeOpenAICompatiblePlatform(latest.Platform)
+		}
+	}
+	if state := SmartRoutingStateFromContext(ctx); state != nil {
+		if contract.RequiredCapability == "" {
+			contract.RequiredCapability = state.RequiredOpenAICapability
+		}
+		if !contract.RequireCompact {
+			contract.RequireCompact = state.RequireCompact
+		}
+	}
+	if contract.RequiredCapability == "" {
+		contract.RequiredCapability = OpenAIEndpointCapabilityChatCompletions
+	}
+	if (contract.GroupID != nil && !openAIStickyAccountMatchesGroup(latest, contract.GroupID)) ||
+		(s.openAIGroupRequiresPrivacySet(ctx, contract.GroupID) && !latest.IsPrivacySet()) ||
+		!isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, latest, contract.Platform, requestedModel, contract.RequireCompact, contract.RequiredCapability) ||
+		(contract.RequiredImageCapability != "" && !latest.SupportsOpenAIImageCapability(contract.RequiredImageCapability)) ||
+		!parentHealthyForShadow(latest, s.parentAccountLookup(ctx)) ||
+		s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel) ||
+		s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, latest) ||
+		s.isOpenAIProxyStreamQuarantined(ctx, latest) {
 		return latest, false, nil
 	}
 	if latest.IsGrok() {
@@ -389,6 +438,16 @@ func (s *OpenAIGatewayService) RecheckAccountSchedulableLatest(
 		}
 	}
 	return latest, true, nil
+}
+
+// OpenAIAccountRecheckOptions carries the scheduler contract into the
+// handler-side terminal admission check.
+type OpenAIAccountRecheckOptions struct {
+	GroupID                 *int64
+	Platform                string
+	RequiredCapability      OpenAIEndpointCapability
+	RequiredImageCapability OpenAIImagesCapability
+	RequireCompact          bool
 }
 
 // bindOpenAIStickySessionDuringSelection preserves the official eager binding

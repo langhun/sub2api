@@ -193,6 +193,29 @@ func TestRecheckAccountSchedulableLatestRejectsGrokModelScopedCooldowns(t *testi
 	}
 }
 
+func TestRecheckAccountSchedulableLatestRevalidatesGroupPlatformAndCapability(t *testing.T) {
+	groupID := int64(88)
+	selected := &Account{ID: 44, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, GroupIDs: []int64{groupID}}
+	contract := OpenAIAccountRecheckOptions{GroupID: &groupID, Platform: PlatformOpenAI, RequiredCapability: OpenAIEndpointCapabilityChatCompletions}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Account)
+	}{
+		{name: "group removed", mutate: func(a *Account) { a.GroupIDs = nil }},
+		{name: "platform changed", mutate: func(a *Account) { a.Platform = PlatformGrok }},
+		{name: "capability removed", mutate: func(a *Account) { a.Credentials = map[string]any{"openai_capabilities": []any{"embeddings"}} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			latest := *selected
+			tc.mutate(&latest)
+			svc := &OpenAIGatewayService{accountRepo: &openAIQuotaCooldownRepo{account: &latest}}
+			_, schedulable, err := svc.RecheckAccountSchedulableLatest(context.Background(), selected, "gpt-5", contract)
+			require.NoError(t, err)
+			require.False(t, schedulable)
+		})
+	}
+}
+
 func TestIsOpenAIAccountQuotaExhaustedError(t *testing.T) {
 	tests := []struct {
 		name   string

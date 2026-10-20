@@ -187,6 +187,70 @@ func (r *openAI429SnapshotRepo) SetRateLimited(_ context.Context, id int64, _ ti
 	return nil
 }
 
+type staleCooldownGenerationRepo struct {
+	openAI429SnapshotRepo
+	generationCASCalls int
+}
+
+func (r *staleCooldownGenerationRepo) SetRateLimitedIfCooldownGeneration(
+	_ context.Context,
+	_ int64,
+	expectedGeneration int64,
+	_ time.Time,
+) (bool, error) {
+	r.generationCASCalls++
+	return expectedGeneration == 9, nil
+}
+
+type staleRateLimitIfLaterCooldownRepo struct {
+	openAI429SnapshotRepo
+	generationCASCalls int
+}
+
+func (r *staleRateLimitIfLaterCooldownRepo) SetRateLimitedIfLaterAndCooldownGeneration(
+	_ context.Context,
+	_ int64,
+	_ int64,
+	_ time.Time,
+) (bool, error) {
+	r.generationCASCalls++
+	return false, nil
+}
+
+func TestPersistGrokRateLimitRejectsCooldownAfterAdminClear(t *testing.T) {
+	repo := &staleRateLimitIfLaterCooldownRepo{}
+	account := &Account{ID: 906, CooldownGeneration: 8}
+
+	persisted := persistGrokRateLimit(context.Background(), repo, account, time.Now().Add(time.Minute))
+
+	require.False(t, persisted, "a rejected generation CAS must not be reported as a persisted cooldown")
+	require.Equal(t, 1, repo.generationCASCalls)
+}
+
+func TestHandle429RejectsCooldownFromBeforeAdminClear(t *testing.T) {
+	repo := &staleCooldownGenerationRepo{}
+	service := NewRateLimitService(repo, nil, nil, nil, nil)
+	blocker := &runtimeBlockRecorder{}
+	service.SetAccountRuntimeBlocker(blocker)
+	account := &Account{
+		ID: 905, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		CooldownGeneration: 8,
+	}
+	headers := http.Header{}
+	headers.Set("x-codex-primary-used-percent", "100")
+	headers.Set("x-codex-primary-reset-after-seconds", "604800")
+	headers.Set("x-codex-primary-window-minutes", "10080")
+	headers.Set("x-codex-secondary-used-percent", "20")
+	headers.Set("x-codex-secondary-reset-after-seconds", "3600")
+	headers.Set("x-codex-secondary-window-minutes", "300")
+
+	service.handle429(context.Background(), account, headers, nil)
+
+	require.Equal(t, 1, repo.generationCASCalls, "cooldown writes must use the generation CAS")
+	require.Zero(t, repo.rateLimitedID, "a request using the pre-clear generation must not write the cooldown")
+	require.Empty(t, blocker.accounts, "a rejected stale cooldown must not reinstall a local runtime marker")
+}
+
 func (r *openAI429SnapshotRepo) UpdateExtra(_ context.Context, _ int64, updates map[string]any) error {
 	r.updatedExtra = updates
 	return nil

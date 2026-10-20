@@ -26,6 +26,57 @@ func TestAccountRepository_SetTempUnschedulable_NoRowsAffectedDoesNotWriteOutbox
 	require.NotContains(t, strings.Join(exec.execQueries, "\n"), "scheduler_outbox")
 }
 
+func TestAccountRepository_ClearRateLimitIfObservedUsesCooldownGenerationFence(t *testing.T) {
+	exec := &recordingSQLExecutor{result: rowsAffectedResult(0)}
+	repo := newAccountRepositoryWithSQL(nil, exec, nil)
+	observedLimitedAt := time.Now().Add(-time.Minute).UTC()
+	observedResetAt := time.Now().Add(time.Minute).UTC()
+
+	cleared, err := repo.ClearRateLimitIfObserved(context.Background(), 42, observedLimitedAt, observedResetAt)
+
+	require.NoError(t, err)
+	require.False(t, cleared)
+	require.Len(t, exec.execQueries, 1, "clear and scheduler outbox must share one atomic statement")
+	normalized := normalizeSQLWhitespace(exec.execQueries[0])
+	require.Contains(t, normalized, "cooldown_generation = cooldown_generation + 1")
+	require.Contains(t, normalized, "rate_limited_at = NULL")
+	require.Contains(t, normalized, "rate_limit_reset_at = NULL")
+	require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
+	require.Contains(t, normalized, "rate_limited_at = $2")
+	require.Contains(t, normalized, "rate_limit_reset_at = $3")
+}
+
+func TestAccountRepository_ClearRateLimitUsesAtomicGenerationFence(t *testing.T) {
+	exec := &recordingSQLExecutor{result: rowsAffectedResult(1)}
+	repo := newAccountRepositoryWithSQL(nil, exec, nil)
+
+	err := repo.ClearRateLimit(context.Background(), 42)
+
+	require.NoError(t, err)
+	require.Len(t, exec.execQueries, 1, "cooldown clear and scheduler outbox must share one atomic statement")
+	normalized := normalizeSQLWhitespace(exec.execQueries[0])
+	require.Contains(t, normalized, "cooldown_generation = cooldown_generation + 1")
+	require.Contains(t, normalized, "rate_limited_at = NULL")
+	require.Contains(t, normalized, "rate_limit_reset_at = NULL")
+	require.Contains(t, normalized, "overload_until = NULL")
+	require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
+}
+
+func TestAccountRepository_ClearTempUnschedulableUsesAtomicGenerationFence(t *testing.T) {
+	exec := &recordingSQLExecutor{result: rowsAffectedResult(1)}
+	repo := newAccountRepositoryWithSQL(nil, exec, nil)
+
+	err := repo.ClearTempUnschedulable(context.Background(), 42)
+
+	require.NoError(t, err)
+	require.Len(t, exec.execQueries, 1, "cooldown clear and scheduler outbox must share one atomic statement")
+	normalized := normalizeSQLWhitespace(exec.execQueries[0])
+	require.Contains(t, normalized, "cooldown_generation = cooldown_generation + 1")
+	require.Contains(t, normalized, "temp_unschedulable_until = NULL")
+	require.Contains(t, normalized, "temp_unschedulable_reason = NULL")
+	require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
+}
+
 func TestAccountRepository_ResetQuotaUsedAndClearRateLimitCooldown_NoRowsAffectedReturnsNotFoundWithoutOutbox(t *testing.T) {
 	exec := &recordingSQLExecutor{result: rowsAffectedResult(0)}
 	repo := newAccountRepositoryWithSQL(nil, exec, nil)
@@ -41,8 +92,9 @@ func TestAccountRepository_ResetQuotaUsedAndClearRateLimitCooldown_NoRowsAffecte
 func TestAccountRepository_GrokCredentialConditionalMutationsAreEligibleAndAtomicallyPropagated(t *testing.T) {
 	proxyID := int64(77)
 	snapshot := service.GrokCredentialMutationSnapshot{
-		CredentialsJSON: `{"access_token":"access","refresh_token":"refresh","_token_version":123}`,
-		ProxyID:         &proxyID,
+		CredentialsJSON:    `{"access_token":"access","refresh_token":"refresh","_token_version":123}`,
+		ProxyID:            &proxyID,
+		CooldownGeneration: 7,
 	}
 
 	t.Run("permanent", func(t *testing.T) {
@@ -62,13 +114,15 @@ func TestAccountRepository_GrokCredentialConditionalMutationsAreEligibleAndAtomi
 		require.Contains(t, normalized, "a.overload_until IS NULL OR a.overload_until <= NOW()")
 		require.Contains(t, normalized, "a.credentials = $7::jsonb")
 		require.Contains(t, normalized, "a.proxy_id IS NOT DISTINCT FROM $8")
+		require.Contains(t, normalized, "a.cooldown_generation = $10")
 		require.Contains(t, normalized, "NOT EXISTS ( SELECT 1 FROM proxies p")
 		require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
-		require.Len(t, exec.execArgs[0], 10)
+		require.Len(t, exec.execArgs[0], 11)
 		require.Equal(t, snapshot.CredentialsJSON, exec.execArgs[0][6])
 		require.Equal(t, &proxyID, exec.execArgs[0][7])
 		require.Equal(t, string(service.GrokCredentialReasonProxyInvalid), exec.execArgs[0][8])
-		require.Equal(t, service.SchedulerOutboxEventAccountChanged, exec.execArgs[0][9])
+		require.Equal(t, snapshot.CooldownGeneration, exec.execArgs[0][9])
+		require.Equal(t, service.SchedulerOutboxEventAccountChanged, exec.execArgs[0][10])
 	})
 
 	t.Run("transient", func(t *testing.T) {
@@ -90,11 +144,13 @@ func TestAccountRepository_GrokCredentialConditionalMutationsAreEligibleAndAtomi
 		require.Contains(t, normalized, "a.overload_until IS NULL OR a.overload_until <= NOW()")
 		require.Contains(t, normalized, "a.credentials = $7::jsonb")
 		require.Contains(t, normalized, "a.proxy_id IS NOT DISTINCT FROM $8")
+		require.Contains(t, normalized, "a.cooldown_generation = $9")
 		require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
-		require.Len(t, exec.execArgs[0], 9)
+		require.Len(t, exec.execArgs[0], 10)
 		require.Equal(t, snapshot.CredentialsJSON, exec.execArgs[0][6])
 		require.Equal(t, &proxyID, exec.execArgs[0][7])
-		require.Equal(t, service.SchedulerOutboxEventAccountChanged, exec.execArgs[0][8])
+		require.Equal(t, snapshot.CooldownGeneration, exec.execArgs[0][8])
+		require.Equal(t, service.SchedulerOutboxEventAccountChanged, exec.execArgs[0][9])
 	})
 }
 

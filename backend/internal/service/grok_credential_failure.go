@@ -51,11 +51,12 @@ type grokCredentialFailureClass struct {
 // request selected an account. Repository mutations compare all fields before
 // quarantining that account so a concurrent refresh cannot be overwritten.
 type GrokCredentialMutationSnapshot struct {
-	CredentialsJSON string
-	AccessToken     string
-	RefreshToken    string
-	TokenVersion    int64
-	ProxyID         *int64
+	CredentialsJSON    string
+	AccessToken        string
+	RefreshToken       string
+	TokenVersion       int64
+	ProxyID            *int64
+	CooldownGeneration int64
 }
 
 type grokCredentialFailureSnapshotError struct {
@@ -545,10 +546,11 @@ func grokCredentialMutationSnapshot(account *Account) GrokCredentialMutationSnap
 		credentialsJSON = string(encoded)
 	}
 	snapshot := GrokCredentialMutationSnapshot{
-		CredentialsJSON: credentialsJSON,
-		AccessToken:     strings.TrimSpace(account.GetGrokAccessToken()),
-		RefreshToken:    strings.TrimSpace(account.GetGrokRefreshToken()),
-		TokenVersion:    account.GetCredentialAsInt64("_token_version"),
+		CredentialsJSON:    credentialsJSON,
+		AccessToken:        strings.TrimSpace(account.GetGrokAccessToken()),
+		RefreshToken:       strings.TrimSpace(account.GetGrokRefreshToken()),
+		TokenVersion:       account.GetCredentialAsInt64("_token_version"),
+		CooldownGeneration: account.CooldownGeneration,
 	}
 	if account.ProxyID != nil {
 		proxyID := *account.ProxyID

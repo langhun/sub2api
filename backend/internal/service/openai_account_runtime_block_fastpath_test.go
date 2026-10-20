@@ -766,6 +766,25 @@ func TestOpenAIRuntimeBlock_ClearAccountSchedulingBlock(t *testing.T) {
 	require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
 }
 
+func TestOpenAIRuntimeBlockInvalidatedBySharedCooldownGeneration(t *testing.T) {
+	serviceA := &OpenAIGatewayService{}
+	serviceB := &OpenAIGatewayService{}
+	accountA := &Account{
+		ID: 5042, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
+		CooldownGeneration: 7,
+	}
+	serviceA.BlockAccountScheduling(accountA, time.Now().Add(time.Minute), "429")
+	require.True(t, serviceA.isOpenAIAccountRuntimeBlocked(accountA))
+
+	// The scheduler snapshot on another instance reflects the admin clear.
+	accountAfterClear := *accountA
+	accountAfterClear.CooldownGeneration++
+	serviceB.BlockAccountScheduling(accountA, time.Now().Add(time.Minute), "429")
+	require.False(t, serviceB.isOpenAIAccountRuntimeBlocked(&accountAfterClear), "a marker from an older shared generation must not block after an admin clear")
+	serviceB.BlockAccountScheduling(accountA, time.Now().Add(time.Minute), "stale-429")
+	require.False(t, serviceB.isOpenAIAccountRuntimeBlocked(&accountAfterClear), "an older request must not reinstall a marker after the newer generation was observed")
+}
+
 func TestRuntimeBlockHonorsClearedPersistedCooldown(t *testing.T) {
 	svc := &OpenAIGatewayService{}
 	account := &Account{ID: 92, Platform: PlatformGrok, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}

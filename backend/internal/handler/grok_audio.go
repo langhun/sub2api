@@ -70,6 +70,7 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 	var token string
 	var upstream *service.GrokRealtimeUpstream
 	var candidateSeen bool
+	var upstreamAttempted bool
 	for attempts := 0; attempts < 4; attempts++ {
 		// Realtime's voice model is not a text-model capability. Passing a
 		// concrete text model here would reject accounts mapped only to an
@@ -89,7 +90,7 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 		account := candidate.Account
 		var streamStarted bool
 		var slotStatus openAISlotAcquireResult
-		release, slotStatus = h.acquireResponsesAccountSlot(c, apiKey.GroupID, "", candidate, false, &streamStarted, reqLog, "")
+		release, slotStatus = h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, "", candidate, false, &streamStarted, reqLog, service.OpenAIAccountRecheckOptions{Platform: service.PlatformGrok, RequiredCapability: service.OpenAIEndpointCapabilityChatCompletions}, "")
 		if slotStatus != openAISlotAcquireOK {
 			if slotStatus == openAISlotAcquireFailed {
 				return
@@ -107,6 +108,7 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 			continue
 		}
 		probeCtx, cancelProbe := context.WithTimeout(c.Request.Context(), service.DefaultGrokRealtimeDialTimeout)
+		upstreamAttempted = true
 		candidateUpstream, openErr := h.gatewayService.OpenGrokRealtime(probeCtx, account, token, model)
 		cancelProbe()
 		if openErr != nil {
@@ -126,7 +128,8 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 		break
 	}
 	if selection == nil || selection.Account == nil || release == nil || upstream == nil {
-		if !candidateSeen {
+		if !candidateSeen || !upstreamAttempted {
+			markOpsRoutingCapacityLimited(c)
 			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "No available Grok accounts")
 		} else {
 			h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Grok realtime upstream unavailable")
@@ -272,7 +275,7 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 		}
 		account := selection.Account
 		var started bool
-		release, status := h.acquireResponsesAccountSlot(c, apiKey.GroupID, "", selection, false, &started, reqLog, selectionModel)
+		release, status := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, "", selection, false, &started, reqLog, service.OpenAIAccountRecheckOptions{Platform: service.PlatformGrok, RequiredCapability: service.OpenAIEndpointCapabilityChatCompletions}, selectionModel)
 		if status == openAISlotAcquireProfitVetoed {
 			failed[account.ID] = struct{}{}
 			continue

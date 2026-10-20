@@ -79,15 +79,16 @@ func (s *RateLimitService) ObserveOpenAIAPIKeyHealthFailure(ctx context.Context,
 	now := time.Now()
 	until := now.Add(time.Duration(settings.CooldownMinutes) * time.Minute)
 	state := &TempUnschedState{
-		UntilUnix:            until.Unix(),
-		TriggeredAtUnix:      now.Unix(),
-		StatusCode:           statusCode,
-		MatchedKeyword:       openAIAPIKeyHealthBreakerReason,
-		RuleIndex:            -1,
-		ErrorMessage:         truncateTempUnschedMessage(responseBody, tempUnschedMessageMaxBytes),
-		TriggerCount:         count,
-		TriggerThreshold:     settings.FailureThreshold,
-		TriggerWindowMinutes: settings.WindowMinutes,
+		UntilUnix:             until.Unix(),
+		CooldownGeneration:    account.CooldownGeneration,
+		TriggeredAtUnix:       now.Unix(),
+		StatusCode:            statusCode,
+		MatchedKeyword:        openAIAPIKeyHealthBreakerReason,
+		RuleIndex:             -1,
+		ErrorMessage:          truncateTempUnschedMessage(responseBody, tempUnschedMessageMaxBytes),
+		TriggerCount:          count,
+		TriggerThreshold:      settings.FailureThreshold,
+		TriggerWindowMinutes:  settings.WindowMinutes,
 	}
 	reasonBytes, _ := json.Marshal(state)
 	reason := string(reasonBytes)
@@ -97,7 +98,8 @@ func (s *RateLimitService) ObserveOpenAIAPIKeyHealthFailure(ctx context.Context,
 
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := s.accountRepo.SetTempUnschedulable(persistCtx, account.ID, until, reason); err != nil {
+	applied, err := setTempUnschedulableWithCooldownGeneration(persistCtx, s.accountRepo, account, until, reason)
+	if err != nil || !applied {
 		logger.L().Warn("openai.apikey_health_breaker_persist_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		return false
 	}

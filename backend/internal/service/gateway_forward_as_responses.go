@@ -353,6 +353,50 @@ func normalizeAnthropicEventUsageForResponses(event *apicompat.AnthropicStreamEv
 	}
 }
 
+func responsesStreamEventHasTerminal(event *apicompat.AnthropicStreamEvent) bool {
+	if event == nil {
+		return false
+	}
+	if event.Type == "message_stop" {
+		return true
+	}
+	return false
+}
+
+func responsesStreamErrorFromPayload(payload string) *UpstreamFailoverError {
+	status := http.StatusBadGateway
+	if strings.EqualFold(strings.TrimSpace(gjson.Get(payload, "error.type").String()), "overloaded_error") {
+		status = 529
+	}
+	return &UpstreamFailoverError{
+		StatusCode:             status,
+		ResponseBody:           []byte(payload),
+		Scope:                  GatewayFailureScopeProvider,
+		Reason:                 GatewayFailureReason("anthropic_stream_error"),
+		RequestScopedTransient: true,
+	}
+}
+
+func responsesStreamIncompleteError(message string) *UpstreamFailoverError {
+	if strings.TrimSpace(message) == "" {
+		message = "upstream stream ended before a terminal event"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"type": "error",
+		"error": map[string]string{
+			"type":    "upstream_stream_incomplete",
+			"message": message,
+		},
+	})
+	return &UpstreamFailoverError{
+		StatusCode:             http.StatusBadGateway,
+		ResponseBody:           body,
+		Scope:                  GatewayFailureScopeProvider,
+		Reason:                 GatewayFailureReason("anthropic_stream_incomplete"),
+		RequestScopedTransient: true,
+	}
+}
+
 // parseAnthropicSSEField parses an SSE field line in the form "field:value" or "field: value".
 // According to the SSE spec (https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation),
 // the space after the colon is optional. This function handles both formats.
@@ -388,6 +432,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	// Accumulate the final Anthropic response from streaming events
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage
+	terminalObserved := false
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -405,6 +450,13 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		if !ok {
 			continue
 		}
+		if strings.EqualFold(strings.TrimSpace(eventType), "error") ||
+			strings.EqualFold(strings.TrimSpace(gjson.Get(payload, "type").String()), "error") {
+			// Buffered conversion has not written anything to the client yet.
+			// Keep the failover invariant: a failed attempt must not submit
+			// partial usage and then bill a later successful retry as well.
+			return nil, responsesStreamErrorFromPayload(payload)
+		}
 
 		var event apicompat.AnthropicStreamEvent
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
@@ -414,6 +466,9 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 				zap.String("event_type", eventType),
 			)
 			continue
+		}
+		if responsesStreamEventHasTerminal(&event) {
+			terminalObserved = true
 		}
 
 		// message_start carries the initial response structure
@@ -453,18 +508,24 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	scanErr := scanner.Err()
+	if scanErr != nil {
+		if !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) {
 			logger.L().Warn("forward_as_responses buffered: read error",
-				zap.Error(err),
+				zap.Error(scanErr),
 				zap.String("request_id", requestID),
 			)
+		}
+		if !terminalObserved {
+			return nil, responsesStreamIncompleteError("upstream stream read failed before a terminal event")
 		}
 	}
 
 	if finalResp == nil {
-		writeResponsesError(c, http.StatusBadGateway, "server_error", "Upstream stream ended without a response")
-		return nil, fmt.Errorf("upstream stream ended without response")
+		return nil, responsesStreamIncompleteError("upstream stream ended without a response")
+	}
+	if !terminalObserved {
+		return nil, responsesStreamIncompleteError("upstream stream ended before a terminal event")
 	}
 
 	// Update usage from accumulated delta
@@ -536,7 +597,9 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	c.Writer.Header().Set("Cache-Control", "no-cache")
 	c.Writer.Header().Set("Connection", "keep-alive")
 	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
+	// Do not commit the response before the first converted event. If the
+	// upstream disconnects before producing visible output, the handler must be
+	// able to fail over to another account/group and write a fresh response.
 
 	state := apicompat.NewAnthropicEventToResponsesState()
 	state.Model = originalModel
@@ -545,6 +608,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	var usage ClaudeUsage
 	var firstTokenMs *int
 	firstChunk := true
+	terminalObserved := false
 
 	scanner := bufio.NewScanner(resp.Body)
 	maxLineSize := defaultMaxLineSize
@@ -566,9 +630,18 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 			FirstTokenMs:    firstTokenMs,
 		}
 	}
+	partialResultWithUsage := func() *ForwardResult {
+		if !usage.hasObservedTokens() {
+			return nil
+		}
+		return resultWithUsage()
+	}
 
 	// processEvent handles a single parsed Anthropic SSE event.
 	processEvent := func(event *apicompat.AnthropicStreamEvent) bool {
+		if responsesStreamEventHasTerminal(event) {
+			terminalObserved = true
+		}
 		if firstChunk {
 			firstChunk = false
 			ms := int(time.Since(startTime).Milliseconds())
@@ -658,6 +731,13 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		if !ok {
 			continue
 		}
+		if strings.EqualFold(strings.TrimSpace(eventType), "error") ||
+			strings.EqualFold(strings.TrimSpace(gjson.Get(payload, "type").String()), "error") {
+			if c.Writer.Size() <= 0 {
+				return nil, responsesStreamErrorFromPayload(payload)
+			}
+			return partialResultWithUsage(), fmt.Errorf("upstream stream error before terminal event")
+		}
 
 		var event apicompat.AnthropicStreamEvent
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
@@ -674,13 +754,26 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	scanErr := scanner.Err()
+	if scanErr != nil {
+		if !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) {
 			logger.L().Warn("forward_as_responses stream: read error",
-				zap.Error(err),
+				zap.Error(scanErr),
 				zap.String("request_id", requestID),
 			)
 		}
+		if !terminalObserved {
+			if c.Writer.Size() <= 0 {
+				return nil, responsesStreamIncompleteError("upstream stream read failed before a terminal event")
+			}
+			return partialResultWithUsage(), fmt.Errorf("stream read error: %w", scanErr)
+		}
+	}
+	if !terminalObserved {
+		if c.Writer.Size() <= 0 {
+			return nil, responsesStreamIncompleteError("upstream stream ended before a terminal event")
+		}
+		return partialResultWithUsage(), errors.New("stream usage incomplete: missing terminal event")
 	}
 
 	return finalizeStream()

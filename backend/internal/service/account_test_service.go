@@ -1190,7 +1190,7 @@ func (s *AccountTestService) observeGrokTestResponse(ctx context.Context, accoun
 		if resp.StatusCode == http.StatusPaymentRequired && s.accountRepo != nil {
 			stateCtx, cancel := openAIAccountStateContext(ctx)
 			defer cancel()
-			_ = s.accountRepo.SetTempUnschedulable(stateCtx, account.ID, now.Add(30*time.Minute), "grok payment required")
+			_, _ = setTempUnschedulableWithCooldownGeneration(stateCtx, s.accountRepo, account, now.Add(30*time.Minute), "grok payment required")
 		}
 		return
 	}
@@ -1203,7 +1203,7 @@ func (s *AccountTestService) observeGrokTestResponse(ctx context.Context, accoun
 			persistGrokRateLimit(ctx, s.accountRepo, account, resetAt)
 		} else {
 			stateCtx, cancel := openAIAccountStateContext(ctx)
-			_ = s.accountRepo.SetTempUnschedulable(stateCtx, account.ID, now.Add(grokFreeUsageProbeCooldown), "grok free usage exhausted")
+			_, _ = setTempUnschedulableWithCooldownGeneration(stateCtx, s.accountRepo, account, now.Add(grokFreeUsageProbeCooldown), "grok free usage exhausted")
 			cancel()
 		}
 		return
@@ -1236,12 +1236,7 @@ func (s *AccountTestService) observeGrokTestResponse(ctx context.Context, accoun
 		if account.TempUnschedulableUntil != nil && account.TempUnschedulableUntil.After(until) {
 			until = *account.TempUnschedulableUntil
 		}
-		_ = s.accountRepo.SetTempUnschedulable(
-			stateCtx,
-			account.ID,
-			until,
-			reason,
-		)
+		_, _ = setTempUnschedulableWithCooldownGeneration(stateCtx, s.accountRepo, account, until, reason)
 	}
 }
 
@@ -2365,7 +2360,8 @@ func (s *AccountTestService) reconcileOpenAI429State(ctx context.Context, accoun
 		return
 	}
 
-	if err := s.accountRepo.SetRateLimited(ctx, account.ID, *resetAt); err != nil {
+	applied, err := setRateLimitedWithCooldownGeneration(ctx, s.accountRepo, account, *resetAt)
+	if err != nil || !applied {
 		return
 	}
 

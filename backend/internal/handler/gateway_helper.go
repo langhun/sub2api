@@ -464,6 +464,68 @@ func (h *ConcurrencyHelper) AcquireAccountSlotWithWaitTimeout(c *gin.Context, ac
 	return h.waitForSlotWithPingTimeout(c, "account", accountID, maxConcurrency, timeout, isStream, streamStarted, true)
 }
 
+// acquireGatewayAccountSlotWithWait applies the bounded account queue and
+// reloads schedulability after a WaitPlan wait. Immediate selections retain
+// their existing admission path.
+func (h *GatewayHandler) acquireGatewayAccountSlotWithWait(
+	c *gin.Context,
+	selection *service.AccountSelectionResult,
+	isStream bool,
+	streamStarted *bool,
+	requestedModel string,
+) (func(), *service.Account, bool, error) {
+	if selection == nil || selection.Account == nil {
+		return nil, nil, false, fmt.Errorf("account selection is unavailable")
+	}
+	account := selection.Account
+	if selection.Acquired || selection.WaitPlan == nil {
+		return selection.ReleaseFunc, account, true, nil
+	}
+
+	ctx := c.Request.Context()
+	canWait, waitErr := h.concurrencyHelper.concurrencyService.IncrementAccountWaitCountStrict(ctx, account.ID, selection.WaitPlan.MaxWaiting)
+	if waitErr != nil {
+		return nil, account, false, waitErr
+	}
+	if !canWait {
+		return nil, account, false, &WaitQueueFullError{SlotType: "account"}
+	}
+	counted := canWait
+	defer func() {
+		if counted {
+			h.concurrencyHelper.DecrementAccountWaitCount(ctx, account.ID)
+		}
+	}()
+
+	release, err := h.concurrencyHelper.AcquireAccountSlotWithWaitTimeout(
+		c, account.ID, selection.WaitPlan.MaxConcurrency, selection.WaitPlan.Timeout, isStream, streamStarted,
+	)
+	if err != nil {
+		return nil, account, false, err
+	}
+	latest, schedulable, err := h.gatewayService.RecheckAccountSchedulableLatest(ctx, account, requestedModel)
+	if err != nil {
+		if release != nil {
+			release()
+		}
+		return nil, account, false, err
+	}
+	if latest == nil {
+		if release != nil {
+			release()
+		}
+		return nil, account, false, nil
+	}
+	if !schedulable {
+		if release != nil {
+			release()
+		}
+		return nil, latest, false, nil
+	}
+	selection.Account = latest
+	return release, latest, true, nil
+}
+
 // nextBackoff 计算下一次退避时间
 // 性能优化：使用指数退避 + 随机抖动，避免惊群效应
 // current: 当前退避时间

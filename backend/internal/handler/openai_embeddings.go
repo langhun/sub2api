@@ -167,6 +167,9 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 			}
 			if lastFailoverErr != nil {
 				h.handleFailoverExhausted(c, lastFailoverErr, false)
+			} else if selectionExhaustedWithoutUpstreamError(failedAccountIDs, lastFailoverErr) {
+				markOpsRoutingCapacityLimited(c)
+				h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable")
 			} else {
 				h.errorResponse(c, http.StatusBadGateway, "api_error", "Upstream request failed")
 			}
@@ -183,7 +186,7 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 		account := selection.Account
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, "", selection, false, &streamStarted, reqLog, forwardModel)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, "", selection, false, &streamStarted, reqLog, service.OpenAIAccountRecheckOptions{Platform: service.PlatformOpenAI, RequiredCapability: service.OpenAIEndpointCapabilityEmbeddings}, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号；否决次数达上限则按无可用账号终止。
 			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {

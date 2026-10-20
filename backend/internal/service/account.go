@@ -49,9 +49,10 @@ type Account struct {
 
 	Schedulable bool
 
-	RateLimitedAt    *time.Time
-	RateLimitResetAt *time.Time
-	OverloadUntil    *time.Time
+	RateLimitedAt      *time.Time
+	RateLimitResetAt   *time.Time
+	OverloadUntil      *time.Time
+	CooldownGeneration int64
 
 	TempUnschedulableUntil  *time.Time
 	TempUnschedulableReason string

@@ -103,7 +103,8 @@ func tempUnscheduleAccountForTransportError(ctx context.Context, repo AccountRep
 
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openAIAccountStateUpdateTimeout)
 	defer cancel()
-	if err := repo.SetTempUnschedulable(bgCtx, account.ID, until, reason); err != nil {
+	applied, err := setTempUnschedulableWithCooldownGeneration(bgCtx, repo, account, until, reason)
+	if err != nil || !applied {
 		logger.L().With(zap.String("component", "service.gateway")).Warn(
 			"gateway.account_temp_unschedule_transport_failed",
 			zap.Int64("account_id", account.ID),

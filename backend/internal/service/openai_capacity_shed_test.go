@@ -37,7 +37,7 @@ func TestTempUnscheduleRetryableErrorSkipsRequestScopedTransient(t *testing.T) {
 		repo := &capacityShedAccountRepoStub{}
 		svc := &GatewayService{accountRepo: repo}
 
-		svc.TempUnscheduleRetryableError(context.Background(), 1, &UpstreamFailoverError{
+		svc.TempUnscheduleRetryableError(context.Background(), 1, 0, &UpstreamFailoverError{
 			StatusCode:             http.StatusBadGateway,
 			RetryableOnSameAccount: true,
 			RequestScopedTransient: true,
@@ -52,7 +52,7 @@ func TestTempUnscheduleRetryableErrorSkipsRequestScopedTransient(t *testing.T) {
 		repo := &capacityShedAccountRepoStub{}
 		svc := &GatewayService{accountRepo: repo}
 
-		svc.TempUnscheduleRetryableError(context.Background(), 1, &UpstreamFailoverError{
+		svc.TempUnscheduleRetryableError(context.Background(), 1, 0, &UpstreamFailoverError{
 			StatusCode:             http.StatusBadGateway,
 			RetryableOnSameAccount: true,
 		})
@@ -91,7 +91,7 @@ func TestOpenAIHTTPCapacityShedIsRequestScopedForOAuthAccounts(t *testing.T) {
 	require.True(t, failoverErr.RequestScopedTransient)
 
 	repo := &capacityShedAccountRepoStub{}
-	(&GatewayService{accountRepo: repo}).TempUnscheduleRetryableError(context.Background(), 1, failoverErr)
+	(&GatewayService{accountRepo: repo}).TempUnscheduleRetryableError(context.Background(), 1, 0, failoverErr)
 	require.Zero(t, repo.tempUnschedCalls)
 
 	rateLimitService := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)

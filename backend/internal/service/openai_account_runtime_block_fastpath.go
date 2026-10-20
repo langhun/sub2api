@@ -355,6 +355,9 @@ func (s *OpenAIGatewayService) openAIAccountRuntimeBlockLock(accountID int64) *s
 }
 
 func (s *OpenAIGatewayService) blockAccountSchedulingLocked(account *Account, until time.Time, reason string) (uint64, bool) {
+	if !s.observeOpenAIAccountCooldownGenerationLocked(account) {
+		return 0, false
+	}
 	generation := s.openaiAccountRuntimeBlockSequence.Add(1)
 	s.openaiAccountRuntimeBlockGeneration.Store(account.ID, generation)
 	now := time.Now()
@@ -396,6 +399,33 @@ func (s *OpenAIGatewayService) blockAccountSchedulingLocked(account *Account, un
 	}
 }
 
+// observeOpenAIAccountCooldownGenerationLocked advances the local high-water
+// mark from an account snapshot. Older snapshots cannot rewind it or reinstall
+// a cooldown after a newer generation has already been observed.
+func (s *OpenAIGatewayService) observeOpenAIAccountCooldownGenerationLocked(account *Account) bool {
+	value, ok := s.openaiAccountRuntimeCooldownGen.Load(account.ID)
+	if !ok {
+		s.openaiAccountRuntimeCooldownGen.Store(account.ID, account.CooldownGeneration)
+		return true
+	}
+	sharedGeneration, ok := value.(int64)
+	if !ok {
+		s.openaiAccountRuntimeCooldownGen.Store(account.ID, account.CooldownGeneration)
+		return true
+	}
+	if sharedGeneration > account.CooldownGeneration {
+		return false
+	}
+	if sharedGeneration < account.CooldownGeneration {
+		s.openaiAccountRuntimeBlockUntil.Delete(account.ID)
+		s.openaiAccountQuotaBlockUntil.Delete(account.ID)
+		s.openaiOAuth429RetryStartedAt.Delete(account.ID)
+		s.openaiAccountRuntimeBlockGeneration.Store(account.ID, s.openaiAccountRuntimeBlockSequence.Add(1))
+		s.openaiAccountRuntimeCooldownGen.Store(account.ID, account.CooldownGeneration)
+	}
+	return true
+}
+
 func (s *OpenAIGatewayService) ClearAccountSchedulingBlock(accountID int64) {
 	if s == nil || accountID <= 0 {
 		return
@@ -416,6 +446,9 @@ func (s *OpenAIGatewayService) isOpenAIAccountRuntimeBlocked(account *Account) b
 	mu := s.openAIAccountRuntimeBlockLock(account.ID)
 	mu.Lock()
 	defer mu.Unlock()
+	if !s.observeOpenAIAccountCooldownGenerationLocked(account) {
+		return false
+	}
 	value, ok := s.openaiAccountRuntimeBlockUntil.Load(account.ID)
 	if !ok {
 		return false
@@ -530,6 +563,9 @@ func (s *OpenAIGatewayService) peekOpenAIAccountRuntimeBlock(account *Account) o
 	defer mu.Unlock()
 	value, ok := s.openaiAccountRuntimeBlockUntil.Load(account.ID)
 	if !ok {
+		return openAIAccountRuntimeBlockSnapshot{}
+	}
+	if !s.observeOpenAIAccountCooldownGenerationLocked(account) {
 		return openAIAccountRuntimeBlockSnapshot{}
 	}
 	until, isTime := value.(time.Time)

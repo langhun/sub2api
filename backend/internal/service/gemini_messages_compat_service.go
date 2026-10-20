@@ -3128,13 +3128,13 @@ func (s *GeminiMessagesCompatService) handleGeminiUpstreamError(ctx context.Cont
 				logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d rate limited, fallback to 5min", account.ID)
 			}
 		}
-		_ = s.accountRepo.SetRateLimited(ctx, account.ID, ra)
+		s.persistGeminiRateLimitCooldown(ctx, account, ra, "gemini_429")
 		return
 	}
 
 	// 使用解析到的重置时间
 	resetTime := time.Unix(*resetAt, 0)
-	_ = s.accountRepo.SetRateLimited(ctx, account.ID, resetTime)
+	s.persistGeminiRateLimitCooldown(ctx, account, resetTime, "gemini_429")
 	logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d rate limited until %v (oauth_type=%s, tier=%s)",
 		account.ID, resetTime, oauthType, tierID)
 }
@@ -3168,7 +3168,7 @@ func isVertexSharedCapacity429(body []byte) bool {
 func (s *GeminiMessagesCompatService) handleGeminiThirdParty429(ctx context.Context, account *Account, body []byte) {
 	if resetAt := parseGeminiRetryDelayResetTime(body); resetAt != nil {
 		resetTime := time.Unix(*resetAt, 0)
-		_ = s.accountRepo.SetRateLimited(ctx, account.ID, resetTime)
+		s.persistGeminiRateLimitCooldown(ctx, account, resetTime, "gemini_third_party_429")
 		logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d (third-party API Key) rate limited until %v", account.ID, resetTime)
 		return
 	}
@@ -3176,7 +3176,24 @@ func (s *GeminiMessagesCompatService) handleGeminiThirdParty429(ctx context.Cont
 		s.rateLimitService.apply429FallbackRateLimit(ctx, account, "gemini_third_party_no_reset_time")
 		return
 	}
-	_ = s.accountRepo.SetRateLimited(ctx, account.ID, time.Now().Add(defaultRateLimit429CooldownSeconds*time.Second))
+	fallbackReset := time.Now().Add(defaultRateLimit429CooldownSeconds * time.Second)
+	s.persistGeminiRateLimitCooldown(ctx, account, fallbackReset, "gemini_third_party_429")
+}
+
+func (s *GeminiMessagesCompatService) persistGeminiRateLimitCooldown(ctx context.Context, account *Account, resetAt time.Time, reason string) {
+	if s == nil || s.accountRepo == nil || account == nil {
+		return
+	}
+	if s.rateLimitService != nil {
+		if _, err := s.rateLimitService.persistRateLimitCooldown(ctx, account, resetAt, reason); err != nil {
+			logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d cooldown persistence failed: %v", account.ID, err)
+		}
+		return
+	}
+	applied, err := setRateLimitedWithCooldownGeneration(ctx, s.accountRepo, account, resetAt)
+	if err != nil || !applied {
+		logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d cooldown persistence failed: %v", account.ID, err)
+	}
 }
 
 // ParseGeminiRateLimitResetTime 解析 Gemini 格式的 429 响应，返回重置时间的 Unix 时间戳

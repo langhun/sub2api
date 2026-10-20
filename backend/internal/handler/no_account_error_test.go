@@ -322,3 +322,12 @@ func TestGPT55RetirementEmptyListingDoesNotUseDefaults(t *testing.T) {
 	require.Empty(t, modelListingSource(service.PlatformOpenAI, []string{}, []string{"gpt-5.5"}))
 	require.Equal(t, []string{"gpt-5.5"}, modelListingSource(service.PlatformOpenAI, nil, []string{"gpt-5.5"}))
 }
+
+func TestSelectionExhaustedWithoutUpstreamError(t *testing.T) {
+	require.True(t, selectionExhaustedWithoutUpstreamError(map[int64]struct{}{7: {}}, nil))
+	require.False(t, selectionExhaustedWithoutUpstreamError(nil, nil))
+	require.False(t, selectionExhaustedWithoutUpstreamError(
+		map[int64]struct{}{7: {}},
+		&service.UpstreamFailoverError{},
+	))
+}

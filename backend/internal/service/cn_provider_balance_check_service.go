@@ -336,7 +336,9 @@ func (s *CNProviderBalanceCheckService) applyBalanceResult(ctx context.Context, 
 			return cnBalanceNoChange
 		}
 		reason := cnBalanceLowReason(fmt.Sprintf("余额 %.4g %s 低于阈值 %.2f", result.Balance, result.Currency, threshold))
-		if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, time.Now().Add(s.cooldown()), reason); err != nil {
+		until := time.Now().Add(s.cooldown())
+		applied, err := setTempUnschedulableWithCooldownGeneration(ctx, s.accountRepo, account, until, reason)
+		if err != nil || !applied {
 			log.Printf("[CNBalance] pause account %d failed: %v", account.ID, err)
 			return cnBalanceNoChange
 		}

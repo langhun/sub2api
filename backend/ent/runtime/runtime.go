@@ -258,8 +258,12 @@ func init() {
 	accountDescSchedulable := accountFields[17].Descriptor()
 	// account.DefaultSchedulable holds the default value on creation for the schedulable field.
 	account.DefaultSchedulable = accountDescSchedulable.Default.(bool)
+	// accountDescCooldownGeneration is the schema descriptor for cooldown_generation field.
+	accountDescCooldownGeneration := accountFields[21].Descriptor()
+	// account.DefaultCooldownGeneration holds the default value on creation for the cooldown_generation field.
+	account.DefaultCooldownGeneration = accountDescCooldownGeneration.Default.(int64)
 	// accountDescSessionWindowStatus is the schema descriptor for session_window_status field.
-	accountDescSessionWindowStatus := accountFields[25].Descriptor()
+	accountDescSessionWindowStatus := accountFields[26].Descriptor()
 	// account.SessionWindowStatusValidator is a validator for the "session_window_status" field. It is called by the builders before save.
 	account.SessionWindowStatusValidator = accountDescSessionWindowStatus.Validators[0].(func(string) error)
 	accountgroupFields := schema.AccountGroup{}.Fields()

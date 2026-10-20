@@ -547,6 +547,17 @@ func (s *ConcurrencyService) IncrementAccountWaitCount(ctx context.Context, acco
 	return result, nil
 }
 
+// IncrementAccountWaitCountStrict preserves the underlying cache error for
+// admission paths that must not wait without a bounded queue reservation.
+// The legacy method above remains fail-open for callers that intentionally
+// tolerate degraded queue accounting.
+func (s *ConcurrencyService) IncrementAccountWaitCountStrict(ctx context.Context, accountID int64, maxWait int) (bool, error) {
+	if s.cache == nil {
+		return true, nil
+	}
+	return s.cache.IncrementAccountWaitCount(ctx, accountID, maxWait)
+}
+
 // DecrementAccountWaitCount decrements the wait queue counter for an account.
 func (s *ConcurrencyService) DecrementAccountWaitCount(ctx context.Context, accountID int64) {
 	if s.cache == nil {

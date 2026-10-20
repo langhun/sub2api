@@ -12,6 +12,73 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type staleThresholdCooldownRepo struct {
+	rateLimitAccountRepoStub
+	generationCASCalls int
+}
+
+func (r *staleThresholdCooldownRepo) SetTempUnschedulableIfCooldownGeneration(
+	_ context.Context,
+	_ int64,
+	_ int64,
+	_ time.Time,
+	_ string,
+) (bool, error) {
+	r.generationCASCalls++
+	return false, nil
+}
+
+type thresholdTempUnschedCacheStub struct {
+	setCalls int
+}
+
+func (c *thresholdTempUnschedCacheStub) SetTempUnsched(context.Context, int64, *TempUnschedState) error {
+	c.setCalls++
+	return nil
+}
+
+func (*thresholdTempUnschedCacheStub) GetTempUnsched(context.Context, int64) (*TempUnschedState, error) {
+	return nil, nil
+}
+
+func (*thresholdTempUnschedCacheStub) DeleteTempUnsched(context.Context, int64) error {
+	return nil
+}
+
+func TestRateLimitService_ApplyAccountSchedulingThresholdDoesNotCacheRejectedCooldown(t *testing.T) {
+	accountSchedulingThresholdsSF.Forget(SettingKeyAccountSchedulingThresholds)
+	accountSchedulingThresholdsCache.Store(&cachedAccountSchedulingThresholds{})
+
+	settingsRepo := newMockSettingRepo()
+	settingsRepo.data[SettingKeyAccountSchedulingThresholds] = `{"openai":80}`
+	accountRepo := &staleThresholdCooldownRepo{}
+	cache := &thresholdTempUnschedCacheStub{}
+	rl := NewRateLimitService(accountRepo, nil, &config.Config{}, nil, cache)
+	rl.SetSettingService(NewSettingService(settingsRepo, &config.Config{}))
+
+	until := time.Now().UTC().Add(6 * time.Hour)
+	account := &Account{
+		ID:                 1005,
+		Platform:           PlatformOpenAI,
+		Status:             StatusActive,
+		Schedulable:        true,
+		CooldownGeneration: 3,
+		Extra: map[string]any{
+			"codex_7d_used_percent": 91.5,
+			"codex_7d_reset_at":     until.Format(time.RFC3339),
+		},
+	}
+	originalReason := account.TempUnschedulableReason
+	originalUntil := cloneTimePtr(account.TempUnschedulableUntil)
+
+	require.False(t, rl.ApplyAccountSchedulingThreshold(context.Background(), account))
+	require.Equal(t, 1, accountRepo.generationCASCalls)
+	require.Zero(t, accountRepo.tempCalls, "a rejected stale cooldown must not use the legacy writer")
+	require.Zero(t, cache.setCalls, "a rejected stale cooldown must not be revived in Redis")
+	require.Equal(t, originalReason, account.TempUnschedulableReason)
+	require.Equal(t, originalUntil, account.TempUnschedulableUntil)
+}
+
 func TestRateLimitService_ApplyAccountSchedulingThreshold_SetsTempUnschedulable(t *testing.T) {
 	accountSchedulingThresholdsSF.Forget(SettingKeyAccountSchedulingThresholds)
 	accountSchedulingThresholdsCache.Store(&cachedAccountSchedulingThresholds{})

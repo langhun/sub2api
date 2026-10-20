@@ -13,6 +13,13 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
+// selectionExhaustedWithoutUpstreamError identifies scheduler exhaustion after
+// candidates were already excluded (for example, a WaitPlan recheck found a
+// newly cooled-down account). No upstream request was made in this case.
+func selectionExhaustedWithoutUpstreamError(failedAccountIDs map[int64]struct{}, lastFailoverErr *service.UpstreamFailoverError) bool {
+	return len(failedAccountIDs) > 0 && lastFailoverErr == nil
+}
+
 // noAccountErrorClassification describes the HTTP response to emit when
 // account selection failed with ErrNoAvailableAccounts. Handlers obtain it
 // via classifyNoAccountError and choose between:

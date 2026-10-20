@@ -1130,6 +1130,54 @@ func TestTrySmartRoutingGroupFailoverRequiresPreOutputRetryableFailure(t *testin
 	}
 }
 
+func TestTrySmartRoutingGroupFailoverDoesNotMutateTerminalOrBudgetExhaustedState(t *testing.T) {
+	tests := []struct {
+		name  string
+		state *SmartRoutingRequestState
+	}{
+		{
+			name: "no route",
+			state: &SmartRoutingRequestState{
+				MainGroupID: 1301, CurrentGroupID: 1302, SmartRoutingActive: true,
+				NoRoute: true, RetryAccountID: 55,
+				TriedGroups: map[int64]struct{}{},
+			},
+		},
+		{
+			name: "invalid contract",
+			state: &SmartRoutingRequestState{
+				MainGroupID: 1311, CurrentGroupID: 1312, SmartRoutingActive: true,
+				ContractInvalid: true, RetryAccountID: 56,
+				TriedGroups: map[int64]struct{}{},
+			},
+		},
+		{
+			name: "request attempt budget exhausted",
+			state: &SmartRoutingRequestState{
+				MainGroupID: 1321, CurrentGroupID: 1322, SmartRoutingActive: true,
+				SmartRoutingMaxAttempts: 1, TotalAttempts: 1, RetryAccountID: 57,
+				TriedGroups: map[int64]struct{}{},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := WithSmartRoutingState(context.Background(), tt.state)
+			err := &UpstreamFailoverError{NextAccountAction: NextAccountRetry}
+			if TrySmartRoutingGroupFailover(ctx, err, false) {
+				t.Fatal("terminal or exhausted request must not advance smart routing")
+			}
+			if len(tt.state.TriedGroups) != 0 || len(tt.state.ExhaustedGroups) != 0 {
+				t.Fatalf("rejected failover mutated group state: tried=%v exhausted=%v", tt.state.TriedGroups, tt.state.ExhaustedGroups)
+			}
+			if tt.state.RetryAccountID == 0 {
+				t.Fatal("rejected failover cleared the account retry marker")
+			}
+		})
+	}
+}
+
 func TestTrySmartRoutingGroupFailoverStopsOnCancelledOrContinuityLockedRequest(t *testing.T) {
 	mainID, candidateID := int64(1211), int64(1212)
 	newState := func(continuityLocked bool) *SmartRoutingRequestState {

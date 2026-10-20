@@ -101,6 +101,9 @@ func accountToPluginInfo(account *Account) PluginAccountInfo {
 //     recurse into a stack-overflow panic if the reverse relation is ever
 //     populated. GroupIDs already conveys membership, so drop these for
 //     correctness (not secrecy).
+//   - CooldownGeneration: internal compare-and-swap metadata used to prevent
+//     stale cooldown writes; it is not useful to plugins and must not widen the
+//     plugin-readable contract.
 //
 // Unexported fields (e.g. the hot-path caches) are never marshaled by encoding/json.
 func accountReadableSnapshotJSON(account *Account) []byte {
@@ -111,6 +114,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	clone.Credentials = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil
+	clone.CooldownGeneration = 0
 	data, err := json.Marshal(&clone)
 	if err != nil {
 		return nil

@@ -72,6 +72,7 @@ func profitSlotTestAccount(id int64, rate float64) *service.Account {
 		Status:         service.StatusActive,
 		Schedulable:    true,
 		Concurrency:    2,
+		GroupIDs:       []int64{50, 51, 52},
 		RateMultiplier: &rate,
 		Extra: map[string]any{
 			"upstream_billing_probe": map[string]any{
@@ -231,6 +232,30 @@ func TestAcquireResponsesAccountSlotRechecksSchedulabilityAfterWait(t *testing.T
 	require.Equal(t, int64(1), repo.gets.Load(), "等待结束后必须从账号仓库重新读取调度状态")
 	require.Equal(t, int64(1), cache.accountReleases.Load(), "不可调度账号获取到的槽位必须释放")
 	require.Zero(t, w.Body.Len(), "调度状态变化应交给调用方重选，而不是写响应")
+}
+
+func TestAcquireResponsesAccountSlotRechecksSchedulabilityForDirectSlot(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	account := profitSlotTestAccount(19, 0.3)
+	cooldownUntil := time.Now().Add(time.Minute)
+	fresh := *account
+	fresh.TempUnschedulableUntil = &cooldownUntil
+	repo := &waitPlanCooldownAccountRepo{account: &fresh}
+	gw := service.NewOpenAIGatewayService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	cache := &profitCountingConcurrencyCache{}
+	h := &OpenAIGatewayHandler{gatewayService: gw, concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatClaude, 0)}
+	groupID := int64(51)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil).WithContext(profitSlotTestContext(t, gw, groupID, true))
+	streamStarted := false
+	selection := &service.AccountSelectionResult{Account: account, Acquired: true, ReleaseFunc: func() { cache.accountReleases.Add(1) }}
+
+	release, result := h.acquireResponsesAccountSlot(c, &groupID, "", selection, false, &streamStarted, zap.NewNop())
+	require.Equal(t, openAISlotAcquireUnschedulable, result, "directly acquired slots must receive the same latest-account check")
+	require.Nil(t, release)
+	require.Equal(t, int64(1), repo.gets.Load())
+	require.Equal(t, int64(1), cache.accountReleases.Load())
 }
 
 func TestAcquireResponsesAccountSlotUsesExplicitSchedulerModelForWaitRecheck(t *testing.T) {

@@ -67,6 +67,8 @@ type Account struct {
 	RateLimitResetAt *time.Time `json:"rate_limit_reset_at,omitempty"`
 	// OverloadUntil holds the value of the "overload_until" field.
 	OverloadUntil *time.Time `json:"overload_until,omitempty"`
+	// Monotonic fence for account scheduling cooldown writes and local runtime markers.
+	CooldownGeneration int64 `json:"cooldown_generation,omitempty"`
 	// TempUnschedulableUntil holds the value of the "temp_unschedulable_until" field.
 	TempUnschedulableUntil *time.Time `json:"temp_unschedulable_until,omitempty"`
 	// TempUnschedulableReason holds the value of the "temp_unschedulable_reason" field.
@@ -175,7 +177,7 @@ func (*Account) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case account.FieldRateMultiplier:
 			values[i] = new(sql.NullFloat64)
-		case account.FieldID, account.FieldProxyID, account.FieldProxyFallbackOriginID, account.FieldConcurrency, account.FieldLoadFactor, account.FieldPriority, account.FieldParentAccountID:
+		case account.FieldID, account.FieldProxyID, account.FieldProxyFallbackOriginID, account.FieldConcurrency, account.FieldLoadFactor, account.FieldPriority, account.FieldCooldownGeneration, account.FieldParentAccountID:
 			values[i] = new(sql.NullInt64)
 		case account.FieldName, account.FieldNotes, account.FieldPlatform, account.FieldType, account.FieldStatus, account.FieldErrorMessage, account.FieldTempUnschedulableReason, account.FieldSessionWindowStatus, account.FieldQuotaDimension:
 			values[i] = new(sql.NullString)
@@ -360,6 +362,12 @@ func (_m *Account) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.OverloadUntil = new(time.Time)
 				*_m.OverloadUntil = value.Time
+			}
+		case account.FieldCooldownGeneration:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field cooldown_generation", values[i])
+			} else if value.Valid {
+				_m.CooldownGeneration = value.Int64
 			}
 		case account.FieldTempUnschedulableUntil:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -568,6 +576,9 @@ func (_m *Account) String() string {
 		builder.WriteString("overload_until=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("cooldown_generation=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CooldownGeneration))
 	builder.WriteString(", ")
 	if v := _m.TempUnschedulableUntil; v != nil {
 		builder.WriteString("temp_unschedulable_until=")

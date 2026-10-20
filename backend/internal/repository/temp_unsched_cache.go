@@ -11,6 +11,7 @@ import (
 )
 
 const tempUnschedPrefix = "temp_unsched:account:"
+const tempUnschedFenceTTL = 7 * 24 * time.Hour
 
 const openAIAPIKeyHealthFailurePrefix = "openai_apikey_health:"
 
@@ -38,13 +39,26 @@ var openAIAPIKeyHealthFailureScript = redis.NewScript(`
 
 var tempUnschedSetScript = redis.NewScript(`
 	local key = KEYS[1]
+	local fence_key = key .. ':generation'
 	local new_until = tonumber(ARGV[1])
 	local new_value = ARGV[2]
 	local new_ttl = tonumber(ARGV[3])
+	local new_generation = tonumber(ARGV[4]) or 0
+
+	local fence = tonumber(redis.call('GET', fence_key) or '0') or 0
+	if new_generation < fence then
+		return -1
+	end
 
 	local existing = redis.call('GET', key)
 	if existing then
 		local ok, existing_data = pcall(cjson.decode, existing)
+		if ok and existing_data and existing_data.cooldown_generation then
+			local existing_generation = tonumber(existing_data.cooldown_generation) or 0
+			if new_generation < existing_generation then
+				return -1
+			end
+		end
 		if ok and existing_data and existing_data.until_unix then
 			local existing_until = tonumber(existing_data.until_unix)
 			if existing_until and new_until <= existing_until then
@@ -53,7 +67,22 @@ var tempUnschedSetScript = redis.NewScript(`
 		end
 	end
 
+	if new_generation > fence then
+		redis.call('SET', fence_key, tostring(new_generation), 'EX', ARGV[5])
+	end
 	redis.call('SET', key, new_value, 'EX', new_ttl)
+	return 1
+`)
+
+var tempUnschedDeleteScript = redis.NewScript(`
+	local key = KEYS[1]
+	local fence_key = key .. ':generation'
+	local fence = tonumber(redis.call('GET', fence_key) or '0') or 0
+	local generation = tonumber(ARGV[1]) or 0
+	if generation > fence then
+		redis.call('SET', fence_key, tostring(generation), 'EX', ARGV[2])
+	end
+	redis.call('DEL', key)
 	return 1
 `)
 
@@ -84,7 +113,19 @@ func (c *tempUnschedCache) SetTempUnsched(ctx context.Context, accountID int64, 
 		ttlSeconds = 1
 	}
 
-	_, err = tempUnschedSetScript.Run(ctx, c.rdb, []string{key}, state.UntilUnix, string(stateJSON), ttlSeconds).Result()
+	_, err = tempUnschedSetScript.Run(
+		ctx,
+		c.rdb,
+		[]string{key},
+		state.UntilUnix,
+		string(stateJSON),
+		ttlSeconds,
+		state.CooldownGeneration,
+		int64(tempUnschedFenceTTL/time.Second),
+	).Result()
+	if err != nil {
+		return err
+	}
 	return err
 }
 
@@ -108,10 +149,22 @@ func (c *tempUnschedCache) GetTempUnsched(ctx context.Context, accountID int64) 
 	return &state, nil
 }
 
-// DeleteTempUnsched 删除临时不可调度状态
+// DeleteTempUnsched is kept for legacy callers without a database snapshot.
 func (c *tempUnschedCache) DeleteTempUnsched(ctx context.Context, accountID int64) error {
 	key := fmt.Sprintf("%s%d", tempUnschedPrefix, accountID)
 	return c.rdb.Del(ctx, key).Err()
+}
+
+func (c *tempUnschedCache) DeleteTempUnschedAtGeneration(ctx context.Context, accountID, cooldownGeneration int64) error {
+	key := fmt.Sprintf("%s%d", tempUnschedPrefix, accountID)
+	_, err := tempUnschedDeleteScript.Run(
+		ctx,
+		c.rdb,
+		[]string{key},
+		cooldownGeneration,
+		int64(tempUnschedFenceTTL/time.Second),
+	).Result()
+	return err
 }
 
 func (c *tempUnschedCache) openAIAPIKeyHealthKey(accountID int64) string {

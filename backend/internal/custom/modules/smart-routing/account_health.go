@@ -122,7 +122,13 @@ func (m *Module) AcquireRoutingAccount(ctx context.Context, id int64, model, end
 	if h.Failures == 0 {
 		if m.redis != nil {
 			// The command may have acquired a remote lease before its reply was
-			// lost. Carry its token through cleanup even without local history.
+			// lost. Keep the same token as a process-local lease as well: this
+			// prevents concurrent timeout fallbacks from admitting an unbounded
+			// number of requests while still allowing ReleaseRoutingAccount to
+			// clean up either the remote or local lease.
+			h.Probe, h.ProbeUntil = token, now.Add(accountProbeTTL).UnixMilli()
+			h.Updated = now.UnixMilli()
+			m.storeLocalCircuit(key, h)
 			return token, true
 		}
 		return "", true

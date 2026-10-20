@@ -901,7 +901,11 @@ func (s *AccountRepoSuite) TestClearRateLimitIfObservedProtectsRearmed429Generat
 	firstReset := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Second)
 	rearmedReset := time.Now().Add(5 * time.Minute).UTC().Truncate(time.Second)
 
-	s.Require().NoError(s.repo.SetRateLimitedIfLater(s.ctx, account.ID, firstReset))
+	initial, err := s.repo.GetByID(s.ctx, account.ID)
+	s.Require().NoError(err)
+	applied, err := s.repo.SetRateLimitedIfCooldownGeneration(s.ctx, account.ID, initial.CooldownGeneration, firstReset)
+	s.Require().NoError(err)
+	s.Require().True(applied)
 	staleGeneration, err := s.repo.GetByID(s.ctx, account.ID)
 	s.Require().NoError(err)
 	s.Require().NotNil(staleGeneration.RateLimitedAt)
@@ -909,10 +913,19 @@ func (s *AccountRepoSuite) TestClearRateLimitIfObservedProtectsRearmed429Generat
 	cleared, err := s.repo.ClearRateLimitIfObserved(s.ctx, account.ID, *staleGeneration.RateLimitedAt, *staleGeneration.RateLimitResetAt)
 	s.Require().NoError(err)
 	s.Require().True(cleared)
+	clearedGeneration, err := s.repo.GetByID(s.ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(staleGeneration.CooldownGeneration+1, clearedGeneration.CooldownGeneration)
 
 	// A newer generation may legitimately re-arm a shorter boundary after the
-	// first generation was cleared. The stale success must not erase it.
-	s.Require().NoError(s.repo.SetRateLimitedIfLater(s.ctx, account.ID, rearmedReset))
+	// first generation was cleared. The stale request must not re-install its
+	// old cooldown, while the current generation remains eligible to re-arm.
+	applied, err = s.repo.SetRateLimitedIfCooldownGeneration(s.ctx, account.ID, staleGeneration.CooldownGeneration, rearmedReset)
+	s.Require().NoError(err)
+	s.Require().False(applied)
+	applied, err = s.repo.SetRateLimitedIfCooldownGeneration(s.ctx, account.ID, clearedGeneration.CooldownGeneration, rearmedReset)
+	s.Require().NoError(err)
+	s.Require().True(applied)
 	cleared, err = s.repo.ClearRateLimitIfObserved(s.ctx, account.ID, *staleGeneration.RateLimitedAt, *staleGeneration.RateLimitResetAt)
 	s.Require().NoError(err)
 	s.Require().False(cleared)

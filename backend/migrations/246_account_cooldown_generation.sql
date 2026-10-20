@@ -1,0 +1,2 @@
+ALTER TABLE accounts
+    ADD COLUMN IF NOT EXISTS cooldown_generation BIGINT NOT NULL DEFAULT 0;

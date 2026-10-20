@@ -2001,6 +2001,23 @@ func (s *GatewayService) getSchedulableAccount(ctx context.Context, accountID in
 	return account, nil
 }
 
+// RecheckAccountSchedulableLatest reloads an account after a gateway handler
+// waited for a concurrency slot, so a cooldown applied during the wait cannot
+// pass on the stale selection snapshot.
+func (s *GatewayService) RecheckAccountSchedulableLatest(ctx context.Context, selected *Account, requestedModel string) (*Account, bool, error) {
+	if s == nil || s.accountRepo == nil || selected == nil {
+		return nil, false, fmt.Errorf("account schedulability recheck is unavailable")
+	}
+	latest, err := s.accountRepo.GetByID(ctx, selected.ID)
+	if err != nil || latest == nil {
+		return latest, false, err
+	}
+	if !latest.IsSchedulableForModelWithContext(ctx, requestedModel) || s.isAccountBlockedBySchedulingThreshold(ctx, latest) {
+		return latest, false, nil
+	}
+	return latest, true, nil
+}
+
 func (s *GatewayService) filterAccountsBySchedulingThreshold(ctx context.Context, accounts []Account) []Account {
 	if len(accounts) == 0 {
 		return accounts

@@ -169,6 +169,10 @@ func (Account) Fields() []ent.Field {
 			Nillable().
 			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
 
+		field.Int64("cooldown_generation").
+			Default(0).
+			Comment("Monotonic fence for account scheduling cooldown writes and local runtime markers."),
+
 		// temp_unschedulable_until: 临时不可调度状态解除时间
 		// 当命中临时不可调度规则时设置，在此时间前调度器应跳过该账号
 		field.Time("temp_unschedulable_until").

@@ -799,13 +799,16 @@ const googleConfigErrorCooldown = 1 * time.Minute
 
 // tempUnscheduleGoogleConfigError 对服务端配置类 400 错误触发临时封禁，
 // 避免短时间内反复调度到同一个有问题的账号。
-func tempUnscheduleGoogleConfigError(ctx context.Context, repo AccountRepository, accountID int64, logPrefix string) {
+func tempUnscheduleGoogleConfigError(ctx context.Context, repo AccountRepository, account *Account, logPrefix string) {
+	if account == nil {
+		return
+	}
 	until := time.Now().Add(googleConfigErrorCooldown)
 	reason := "400: invalid project resource name (auto temp-unschedule 1m)"
-	if err := repo.SetTempUnschedulable(ctx, accountID, until, reason); err != nil {
-		log.Printf("%s temp_unschedule_failed account=%d error=%v", logPrefix, accountID, err)
+	if applied, err := setTempUnschedulableWithCooldownGeneration(ctx, repo, account, until, reason); err != nil || !applied {
+		log.Printf("%s temp_unschedule_failed account=%d error=%v", logPrefix, account.ID, err)
 	} else {
-		log.Printf("%s temp_unscheduled account=%d until=%v reason=%q", logPrefix, accountID, until.Format("15:04:05"), reason)
+		log.Printf("%s temp_unscheduled account=%d until=%v reason=%q", logPrefix, account.ID, until.Format("15:04:05"), reason)
 	}
 }
 
@@ -814,13 +817,16 @@ const emptyResponseCooldown = 1 * time.Minute
 
 // tempUnscheduleEmptyResponse 对空流式响应触发临时封禁，
 // 避免短时间内反复调度到同一个返回空响应的账号。
-func tempUnscheduleEmptyResponse(ctx context.Context, repo AccountRepository, accountID int64, logPrefix string) {
+func tempUnscheduleEmptyResponse(ctx context.Context, repo AccountRepository, account *Account, logPrefix string) {
+	if account == nil {
+		return
+	}
 	until := time.Now().Add(emptyResponseCooldown)
 	reason := "empty stream response (auto temp-unschedule 1m)"
-	if err := repo.SetTempUnschedulable(ctx, accountID, until, reason); err != nil {
-		log.Printf("%s temp_unschedule_failed account=%d error=%v", logPrefix, accountID, err)
+	if applied, err := setTempUnschedulableWithCooldownGeneration(ctx, repo, account, until, reason); err != nil || !applied {
+		log.Printf("%s temp_unschedule_failed account=%d error=%v", logPrefix, account.ID, err)
 	} else {
-		log.Printf("%s temp_unscheduled account=%d until=%v reason=%q", logPrefix, accountID, until.Format("15:04:05"), reason)
+		log.Printf("%s temp_unscheduled account=%d until=%v reason=%q", logPrefix, account.ID, until.Format("15:04:05"), reason)
 	}
 }
 
@@ -1259,7 +1265,8 @@ func (s *AntigravityGatewayService) handleUpstreamError(
 		ra := s.resolveResetTime(resetAt, defaultDur)
 		logger.LegacyPrintf("service.antigravity_gateway", "%s status=429 rate_limited account=%d reset_at=%v reset_in=%v (fallback)",
 			prefix, account.ID, ra.Format("15:04:05"), time.Until(ra).Truncate(time.Second))
-		if err := s.accountRepo.SetRateLimited(ctx, account.ID, ra); err != nil {
+		applied, err := setRateLimitedWithCooldownGeneration(ctx, s.accountRepo, account, ra)
+		if err != nil || !applied {
 			logger.LegacyPrintf("service.antigravity_gateway", "%s status=429 rate_limit_set_failed account=%d error=%v", prefix, account.ID, err)
 		}
 		return nil

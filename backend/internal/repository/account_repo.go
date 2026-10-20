@@ -124,6 +124,26 @@ func newAccountRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor, schedul
 	return &accountRepository{client: client, sql: sqlq, schedulerCache: schedulerCache}
 }
 
+func (r *accountRepository) sqlExecutorFromContext(ctx context.Context) sqlExecutor {
+	if dbent.TxFromContext(ctx) != nil {
+		return clientFromContext(ctx, r.client)
+	}
+	return r.sql
+}
+
+func (r *accountRepository) syncSchedulerAccountSnapshotAfterCommit(ctx context.Context, accountID int64) {
+	if dbent.TxFromContext(ctx) != nil {
+		// The transaction's outbox event will publish the committed snapshot.
+		// Reading here could cache uncommitted state and survive a rollback.
+		return
+	}
+	// State mutations may intentionally outlive a cancelled request context
+	// (token refresh and credential failure paths). Use a detached context for
+	// the cache read so a committed DB update is not left stale in the local
+	// scheduler solely because the caller timed out.
+	r.syncSchedulerAccountSnapshotDetached(ctx, accountID)
+}
+
 func (r *accountRepository) Create(ctx context.Context, account *service.Account) error {
 	if err := createAccountRecord(ctx, r.client, account); err != nil {
 		return err
@@ -1469,10 +1489,11 @@ func (r *accountRepository) SetError(ctx context.Context, id int64, errorMsg str
 	if err != nil {
 		return err
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue set error failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 
@@ -1482,7 +1503,8 @@ func (r *accountRepository) SetGrokCredentialErrorIfMatch(
 	snapshot service.GrokCredentialMutationSnapshot,
 	errorMsg string,
 ) (bool, error) {
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET status = $1,
@@ -1506,13 +1528,14 @@ func (r *accountRepository) SetGrokCredentialErrorIfMatch(
 					SELECT 1 FROM proxies p WHERE p.id = a.proxy_id AND p.deleted_at IS NULL
 				)
 			))
+			AND a.cooldown_generation = $10
 		RETURNING a.id
 		)
 		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
-		SELECT $10, updated.id, NULL, NULL FROM updated
+		SELECT $11, updated.id, NULL, NULL FROM updated
 	`, service.StatusError, errorMsg, id, service.StatusActive, service.PlatformGrok, service.AccountTypeOAuth,
 		snapshot.CredentialsJSON, snapshot.ProxyID, string(service.GrokCredentialReasonProxyInvalid),
-		service.SchedulerOutboxEventAccountChanged)
+		snapshot.CooldownGeneration, service.SchedulerOutboxEventAccountChanged)
 	if err != nil {
 		return false, err
 	}
@@ -1520,7 +1543,7 @@ func (r *accountRepository) SetGrokCredentialErrorIfMatch(
 	if err != nil || affected == 0 {
 		return false, err
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -1542,7 +1565,8 @@ func (r *accountRepository) SetGrokOAuthErrorIfCredentialsUnchanged(
 	if err != nil {
 		return false, err
 	}
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET status = $1,
@@ -1580,7 +1604,7 @@ func (r *accountRepository) SetGrokOAuthErrorIfCredentialsUnchanged(
 	if rowsAffected == 0 {
 		return false, nil
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -1607,7 +1631,8 @@ func (r *accountRepository) UpdateGrokOAuthCredentialsIfUnchanged(
 	if err != nil {
 		return false, err
 	}
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET credentials = $1::jsonb,
@@ -1641,7 +1666,7 @@ func (r *accountRepository) UpdateGrokOAuthCredentialsIfUnchanged(
 	if rowsAffected == 0 {
 		return false, nil
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -1663,7 +1688,8 @@ func (r *accountRepository) SetGrokOAuthRefreshErrorIfCredentialsUnchanged(
 	if err != nil {
 		return false, err
 	}
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET status = $1,
@@ -1702,7 +1728,7 @@ func (r *accountRepository) SetGrokOAuthRefreshErrorIfCredentialsUnchanged(
 	if rowsAffected == 0 {
 		return false, nil
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -1724,7 +1750,8 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 	if err != nil {
 		return false, err
 	}
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET temp_unschedulable_until = $1,
@@ -1763,7 +1790,7 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 	if rowsAffected == 0 {
 		return false, nil
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -2279,7 +2306,8 @@ func (r *accountRepository) ListModelAvailabilityCandidates(
 
 func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetAt time.Time) error {
 	now := time.Now()
-	_, err := r.client.Account.Update().
+	client := clientFromContext(ctx, r.client)
+	_, err := client.Account.Update().
 		Where(dbaccount.IDEQ(id)).
 		SetRateLimitedAt(now).
 		SetRateLimitResetAt(resetAt).
@@ -2287,11 +2315,37 @@ func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetA
 	if err != nil {
 		return err
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue rate limit failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
+}
+
+// SetRateLimitedIfCooldownGeneration only writes a cooldown if the account has
+// not been explicitly cleared since the caller selected it.
+func (r *accountRepository) SetRateLimitedIfCooldownGeneration(ctx context.Context, id, generation int64, resetAt time.Time) (bool, error) {
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET rate_limited_at = NOW(), rate_limit_reset_at = $1, updated_at = NOW()
+			WHERE id = $2 AND deleted_at IS NULL AND cooldown_generation = $3
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $4, id, NULL, NULL FROM updated
+	`, resetAt, id, generation, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
+	return true, nil
 }
 
 // SetRateLimitedIfLater atomically extends an account-level rate limit. Grok
@@ -2299,7 +2353,8 @@ func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetA
 // later reset boundary observed by another request or instance.
 func (r *accountRepository) SetRateLimitedIfLater(ctx context.Context, id int64, resetAt time.Time) error {
 	now := time.Now()
-	updated, err := r.client.Account.Update().
+	client := clientFromContext(ctx, r.client)
+	updated, err := client.Account.Update().
 		Where(
 			dbaccount.IDEQ(id),
 			dbaccount.Or(
@@ -2316,42 +2371,78 @@ func (r *accountRepository) SetRateLimitedIfLater(ctx context.Context, id int64,
 	if updated == 0 {
 		// This instance may not have observed the later value written elsewhere.
 		// Refresh its local scheduler snapshot even though no outbox event is needed.
-		r.syncSchedulerAccountSnapshot(ctx, id)
+		r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 		return nil
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue extended rate limit failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
+}
+
+// SetRateLimitedIfLaterAndCooldownGeneration is the never-shrink variant for
+// request paths that also need to reject work started before an admin clear.
+func (r *accountRepository) SetRateLimitedIfLaterAndCooldownGeneration(ctx context.Context, id, generation int64, resetAt time.Time) (bool, error) {
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET rate_limited_at = NOW(), rate_limit_reset_at = $1, updated_at = NOW()
+			WHERE id = $2 AND deleted_at IS NULL AND cooldown_generation = $3
+				AND (rate_limit_reset_at IS NULL OR rate_limit_reset_at < $1)
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $4, id, NULL, NULL FROM updated
+	`, resetAt, id, generation, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
+	return true, nil
 }
 
 // ClearRateLimitIfObserved clears exactly the Grok rate-limit generation seen
 // by a successful request. Matching both timestamps prevents a stale success
 // from erasing a later clear/re-arm generation with an equal or shorter reset.
 func (r *accountRepository) ClearRateLimitIfObserved(ctx context.Context, id int64, observedLimitedAt, observedResetAt time.Time) (bool, error) {
-	updated, err := r.client.Account.Update().
-		Where(
-			dbaccount.IDEQ(id),
-			dbaccount.PlatformEQ(service.PlatformGrok),
-			dbaccount.TypeEQ(service.AccountTypeOAuth),
-			dbaccount.RateLimitedAtEQ(observedLimitedAt),
-			dbaccount.RateLimitResetAtEQ(observedResetAt),
-		).
-		ClearRateLimitedAt().
-		ClearRateLimitResetAt().
-		Save(ctx)
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET rate_limited_at = NULL,
+				rate_limit_reset_at = NULL,
+				cooldown_generation = cooldown_generation + 1,
+				updated_at = NOW()
+			WHERE id = $1
+				AND deleted_at IS NULL
+				AND platform = $4
+				AND type = $5
+				AND rate_limited_at = $2
+				AND rate_limit_reset_at = $3
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $6, id, NULL, NULL FROM updated
+	`, id, observedLimitedAt, observedResetAt, service.PlatformGrok, service.AccountTypeOAuth, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	updated, err := result.RowsAffected()
 	if err != nil {
 		return false, err
 	}
 	if updated == 0 {
-		r.syncSchedulerAccountSnapshot(ctx, id)
+		r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 		return false, nil
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
-		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue observed rate-limit clear failed: account=%d err=%v", id, err)
-	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -2388,7 +2479,8 @@ func (r *accountRepository) SetRateLimitedIfUnchanged(
 	}
 
 	now := time.Now()
-	updated, err := r.client.Account.Update().
+	client := clientFromContext(ctx, r.client)
+	updated, err := client.Account.Update().
 		Where(preds...).
 		SetRateLimitedAt(now).
 		SetRateLimitResetAt(newResetAt).
@@ -2400,13 +2492,14 @@ func (r *accountRepository) SetRateLimitedIfUnchanged(
 		// The generation changed concurrently (cleared, re-armed, or the account
 		// was otherwise updated elsewhere): do not announce anything, just
 		// refresh the local scheduler snapshot.
-		r.syncSchedulerAccountSnapshot(ctx, id)
+		r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 		return false, nil
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue rate limit failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
@@ -2456,30 +2549,56 @@ func (r *accountRepository) SetModelRateLimit(ctx context.Context, id int64, sco
 	if affected == 0 {
 		return service.ErrAccountNotFound
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue model rate limit failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 
 func (r *accountRepository) SetOverloaded(ctx context.Context, id int64, until time.Time) error {
-	_, err := r.client.Account.Update().
+	client := clientFromContext(ctx, r.client)
+	_, err := client.Account.Update().
 		Where(dbaccount.IDEQ(id)).
 		SetOverloadUntil(until).
 		Save(ctx)
 	if err != nil {
 		return err
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	exec := r.sqlExecutorFromContext(ctx)
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue overload failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 
+func (r *accountRepository) SetOverloadedIfCooldownGeneration(ctx context.Context, id, generation int64, until time.Time) (bool, error) {
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts SET overload_until = $1, updated_at = NOW()
+			WHERE id = $2 AND deleted_at IS NULL AND cooldown_generation = $3
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $4, id, NULL, NULL FROM updated
+	`, until, id, generation, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
+	return true, nil
+}
+
 func (r *accountRepository) SetTempUnschedulable(ctx context.Context, id int64, until time.Time, reason string) error {
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		UPDATE accounts
 		SET temp_unschedulable_until = $1,
 			temp_unschedulable_reason = $2,
@@ -2498,11 +2617,40 @@ func (r *accountRepository) SetTempUnschedulable(ctx context.Context, id int64, 
 	if affected <= 0 {
 		return nil
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue temp unschedulable failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
+}
+
+func (r *accountRepository) SetTempUnschedulableIfCooldownGeneration(ctx context.Context, id, generation int64, until time.Time, reason string) (bool, error) {
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET temp_unschedulable_until = CASE
+					WHEN temp_unschedulable_until IS NULL OR temp_unschedulable_until < $1 THEN $1
+					ELSE temp_unschedulable_until
+				END,
+				temp_unschedulable_reason = $2,
+				updated_at = NOW()
+			WHERE id = $3 AND deleted_at IS NULL AND cooldown_generation = $4
+				AND (temp_unschedulable_until IS NULL OR temp_unschedulable_until < $1)
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $5, id, NULL, NULL FROM updated
+	`, until, reason, id, generation, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
+	return true, nil
 }
 
 func (r *accountRepository) SetGrokCredentialTempUnschedulableIfMatch(
@@ -2512,7 +2660,8 @@ func (r *accountRepository) SetGrokCredentialTempUnschedulableIfMatch(
 	until time.Time,
 	reason string,
 ) (bool, error) {
-	result, err := r.sql.ExecContext(ctx, `
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx, `
 		WITH updated AS (
 		UPDATE accounts AS a
 		SET temp_unschedulable_until = CASE
@@ -2533,12 +2682,13 @@ func (r *accountRepository) SetGrokCredentialTempUnschedulableIfMatch(
 			AND (a.auto_pause_on_expired IS NOT TRUE OR a.expires_at IS NULL OR a.expires_at > NOW())
 			AND a.credentials = $7::jsonb
 			AND a.proxy_id IS NOT DISTINCT FROM $8
+			AND a.cooldown_generation = $9
 		RETURNING a.id
 		)
 		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
-		SELECT $9, updated.id, NULL, NULL FROM updated
+		SELECT $10, updated.id, NULL, NULL FROM updated
 	`, until, reason, id, service.StatusActive, service.PlatformGrok, service.AccountTypeOAuth,
-		snapshot.CredentialsJSON, snapshot.ProxyID, service.SchedulerOutboxEventAccountChanged)
+		snapshot.CredentialsJSON, snapshot.ProxyID, snapshot.CooldownGeneration, service.SchedulerOutboxEventAccountChanged)
 	if err != nil {
 		return false, err
 	}
@@ -2546,43 +2696,54 @@ func (r *accountRepository) SetGrokCredentialTempUnschedulableIfMatch(
 	if err != nil || affected == 0 {
 		return false, err
 	}
-	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return true, nil
 }
 
 func (r *accountRepository) ClearTempUnschedulable(ctx context.Context, id int64) error {
-	_, err := r.sql.ExecContext(ctx, `
-		UPDATE accounts
-		SET temp_unschedulable_until = NULL,
-			temp_unschedulable_reason = NULL,
-			updated_at = NOW()
-		WHERE id = $1
-			AND deleted_at IS NULL
-	`, id)
+	exec := r.sqlExecutorFromContext(ctx)
+	_, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET temp_unschedulable_until = NULL,
+				temp_unschedulable_reason = NULL,
+				cooldown_generation = cooldown_generation + 1,
+				updated_at = NOW()
+			WHERE id = $1
+				AND deleted_at IS NULL
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $2, id, NULL, NULL FROM updated
+	`, id, service.SchedulerOutboxEventAccountChanged)
 	if err != nil {
 		return err
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
-		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue clear temp unschedulable failed: account=%d err=%v", id, err)
-	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 
 func (r *accountRepository) ClearRateLimit(ctx context.Context, id int64) error {
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
-		ClearRateLimitedAt().
-		ClearRateLimitResetAt().
-		ClearOverloadUntil().
-		Save(ctx)
+	exec := r.sqlExecutorFromContext(ctx)
+	_, err := exec.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE accounts
+			SET rate_limited_at = NULL,
+				rate_limit_reset_at = NULL,
+				overload_until = NULL,
+				cooldown_generation = cooldown_generation + 1,
+				updated_at = NOW()
+			WHERE id = $1
+				AND deleted_at IS NULL
+			RETURNING id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $2, id, NULL, NULL FROM updated
+	`, id, service.SchedulerOutboxEventAccountChanged)
 	if err != nil {
 		return err
 	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
-		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue clear rate limit failed: account=%d err=%v", id, err)
-	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 
@@ -3641,6 +3802,7 @@ func accountEntityToService(m *dbent.Account) *service.Account {
 		CreatedAt:               m.CreatedAt,
 		UpdatedAt:               m.UpdatedAt,
 		Schedulable:             m.Schedulable,
+		CooldownGeneration:      m.CooldownGeneration,
 		RateLimitedAt:           m.RateLimitedAt,
 		RateLimitResetAt:        m.RateLimitResetAt,
 		OverloadUntil:           m.OverloadUntil,
@@ -4017,12 +4179,14 @@ func (r *accountRepository) IncrementQuotaUsed(ctx context.Context, id int64, am
 // ResetQuotaUsedAndClearRateLimitCooldown resets all quota dimensions and the
 // account-level cooldown in one statement. Other scheduler blocking state is preserved.
 func (r *accountRepository) ResetQuotaUsedAndClearRateLimitCooldown(ctx context.Context, id int64) error {
-	result, err := r.sql.ExecContext(ctx,
+	exec := r.sqlExecutorFromContext(ctx)
+	result, err := exec.ExecContext(ctx,
 		`UPDATE accounts SET extra = (
 			COALESCE(extra, '{}'::jsonb)
 			|| '{"quota_used": 0, "quota_daily_used": 0, "quota_weekly_used": 0}'::jsonb
 		) - 'quota_daily_start' - 'quota_weekly_start' - 'quota_daily_reset_at' - 'quota_weekly_reset_at',
-		rate_limited_at = NULL, rate_limit_reset_at = NULL, updated_at = NOW()
+		rate_limited_at = NULL, rate_limit_reset_at = NULL,
+		cooldown_generation = cooldown_generation + 1, updated_at = NOW()
 		WHERE id = $1 AND deleted_at IS NULL`,
 		id)
 	if err != nil {
@@ -4036,10 +4200,10 @@ func (r *accountRepository) ResetQuotaUsedAndClearRateLimitCooldown(ctx context.
 		return service.ErrAccountNotFound
 	}
 	// 重置配额后触发调度快照刷新，使账号重新参与调度
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
+	if err := enqueueSchedulerOutbox(ctx, exec, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue quota reset failed: account=%d err=%v", id, err)
 	}
-	r.syncSchedulerAccountSnapshot(ctx, id)
+	r.syncSchedulerAccountSnapshotAfterCommit(ctx, id)
 	return nil
 }
 

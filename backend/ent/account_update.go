@@ -430,6 +430,27 @@ func (_u *AccountUpdate) ClearOverloadUntil() *AccountUpdate {
 	return _u
 }
 
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (_u *AccountUpdate) SetCooldownGeneration(v int64) *AccountUpdate {
+	_u.mutation.ResetCooldownGeneration()
+	_u.mutation.SetCooldownGeneration(v)
+	return _u
+}
+
+// SetNillableCooldownGeneration sets the "cooldown_generation" field if the given value is not nil.
+func (_u *AccountUpdate) SetNillableCooldownGeneration(v *int64) *AccountUpdate {
+	if v != nil {
+		_u.SetCooldownGeneration(*v)
+	}
+	return _u
+}
+
+// AddCooldownGeneration adds value to the "cooldown_generation" field.
+func (_u *AccountUpdate) AddCooldownGeneration(v int64) *AccountUpdate {
+	_u.mutation.AddCooldownGeneration(v)
+	return _u
+}
+
 // SetTempUnschedulableUntil sets the "temp_unschedulable_until" field.
 func (_u *AccountUpdate) SetTempUnschedulableUntil(v time.Time) *AccountUpdate {
 	_u.mutation.SetTempUnschedulableUntil(v)
@@ -912,6 +933,12 @@ func (_u *AccountUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.OverloadUntilCleared() {
 		_spec.ClearField(account.FieldOverloadUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.CooldownGeneration(); ok {
+		_spec.SetField(account.FieldCooldownGeneration, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCooldownGeneration(); ok {
+		_spec.AddField(account.FieldCooldownGeneration, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.TempUnschedulableUntil(); ok {
 		_spec.SetField(account.FieldTempUnschedulableUntil, field.TypeTime, value)
@@ -1570,6 +1597,27 @@ func (_u *AccountUpdateOne) ClearOverloadUntil() *AccountUpdateOne {
 	return _u
 }
 
+// SetCooldownGeneration sets the "cooldown_generation" field.
+func (_u *AccountUpdateOne) SetCooldownGeneration(v int64) *AccountUpdateOne {
+	_u.mutation.ResetCooldownGeneration()
+	_u.mutation.SetCooldownGeneration(v)
+	return _u
+}
+
+// SetNillableCooldownGeneration sets the "cooldown_generation" field if the given value is not nil.
+func (_u *AccountUpdateOne) SetNillableCooldownGeneration(v *int64) *AccountUpdateOne {
+	if v != nil {
+		_u.SetCooldownGeneration(*v)
+	}
+	return _u
+}
+
+// AddCooldownGeneration adds value to the "cooldown_generation" field.
+func (_u *AccountUpdateOne) AddCooldownGeneration(v int64) *AccountUpdateOne {
+	_u.mutation.AddCooldownGeneration(v)
+	return _u
+}
+
 // SetTempUnschedulableUntil sets the "temp_unschedulable_until" field.
 func (_u *AccountUpdateOne) SetTempUnschedulableUntil(v time.Time) *AccountUpdateOne {
 	_u.mutation.SetTempUnschedulableUntil(v)
@@ -2082,6 +2130,12 @@ func (_u *AccountUpdateOne) sqlSave(ctx context.Context) (_node *Account, err er
 	}
 	if _u.mutation.OverloadUntilCleared() {
 		_spec.ClearField(account.FieldOverloadUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.CooldownGeneration(); ok {
+		_spec.SetField(account.FieldCooldownGeneration, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCooldownGeneration(); ok {
+		_spec.AddField(account.FieldCooldownGeneration, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.TempUnschedulableUntil(); ok {
 		_spec.SetField(account.FieldTempUnschedulableUntil, field.TypeTime, value)
