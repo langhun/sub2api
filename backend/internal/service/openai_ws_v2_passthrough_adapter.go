@@ -683,11 +683,6 @@ func openAIWSPassthroughIsSuccessfulTerminalOutput(payload []byte) bool {
 	}
 }
 
-func openAIWSPassthroughSmartRoutingActive(ctx context.Context) bool {
-	state := SmartRoutingStateFromContext(ctx)
-	return state != nil && state.SmartRoutingActive && SmartRoutingContractValid(ctx)
-}
-
 var _ openaiwsv2.FrameConn = (*openAIWSClientFrameConn)(nil)
 var _ openaiwsv2.FrameConn = (*openAIWSPassthroughFirstOutputFrameConn)(nil)
 
@@ -995,10 +990,35 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			statusCode,
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 		)
-		s.handleOpenAIWSDialTransientFailure(ctx, account, capturedSessionModel, dialErr)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if statusCode == http.StatusTooManyRequests {
-			s.persistOpenAIWSRateLimitSignal(ctx, account, handshakeHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), capturedSessionModel)
-			return s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, nil, err.Error())
+			s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, handshakeHeaders, responseBody, capturedSessionModel)
+			return s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, responseBody, err.Error())
+		}
+		if statusCode > 0 {
+			s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, handshakeHeaders, responseBody, capturedSessionModel)
+		}
+		if SmartRoutingContractValid(ctx) {
+			if isOpenAIAccountQuotaExhaustedError(statusCode, "", responseBody) {
+				return s.newOpenAIAccountFailoverError(account, statusCode, handshakeHeaders, responseBody, "", true, false)
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				s.recordOpenAIWSPassthroughTransportFailure(account, capturedSessionModel)
+				if failoverErr := s.newOpenAIWSRetryFailoverError(account, wrapOpenAIWSFallback("acquire_timeout", dialErr)); failoverErr != nil {
+					return failoverErr
+				}
+			}
+			if failoverErr := s.newOpenAIWSDialFailoverError(account, dialErr); failoverErr != nil {
+				if !shouldCooldownOpenAITransientUpstreamError(statusCode, responseBody) {
+					s.recordOpenAIWSPassthroughTransportFailure(account, capturedSessionModel)
+				}
+				if classifyUpstreamTransportError(err).Persistent {
+					s.tempUnscheduleOpenAITransportError(ctx, account, sanitizeUpstreamErrorMessage(err.Error()))
+				}
+				return failoverErr
+			}
 		}
 		return s.mapOpenAIWSPassthroughDialError(err, statusCode, handshakeHeaders)
 	}
@@ -1245,16 +1265,16 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			false,
 		)
 		// The first response.create is sent before the relay goroutines start,
-		// so a transport write failure must still enter the same smart-routing
-		// failover contract as a read-side disconnect. Keep policy/client
-		// closes and ordinary single-group behavior unchanged.
-		if openAIWSPassthroughSmartRoutingActive(ctx) && ctx.Err() == nil {
+		// so a transport write failure must reach account failover even for a
+		// single-group key. No downstream response has been exposed yet.
+		if SmartRoutingContractValid(ctx) && ctx.Err() == nil {
 			var existingFailover *UpstreamFailoverError
 			var closeErr *OpenAIWSClientCloseError
 			if errors.As(firstWriteErr, &existingFailover) {
 				return existingFailover
 			}
 			if !errors.As(firstWriteErr, &closeErr) {
+				s.recordOpenAIWSPassthroughTransportFailure(account, capturedSessionModel)
 				retryable := wrapOpenAIWSFallback("write_request", firstWriteErr)
 				if failoverErr := s.newOpenAIWSRetryFailoverError(account, retryable); failoverErr != nil {
 					return failoverErr
@@ -1388,7 +1408,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				status, reason, ok := openAIWSPassthroughRelayClientClose(
 					exit,
 					int(completedTurns.Load()),
-					openAIWSPassthroughSmartRoutingActive(ctx),
+					SmartRoutingContractValid(ctx),
 				)
 				if !ok {
 					return
@@ -1585,11 +1605,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		relayExit.WroteDownstream,
 	)
 	// A passthrough transport error before the first downstream frame is still
-	// recoverable for an active smart-routed request. Convert it to the common
+	// recoverable for both single-group and smart-routed requests. Convert it to the common
 	// failover contract before returning so the handler can select another
 	// account/group. Do not do this after a frame was exposed to the client:
 	// replaying there would duplicate protocol/output bytes and may double bill.
-	if openAIWSPassthroughSmartRoutingActive(ctx) &&
+	if SmartRoutingContractValid(ctx) &&
 		ctx.Err() == nil &&
 		completedTurns.Load() == 0 &&
 		!relayExit.WroteDownstream {
@@ -1609,6 +1629,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				reason = "write_request"
 			}
 			if reason != "" {
+				s.recordOpenAIWSPassthroughTransportFailure(account, capturedSessionModel)
 				retryable := wrapOpenAIWSFallback(reason, relayErr)
 				if failoverErr := s.newOpenAIWSRetryFailoverError(account, retryable); failoverErr != nil {
 					turnErr = failoverErr
@@ -1625,7 +1646,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	return turnErr
 }
 
-func openAIWSPassthroughRelayClientClose(exit openaiwsv2.RelayExit, completedTurns int, smartRoutingActive bool) (coderws.StatusCode, string, bool) {
+func openAIWSPassthroughRelayClientClose(exit openaiwsv2.RelayExit, completedTurns int, failoverAllowed bool) (coderws.StatusCode, string, bool) {
 	var closeErr *OpenAIWSClientCloseError
 	if errors.As(exit.Err, &closeErr) {
 		return closeErr.StatusCode(), closeErr.Reason(), true
@@ -1642,12 +1663,18 @@ func openAIWSPassthroughRelayClientClose(exit openaiwsv2.RelayExit, completedTur
 		return 0, "", false
 	}
 	if !exit.Graceful && exit.Stage == "read_upstream" {
-		if completedTurns == 0 && !exit.WroteDownstream && smartRoutingActive {
+		if completedTurns == 0 && !exit.WroteDownstream && failoverAllowed {
 			return 0, "", false
 		}
 		return coderws.StatusInternalError, "upstream websocket proxy failed", true
 	}
 	return 0, "", false
+}
+
+func (s *OpenAIGatewayService) recordOpenAIWSPassthroughTransportFailure(account *Account, model string) {
+	if account != nil && account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey {
+		s.recordOpenAIAccountModelTransientFailure(account, model, time.Now())
+	}
 }
 
 func markOpenAIWSV2PassthroughCyberPolicy(c *gin.Context, payload []byte) bool {

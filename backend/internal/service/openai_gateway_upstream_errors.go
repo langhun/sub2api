@@ -412,6 +412,18 @@ func isOpenAIAccountQuotaExhaustedError(statusCode int, upstreamMsg string, upst
 		return false
 	}
 
+	// Explicit window-limit codes take precedence over ambiguous quota wording.
+	// A provider may wrap a real billing failure in a generic rate-limit type,
+	// so specific billing codes and balance messages still take precedence.
+	windowLimited := false
+	for _, path := range []string{"error.code", "response.error.code", "error.type", "response.error.type"} {
+		switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(upstreamBody, path).String())) {
+		case "insufficient_quota", "insufficient_balance", "payment_required", "billing_hard_limit_reached":
+			return true
+		case "rate_limit_exceeded", "rate_limit_error", "usage_limit_reached", "gousagelimiterror":
+			windowLimited = true
+		}
+	}
 	containsMarker := func(value string) bool {
 		value = strings.ToLower(strings.TrimSpace(value))
 		if value == "" {
@@ -420,10 +432,6 @@ func isOpenAIAccountQuotaExhaustedError(statusCode int, upstreamMsg string, upst
 		for _, marker := range []string{
 			"insufficient_quota",
 			"insufficient quota",
-			"quota exceeded",
-			"quota exhausted",
-			"exceeded your current quota",
-			"current quota has been exceeded",
 			"insufficient_balance",
 			"insufficient balance",
 			"balance exhausted",
@@ -431,7 +439,6 @@ func isOpenAIAccountQuotaExhaustedError(statusCode int, upstreamMsg string, upst
 			"credit exhausted",
 			"credit balance",
 			"billing hard limit",
-			"usage limit reached",
 			"额度不足",
 			"配额不足",
 			"余额不足",
@@ -440,6 +447,19 @@ func isOpenAIAccountQuotaExhaustedError(statusCode int, upstreamMsg string, upst
 		} {
 			if strings.Contains(value, marker) {
 				return true
+			}
+		}
+		if !windowLimited {
+			for _, marker := range []string{
+				"quota exceeded",
+				"quota exhausted",
+				"exceeded your current quota",
+				"current quota has been exceeded",
+				"usage limit reached",
+			} {
+				if strings.Contains(value, marker) {
+					return true
+				}
 			}
 		}
 		return false

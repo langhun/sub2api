@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	smartrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/smart-routing"
@@ -31,6 +32,20 @@ func (r routingForwardGroups) GetByID(ctx context.Context, id int64) (*service.G
 
 type routingForwardAccounts struct {
 	openAIImagesFailoverAccountRepo
+}
+
+func (r routingForwardAccounts) SetTempUnschedulable(ctx context.Context, id int64, until time.Time, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for i := range r.accounts {
+		account := &r.accounts[i]
+		if account.ID == id && (account.TempUnschedulableUntil == nil || account.TempUnschedulableUntil.Before(until)) {
+			account.TempUnschedulableUntil = &until
+			account.TempUnschedulableReason = reason
+		}
+	}
+	return nil
 }
 
 type routingForwardUsers struct {
@@ -192,17 +207,22 @@ func TestOpenAIResponsesNonSmartPoolQuotaFailureSwitchesWithinGroup(t *testing.T
 	t.Cleanup(billing.Stop)
 	h.gatewayService = service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, billing, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 
-	c, rec := newOpenAIResponsesFailoverTestContext(t, context.Background())
-	key, exists := c.Get(string(middleware.ContextKeyAPIKey))
-	require.True(t, exists)
-	apiKey := key.(*service.APIKey)
-	apiKey.Group = group
-	// Deliberately do not attach SmartRoutingRequestState or a resolver.
-	h.Responses(c)
+	for range 2 {
+		c, rec := newOpenAIResponsesFailoverTestContext(t, context.Background())
+		key, exists := c.Get(string(middleware.ContextKeyAPIKey))
+		require.True(t, exists)
+		apiKey := key.(*service.APIKey)
+		apiKey.Group = group
+		// Deliberately do not attach SmartRoutingRequestState or a resolver.
+		h.Responses(c)
 
-	require.Equal(t, []int64{1, 2}, upstream.calls, "quota exhaustion must skip the failed website and select another account in the same group")
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), "resp_routed")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "resp_routed")
+	}
+	require.Equal(t, []int64{1, 2, 2}, upstream.calls, "quota exhaustion must switch within the group and keep subsequent requests off the failed website")
+	require.NotNil(t, accounts.accounts[0].TempUnschedulableUntil)
+	require.True(t, accounts.accounts[0].TempUnschedulableUntil.After(time.Now()))
+	require.Nil(t, accounts.accounts[1].TempUnschedulableUntil, "healthy accounts must remain schedulable")
 }
 
 func TestOpenAIResponsesNonSmartPoolPersistentTransientSwitchesAfterOneRetry(t *testing.T) {

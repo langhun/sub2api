@@ -25,7 +25,6 @@ func (s *OpenAIGatewayService) newOpenAIWSRetryFailoverError(account *Account, e
 	}
 	reason, retryable := classifyOpenAIWSReconnectReason(err)
 	// A malformed upstream frame must not be retried against the same website:
-	// the caller invokes this converter only for smart-routed requests, where
 	// the next safe action is to select a different account/group.
 	if reason == "invalid_event_json" {
 		retryable = true

@@ -900,6 +900,151 @@ func TestPassthroughLifecycle_SmartRoutingInitialWriteReturnsFailover(t *testing
 	}
 }
 
+type sequentialPassthroughDialer struct {
+	conns []*stagedPassthroughConn
+}
+
+func (d *sequentialPassthroughDialer) Dial(context.Context, string, http.Header, string) (openAIWSClientConn, int, http.Header, error) {
+	if len(d.conns) == 0 {
+		return nil, 0, nil, errors.New("unexpected extra upstream attempt")
+	}
+	conn := d.conns[0]
+	d.conns = d.conns[1:]
+	return conn, http.StatusSwitchingProtocols, http.Header{}, nil
+}
+
+func TestPassthroughLifecycle_SingleGroupSwitchesUpstreamWithoutClosingClient(t *testing.T) {
+	for _, stage := range []string{"read", "write", "normal-close"} {
+		t.Run(stage, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			bad, good := newStagedPassthroughConn(), newStagedPassthroughConn()
+			switch stage {
+			case "read":
+				bad.Fail(coderws.CloseError{Code: coderws.StatusInternalError, Reason: "upstream websocket proxy fail"})
+			case "normal-close":
+				bad.Fail(coderws.CloseError{Code: coderws.StatusNormalClosure, Reason: "upstream closed before response"})
+			default:
+				bad.writeErr = errors.New("upstream connection reset")
+			}
+			good.Send(`{"type":"response.completed","response":{"id":"resp_recovered","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+			svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), bad)
+			svc.openaiWSPassthroughDialer = &sequentialPassthroughDialer{conns: []*stagedPassthroughConn{bad, good}}
+			done := make(chan error, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := coderws.Accept(w, r, nil)
+				if err != nil {
+					done <- err
+					return
+				}
+				defer func() { _ = conn.CloseNow() }()
+				_, first, err := conn.Read(ctx)
+				if err != nil {
+					done <- err
+					return
+				}
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = r.WithContext(ctx)
+				account := passthroughLifecycleAccount()
+				err = svc.ProxyResponsesWebSocketFromClient(ctx, c, conn, account, "sk-test", first, nil)
+				var failover *UpstreamFailoverError
+				if !errors.As(err, &failover) || !failover.ShouldRetryNextAccount() || failover.RetryableOnSameAccount {
+					done <- fmt.Errorf("first upstream must request another account: %w", err)
+					return
+				}
+				account = passthroughLifecycleAccount()
+				account.ID++
+				done <- svc.ProxyResponsesWebSocketFromClient(ctx, c, conn, account, "sk-test", first, nil)
+			}))
+			defer server.Close()
+			client := dialPassthroughLifecycleClient(t, server)
+			defer func() { _ = client.CloseNow() }()
+			payload, err := readPassthroughLifecycleFrame(t, client, 4*time.Second)
+			require.NoError(t, err, "first upstream failure must not close the downstream connection")
+			require.Equal(t, "resp_recovered", gjson.GetBytes(payload, "response.id").String())
+			require.Equal(t, "response.create", gjson.GetBytes(requirePassthroughUpstreamWrite(t, good, time.Second), "type").String())
+			_ = client.CloseNow()
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("passthrough did not stop after cancellation")
+			}
+		})
+	}
+}
+
+type failedPassthroughDialer struct {
+	status int
+	err    error
+}
+
+func (d failedPassthroughDialer) Dial(context.Context, string, http.Header, string) (openAIWSClientConn, int, http.Header, error) {
+	return nil, d.status, nil, d.err
+}
+
+func TestPassthroughLifecycle_UpstreamHandshakeFailureReachesAccountFailover(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		err    error
+	}{
+		{"connection refused", 0, errors.New("upstream connection refused")},
+		{"connect timeout", 0, context.DeadlineExceeded},
+		{"bad gateway", http.StatusBadGateway, errors.New("bad gateway")},
+		{"authentication", http.StatusUnauthorized, errors.New("invalid upstream API key")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			account := passthroughLifecycleAccount()
+			svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), nil)
+			svc.openaiWSPassthroughDialer = failedPassthroughDialer{status: tc.status, err: tc.err}
+			server, result := startPassthroughLifecycleServer(t, ctx, svc, account)
+			defer server.Close()
+			client := dialPassthroughLifecycleClient(t, server)
+			defer func() { _ = client.CloseNow() }()
+			select {
+			case err := <-result:
+				var failover *UpstreamFailoverError
+				require.ErrorAs(t, err, &failover, "upstream handshake failure must allow selecting another account")
+				require.True(t, failover.ShouldRetryNextAccount())
+				require.False(t, failover.RetryableOnSameAccount)
+			case <-time.After(3 * time.Second):
+				t.Fatal("handshake failure did not reach failover")
+			}
+		})
+	}
+}
+
+func TestPassthroughLifecycle_RepeatedTransportFailureCoolsOnlyFailingModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	account := passthroughLifecycleAccount()
+	svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), nil)
+	for range 2 {
+		upstream := newStagedPassthroughConn()
+		upstream.Fail(errors.New("upstream websocket proxy fail"))
+		svc.openaiWSPassthroughDialer = &stagedPassthroughDialer{conn: upstream}
+		server, result := startPassthroughLifecycleServer(t, ctx, svc, account)
+		client := dialPassthroughLifecycleClient(t, server)
+		select {
+		case err := <-result:
+			var failover *UpstreamFailoverError
+			require.ErrorAs(t, err, &failover)
+		case <-time.After(3 * time.Second):
+			t.Fatal("upstream failure did not reach failover")
+		}
+		_ = client.CloseNow()
+		server.Close()
+	}
+	require.True(t, svc.isOpenAIAccountRequestRuntimeBlocked(account, "gpt-5.1"))
+	require.False(t, svc.isOpenAIAccountRequestRuntimeBlocked(account, "gpt-5.5"))
+}
+
 func TestPassthroughLifecycle_ResponseCreatedTimeoutClosesWithoutFailover(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	controlCtx, cancelControl := context.WithCancelCause(context.Background())
