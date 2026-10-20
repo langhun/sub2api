@@ -56,8 +56,9 @@ function observation(userID = 44) {
   }
 }
 
-function mountView() {
+function mountView(attachTo?: Element) {
   return mount(RegistrationRiskView, {
+    attachTo,
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
@@ -218,7 +219,7 @@ describe('admin RegistrationRiskView', () => {
     expect(wrapper.text()).toContain('admin.registrationRisk.observedSources')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.fingerprint_repeat')
     expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.fingerprint_associated_account')
-    expect(wrapper.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
+    expect(wrapper.text()).toContain('admin.registrationRisk.eventSourceShort.network_ua_cluster')
     expect(wrapper.text()).not.toContain('fingerprint_repeat, network_ua_cluster')
     expect(wrapper.text()).toContain('related@example.com')
     expect(wrapper.text()).toContain('admin.registrationRisk.relatedAccountSignalTypes.exact_fingerprint')
@@ -251,7 +252,7 @@ describe('admin RegistrationRiskView', () => {
     await flushPromises()
 
     const row = wrapper.find('[data-risk-row="57"]')
-    expect(row.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
+    expect(row.text()).toContain('admin.registrationRisk.eventSourceShort.network_ua_cluster')
     expect(row.text()).not.toContain('admin.registrationRisk.signalLabels.network_ua_cluster')
   })
 
@@ -267,8 +268,123 @@ describe('admin RegistrationRiskView', () => {
     await flushPromises()
 
     const row = wrapper.find('[data-risk-row="571"]')
-    expect(row.text()).toContain('admin.registrationRisk.eventSources.network_ua_cluster')
+    expect(row.text()).toContain('admin.registrationRisk.eventSourceShort.network_ua_cluster')
     expect(row.text()).not.toContain('admin.registrationRisk.signalLabels.network_ua_cluster')
+  })
+
+  it('opens the snapshot caveat from the keyboard-focused help trigger', async () => {
+    const wrapper = mountView(document.body)
+    await flushPromises()
+
+    const trigger = wrapper.find('[data-test="risk-snapshot-help"]')
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.attributes('aria-label')).toBe('admin.registrationRisk.snapshotCaveat')
+    expect(trigger.find('button').exists()).toBe(false)
+    await trigger.trigger('focus')
+    await flushPromises()
+
+    expect(trigger.attributes('aria-describedby')).toBeTruthy()
+    const tooltip = [...document.body.querySelectorAll<HTMLElement>('[role="tooltip"]')]
+      .find(element => element.style.display !== 'none')
+    expect(tooltip?.textContent).toContain('admin.registrationRisk.snapshotCaveat')
+    expect(tooltip?.style.display).not.toBe('none')
+    wrapper.unmount()
+  })
+
+  it('filters only actionable profile rows and keeps page offsets independent of the filter', async () => {
+    list.mockResolvedValueOnce({
+      items: [
+        { ...observation(70), action: 'observe' },
+        {
+          ...observation(71),
+          event_only: true,
+          profile_present: false,
+          action: 'observe',
+          manual_checkin_blocked: false,
+          event_sources: ['network_ua_cluster'],
+        },
+      ],
+      has_more: true,
+    }).mockResolvedValueOnce({
+      items: [
+        { ...observation(72), action: 'manual_lock' },
+        { ...observation(73), action: 'observe', manual_checkin_blocked: true },
+      ],
+      has_more: false,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-filter-pending"]').setValue(true)
+    expect(wrapper.find('[data-risk-row="70"]').exists()).toBe(false)
+    expect(wrapper.find('[data-risk-row="71"]').exists()).toBe(true)
+
+    await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.loadMore')!.trigger('click')
+    await flushPromises()
+
+    expect(list).toHaveBeenNthCalledWith(2, 100, 2)
+    expect(wrapper.find('[data-risk-row="72"]').exists()).toBe(true)
+    expect(wrapper.find('[data-risk-row="73"]').exists()).toBe(true)
+    expect(wrapper.find('[data-risk-row="70"]').exists()).toBe(false)
+    expect(wrapper.find('[data-risk-row="71"]').exists()).toBe(true)
+  })
+
+  it('shows the completed empty-filter message only after the final page', async () => {
+    list.mockResolvedValueOnce({ items: [observation(74)], has_more: true })
+      .mockResolvedValueOnce({ items: [observation(75)], has_more: false })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-filter-pending"]').setValue(true)
+    expect(wrapper.text()).toContain('admin.registrationRisk.filterEmptyPage')
+    expect(wrapper.text()).not.toContain('admin.registrationRisk.filterEmptyComplete')
+
+    await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.loadMore')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('admin.registrationRisk.filterEmptyComplete')
+  })
+
+  it('shows the full check-in correlation rule in the manual review context disclosure', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(76),
+        event_only: true,
+        profile_present: false,
+        checkin_correlations: [{
+          user_id: 77,
+          email: 'related@example.com',
+          relation: 'shared_checkin_ip_ua',
+          shared_days: 4,
+          latest_shared_at: null,
+        }],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="risk-details-76"]').trigger('click')
+    await wrapper.find('[data-test="risk-review-checkin-detail-76"]').trigger('click')
+    await flushPromises()
+
+    const reviewContext = wrapper.find('[data-testid="manual-checkin-view"]').findAll('details')
+    expect(reviewContext).toHaveLength(1)
+    expect(reviewContext[0].text()).toContain('admin.registrationRisk.ruleDetails')
+    expect(reviewContext[0].text()).toContain('admin.registrationRisk.relationExplanations.shared_checkin_ip_ua')
+  })
+
+  it('uses the same high-risk emphasis on mobile rows as on desktop rows', async () => {
+    list.mockResolvedValue({
+      items: [{ ...observation(78), action: 'high' }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const desktopRow = wrapper.find('tr[data-risk-row="78"]')
+    const mobileRow = wrapper.find('article[data-risk-row="78"]')
+    expect(desktopRow.classes()).toContain('border-l-red-400')
+    expect(mobileRow.classes()).toContain('border-l-red-400')
+    expect(mobileRow.classes()).not.toContain('border-l-amber-400')
   })
 
   it('does not infer payment state for event-only observations', async () => {

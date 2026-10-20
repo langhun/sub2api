@@ -1,23 +1,8 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-5" data-glass-content>
-      <header class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div class="min-w-0">
-          <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.registrationRisk.title') }}</h1>
-          <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.description') }}</p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-secondary inline-flex shrink-0 items-center gap-2 self-start"
-          :disabled="loading || loadingMore || saving || dialog.show"
-          @click="load()"
-        >
-          <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
-          {{ t('admin.registrationRisk.refresh') }}
-        </button>
-      </header>
-
-      <div class="flex flex-col gap-3 border-b border-gray-200 dark:border-dark-700 sm:flex-row sm:items-center sm:justify-between">
+      <!-- Page title is rendered by AppHeader from route meta; do not repeat it here. -->
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="inline-flex w-full rounded-lg border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800 sm:w-auto">
           <button
             type="button"
@@ -38,9 +23,24 @@
             {{ t('admin.registrationRisk.manualView') }}
           </button>
         </div>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          {{ activeView === 'queue' ? t('admin.registrationRisk.queueViewDescription') : t('admin.registrationRisk.manualViewDescription') }}
-        </p>
+        <div class="flex shrink-0 items-center gap-2">
+          <label
+            v-if="activeView === 'queue'"
+            class="inline-flex cursor-pointer select-none items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
+          >
+            <input v-model="onlyPending" type="checkbox" data-test="risk-filter-pending" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600" />
+            {{ t('admin.registrationRisk.filterPending') }}
+          </label>
+          <button
+            type="button"
+            class="btn btn-secondary inline-flex items-center gap-2"
+            :disabled="loading || loadingMore || saving || dialog.show"
+            @click="load()"
+          >
+            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
+            {{ t('admin.registrationRisk.refresh') }}
+          </button>
+        </div>
       </div>
 
       <div v-if="errorMessage" class="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300 sm:flex-row sm:items-center sm:justify-between">
@@ -59,18 +59,33 @@
           </div>
           <div class="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
             <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.highRiskRecords') }}</p>
-            <p class="mt-1 text-xl font-semibold text-red-600 dark:text-red-400">{{ queueSummary.high }}</p>
+            <p class="mt-1 text-xl font-semibold" :class="queueSummary.high > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-400 dark:text-gray-500'">{{ queueSummary.high }}</p>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
             <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.manualRestrictions') }}</p>
-            <p class="mt-1 text-xl font-semibold text-amber-600 dark:text-amber-400">{{ queueSummary.manual }}</p>
+            <p class="mt-1 text-xl font-semibold" :class="queueSummary.manual > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'">{{ queueSummary.manual }}</p>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
             <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.eventOnlyRecords') }}</p>
             <p class="mt-1 text-xl font-semibold text-gray-600 dark:text-gray-300">{{ queueSummary.eventOnly }}</p>
           </div>
         </div>
-        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.summaryScope') }} {{ t('admin.registrationRisk.snapshotCaveat') }}</p>
+
+        <div class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+          <span>{{ t('admin.registrationRisk.summaryScope') }}</span>
+          <HelpTooltip
+            data-test="risk-snapshot-help"
+            :aria-label="t('admin.registrationRisk.snapshotCaveat')"
+            :content="t('admin.registrationRisk.snapshotCaveat')"
+            width-class="w-80"
+          >
+            <template #trigger>
+              <span aria-hidden="true" class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-400 text-[10px] font-semibold leading-none text-gray-600 transition-colors hover:border-gray-500 hover:text-gray-800 dark:border-dark-500 dark:text-dark-300 dark:hover:text-white">
+                ?
+              </span>
+            </template>
+          </HelpTooltip>
+        </div>
 
         <div class="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800">
           <div class="flex flex-col gap-1 border-b border-gray-200 px-4 py-4 dark:border-dark-700 sm:px-5">
@@ -89,8 +104,8 @@
               {{ t('admin.registrationRisk.retry') }}
             </button>
           </div>
-          <div v-else-if="items.length === 0" class="px-6 py-16 text-center text-sm text-gray-500 dark:text-gray-400">
-            {{ t('admin.registrationRisk.empty') }}
+          <div v-else-if="visibleItems.length === 0" class="px-6 py-16 text-center text-sm text-gray-500 dark:text-gray-400">
+            {{ items.length === 0 ? t('admin.registrationRisk.empty') : hasMore ? t('admin.registrationRisk.filterEmptyPage') : t('admin.registrationRisk.filterEmptyComplete') }}
           </div>
           <template v-else>
             <div class="hidden overflow-x-auto md:block">
@@ -103,24 +118,24 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white dark:divide-dark-700 dark:bg-dark-800">
-                  <tr v-for="item in items" :key="item.user_id" :data-risk-row="item.user_id" class="align-top transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/40">
-                    <td class="w-[24%] min-w-[210px] px-4 py-4">
+                  <tr v-for="item in visibleItems" :key="item.user_id" :data-risk-row="item.user_id" class="align-top transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/40" :class="rowEmphasisClass(item)">
+                    <td class="w-[24%] min-w-[210px] px-4 py-3.5">
                       <div class="min-w-0">
-                        <p class="font-semibold text-gray-900 dark:text-white">#{{ item.user_id }}</p>
-                        <p class="mt-0.5 max-w-[240px] truncate text-sm text-gray-600 dark:text-gray-300" :title="item.email">{{ item.email || '-' }}</p>
+                        <p class="font-semibold" :class="rowEmphasisClass(item) ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-300'">#{{ item.user_id }}</p>
+                        <p class="mt-0.5 max-w-[240px] truncate text-sm" :class="rowEmphasisClass(item) ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-dark-400'" :title="item.email">{{ item.email || '-' }}</p>
                         <p class="mt-1 text-xs text-gray-400 dark:text-dark-400">{{ profileStateLabel(item) }}</p>
                       </div>
                     </td>
-                    <td class="w-[16%] min-w-[150px] px-4 py-4">
+                    <td class="w-[16%] min-w-[150px] px-4 py-3.5">
                       <div class="flex flex-col items-start gap-1.5">
                         <span class="inline-flex rounded-full px-2 py-1 text-xs font-semibold" :class="reviewStatusClass(item)">{{ reviewStatusLabel(item) }}</span>
-                        <span class="inline-flex rounded px-2 py-1 text-xs font-medium" :class="scoreClass(item)">{{ t('admin.registrationRisk.score') }} {{ item.score }}</span>
+                        <span v-if="!item.event_only && item.score > 0" class="inline-flex rounded px-2 py-1 text-xs font-medium" :class="scoreClass(item)">{{ t('admin.registrationRisk.score') }} {{ item.score }}</span>
                       </div>
                     </td>
-                    <td class="w-[24%] min-w-[210px] px-4 py-4">
+                    <td class="w-[24%] min-w-[210px] px-4 py-3.5">
                       <div class="flex flex-wrap gap-1.5">
                         <span v-for="signal in signalEntries(item).slice(0, 2)" :key="signal" class="rounded bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-200">
-                          {{ signalEntryLabel(item, signal) }}
+                          {{ signalBadgeLabel(item, signal) }}
                         </span>
                         <span v-if="signalEntries(item).length > 2" class="rounded bg-gray-100 px-2 py-1 text-xs text-gray-500 dark:bg-dark-700 dark:text-gray-400">
                           +{{ signalEntries(item).length - 2 }}
@@ -129,11 +144,11 @@
                       </div>
                       <p v-if="item.event_counts" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ eventCountSummary(item) }}</p>
                     </td>
-                    <td class="w-[18%] min-w-[150px] px-4 py-4 text-xs text-gray-600 dark:text-gray-300">
+                    <td class="w-[18%] min-w-[150px] px-4 py-3.5 text-xs text-gray-600 dark:text-gray-300">
                       <p>{{ item.last_event_at ? formatDate(item.last_event_at) : t('admin.registrationRisk.noRecentClue') }}</p>
                       <p v-if="item.expires_at" class="mt-1 text-gray-400 dark:text-dark-400">{{ t('admin.registrationRisk.expires') }}: {{ formatDate(item.expires_at) }}</p>
                     </td>
-                    <td class="w-[12%] min-w-[130px] px-4 py-4">
+                    <td class="w-[12%] min-w-[130px] px-4 py-3.5">
                       <div class="flex flex-col items-start gap-1">
                         <span v-if="hasPolicyAction(item)" class="rounded bg-red-100 px-2 py-1 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300">
                           {{ t('admin.registrationRisk.riskPolicyActionRecord') }}: {{ policyRestrictionDetail(item) }}
@@ -144,9 +159,9 @@
                         <span v-if="!item.event_only" class="text-xs text-gray-400 dark:text-dark-400">{{ t('admin.registrationRisk.paymentStatus') }}: {{ paymentStatusLabel(item) }}</span>
                       </div>
                     </td>
-                    <td class="w-[18%] min-w-[230px] px-4 py-4">
+                    <td class="w-[18%] min-w-[230px] px-4 py-3.5">
                       <div class="flex flex-wrap justify-end gap-2">
-                        <button type="button" :data-test="`risk-details-${item.user_id}`" class="btn btn-primary px-3 py-1.5 text-xs" :disabled="loadingMore || saving" @click="openDetails(item)">
+                        <button type="button" :data-test="`risk-details-${item.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" :disabled="loadingMore || saving" @click="openDetails(item)">
                           <Icon name="eye" size="sm" class="mr-1" />{{ t('admin.registrationRisk.details') }}
                         </button>
                       </div>
@@ -157,20 +172,20 @@
             </div>
 
             <div class="divide-y divide-gray-100 dark:divide-dark-700 md:hidden">
-              <article v-for="item in items" :key="item.user_id" :data-risk-row="item.user_id" class="space-y-3 p-4">
+              <article v-for="item in visibleItems" :key="item.user_id" :data-risk-row="item.user_id" class="space-y-3 p-4" :class="rowEmphasisClass(item)">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <p class="font-semibold text-gray-900 dark:text-white">#{{ item.user_id }}</p>
-                    <p class="truncate text-sm text-gray-600 dark:text-gray-300">{{ item.email || '-' }}</p>
+                    <p class="font-semibold" :class="rowEmphasisClass(item) ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-300'">#{{ item.user_id }}</p>
+                    <p class="truncate text-sm" :class="rowEmphasisClass(item) ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-dark-400'">{{ item.email || '-' }}</p>
                     <p class="mt-1 text-xs text-gray-400 dark:text-dark-400">{{ profileStateLabel(item) }}</p>
                   </div>
                   <div class="flex shrink-0 flex-col items-end gap-1.5">
                     <span class="rounded-full px-2 py-1 text-xs font-semibold" :class="reviewStatusClass(item)">{{ reviewStatusLabel(item) }}</span>
-                    <span class="rounded px-2 py-1 text-xs font-medium" :class="scoreClass(item)">{{ t('admin.registrationRisk.score') }} {{ item.score }}</span>
+                    <span v-if="!item.event_only && item.score > 0" class="rounded px-2 py-1 text-xs font-medium" :class="scoreClass(item)">{{ t('admin.registrationRisk.score') }} {{ item.score }}</span>
                   </div>
                 </div>
                 <div class="flex flex-wrap gap-1.5">
-                  <span v-for="signal in signalEntries(item).slice(0, 3)" :key="signal" class="rounded bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-200">{{ signalEntryLabel(item, signal) }}</span>
+                  <span v-for="signal in signalEntries(item).slice(0, 3)" :key="signal" class="rounded bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-200">{{ signalBadgeLabel(item, signal) }}</span>
                   <span v-if="signalEntries(item).length === 0" class="text-xs text-gray-400 dark:text-dark-400">{{ t('admin.registrationRisk.noSignals') }}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
@@ -180,7 +195,7 @@
                   <span v-if="!item.event_only" class="text-gray-400 dark:text-dark-400">{{ t('admin.registrationRisk.paymentStatus') }}: {{ paymentStatusLabel(item) }}</span>
                 </div>
                 <div class="flex flex-wrap justify-end gap-2">
-                  <button type="button" :data-test="`risk-details-${item.user_id}`" class="btn btn-primary px-3 py-1.5 text-xs" :disabled="loadingMore || saving" @click="openDetails(item)">
+                  <button type="button" :data-test="`risk-details-${item.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" :disabled="loadingMore || saving" @click="openDetails(item)">
                     <Icon name="eye" size="sm" class="mr-1" />{{ t('admin.registrationRisk.details') }}
                   </button>
                 </div>
@@ -225,7 +240,19 @@
               <p v-if="manualReviewContext.event_sources?.length"><span class="font-medium">{{ t('admin.registrationRisk.evidenceSources') }}:</span> {{ manualReviewContext.event_sources.map(eventSourceLabel).join(', ') }}</p>
               <ul v-if="manualReviewContext.event_counts" class="space-y-1"><li v-for="entry in eventCountEntries(manualReviewContext.event_counts)" :key="entry.key">{{ t(entry.label) }}: {{ entry.count }}</li></ul>
               <p v-if="manualReviewContext.last_event_at">{{ t('admin.registrationRisk.lastEvent') }}: {{ formatDate(manualReviewContext.last_event_at) }}</p>
-              <p><span class="font-medium">{{ t('admin.registrationRisk.checkinCorrelations') }}:</span> {{ manualReviewContext.checkin_correlations?.map(account => `#${account.user_id} ${account.email || '-'}: ${relationExplanation(account.relation)} (${t('admin.registrationRisk.sharedDays')}: ${account.shared_days})`).join('；') || t('admin.registrationRisk.noCheckinCorrelations') }}</p>
+              <div class="space-y-1">
+                <p class="font-medium">{{ t('admin.registrationRisk.checkinCorrelations') }}:</p>
+                <ul v-if="manualReviewContext.checkin_correlations?.length" class="space-y-2">
+                  <li v-for="account in manualReviewContext.checkin_correlations" :key="account.user_id">
+                    <p>#{{ account.user_id }} {{ account.email || '-' }}: {{ relationShortLabel(account.relation) }} ({{ t('admin.registrationRisk.sharedDays') }}: {{ account.shared_days }})</p>
+                    <details v-if="relationExplanation(account.relation) !== relationShortLabel(account.relation)">
+                      <summary class="cursor-pointer text-xs text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300">{{ t('admin.registrationRisk.ruleDetails') }}</summary>
+                      <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ relationExplanation(account.relation) }}</p>
+                    </details>
+                  </li>
+                </ul>
+                <p v-else>{{ t('admin.registrationRisk.noCheckinCorrelations') }}</p>
+              </div>
             </div>
             <p v-if="manualUser.manual_checkin_blocked" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.manualCheckinCurrentReason') }}: {{ manualUser.manual_checkin_reason }}</p>
             <p v-if="manualReviewContext?.event_only" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.registrationRisk.manualCheckinReviewHint') }}</p>
@@ -315,8 +342,11 @@
               <ul v-if="selectedItem.checkin_correlations?.length" class="space-y-2">
                 <li v-for="account in selectedItem.checkin_correlations" :key="account.user_id" class="rounded-lg border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800">
                   <p class="text-sm text-gray-900 dark:text-white">#{{ account.user_id }} {{ account.email || '-' }}</p>
-                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ relationExplanation(account.relation) }}</p>
-                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.sharedDays') }}: {{ account.shared_days }}<span v-if="account.latest_shared_at"> · {{ t('admin.registrationRisk.lastShared') }}: {{ formatDate(account.latest_shared_at) }}</span></p>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ relationShortLabel(account.relation) }} · {{ t('admin.registrationRisk.sharedDays') }}: {{ account.shared_days }}<span v-if="account.latest_shared_at"> · {{ t('admin.registrationRisk.lastShared') }}: {{ formatDate(account.latest_shared_at) }}</span></p>
+                  <details v-if="relationExplanation(account.relation) !== relationShortLabel(account.relation)" class="mt-1">
+                    <summary class="cursor-pointer text-xs text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300">{{ t('admin.registrationRisk.ruleDetails') }}</summary>
+                    <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ relationExplanation(account.relation) }}</p>
+                  </details>
                 </li>
               </ul>
               <p v-else class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.noCheckinCorrelations') }}</p>
@@ -388,6 +418,7 @@ import type { RegistrationRiskItem } from './admin-api'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 type RiskView = 'queue' | 'manual'
@@ -395,6 +426,7 @@ type RiskView = 'queue' | 'manual'
 const { t, te } = useI18n()
 const appStore = useAppStore()
 const activeView = ref<RiskView>('queue')
+const onlyPending = ref(false)
 const items = ref<RegistrationRiskItem[]>([])
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -427,6 +459,24 @@ const queueSummary = computed(() => ({
   manual: items.value.filter(item => hasPolicyAction(item) || item.manual_checkin_blocked).length,
   eventOnly: items.value.filter(item => item.event_only).length,
 }))
+
+// Rows that need a human decision get visual emphasis; observation-only rows
+// are de-emphasized so reviewers scan what matters first.
+const visibleItems = computed(() => {
+  if (!onlyPending.value) return items.value
+  return items.value.filter(needsAttention)
+})
+
+function needsAttention(item: RegistrationRiskItem) {
+  return item.event_only || hasPolicyAction(item) || item.manual_checkin_blocked
+}
+
+function rowEmphasisClass(item: RegistrationRiskItem) {
+  if (!needsAttention(item)) return ''
+  return item.action === 'high' || item.manual_checkin_blocked
+    ? 'border-l-2 border-l-red-400 dark:border-l-red-500'
+    : 'border-l-2 border-l-amber-400 dark:border-l-amber-500'
+}
 
 const headings = computed(() => [
   t('admin.registrationRisk.account'),
@@ -495,15 +545,17 @@ function eventSourceLabel(source: string) {
 
 function eventCountEntries(counts: NonNullable<RegistrationRiskItem['event_counts']>) {
   return [
-    { key: 'fingerprint_repeats', label: 'admin.registrationRisk.eventCounts.fingerprintRepeats', count: counts.fingerprint_repeats },
-    { key: 'cluster_registrations', label: 'admin.registrationRisk.eventCounts.clusterRegistrations', count: counts.cluster_registrations },
-    { key: 'checkin_pair_days', label: 'admin.registrationRisk.eventCounts.checkinPairDays', count: counts.checkin_pair_days },
+    { key: 'fingerprint_repeats', label: 'admin.registrationRisk.eventCounts.fingerprintRepeats', shortLabel: 'admin.registrationRisk.eventCountShort.fingerprintRepeats', count: counts.fingerprint_repeats },
+    { key: 'cluster_registrations', label: 'admin.registrationRisk.eventCounts.clusterRegistrations', shortLabel: 'admin.registrationRisk.eventCountShort.clusterRegistrations', count: counts.cluster_registrations },
+    { key: 'checkin_pair_days', label: 'admin.registrationRisk.eventCounts.checkinPairDays', shortLabel: 'admin.registrationRisk.eventCountShort.checkinPairDays', count: counts.checkin_pair_days },
   ].filter(entry => entry.count > 0)
 }
 
+// In-table counts use compact labels; the verbose caveats stay in the
+// detail dialog where reviewers have room to read them.
 function eventCountSummary(item: RegistrationRiskItem) {
   const entries = item.event_counts ? eventCountEntries(item.event_counts) : []
-  return entries.map(entry => `${t(entry.label)}: ${entry.count}`).join(' · ')
+  return entries.map(entry => `${t(entry.shortLabel)}: ${entry.count}`).join(' · ')
 }
 
 function signalEntries(item: RegistrationRiskItem) {
@@ -517,6 +569,16 @@ function signalEntryLabel(item: RegistrationRiskItem, signal: string) {
   if (item.signals?.includes(signal)) return signalLabel(signal)
   if (item.event_sources?.includes(signal)) return eventSourceLabel(signal)
   return signalLabel(signal)
+}
+
+// Table badges use short labels; the full caveat sentences live in the
+// detail dialog where reviewers actually make the decision.
+function signalBadgeLabel(item: RegistrationRiskItem, signal: string) {
+  if (!item.signals?.includes(signal)) {
+    const key = `admin.registrationRisk.eventSourceShort.${signal}`
+    if (te(key)) return t(key)
+  }
+  return signalEntryLabel(item, signal)
 }
 
 function hasPolicyAction(item: RegistrationRiskItem) {
@@ -538,6 +600,13 @@ function paymentStatusLabel(item: RegistrationRiskItem) {
 
 function relationExplanation(relation: string) {
   const key = `admin.registrationRisk.relationExplanations.${relation}`
+  return te(key) ? t(key) : t('admin.registrationRisk.relationAssociationOnly')
+}
+
+// Compact relation labels for dense surfaces; the full determination rules
+// remain available in the detail dialog behind a disclosure.
+function relationShortLabel(relation: string) {
+  const key = `admin.registrationRisk.relationShort.${relation}`
   return te(key) ? t(key) : t('admin.registrationRisk.relationAssociationOnly')
 }
 

@@ -33,6 +33,25 @@ export const registrationRiskAdminLocaleMessages = {
           network_ua_cluster: 'Registration network/client cluster',
           shared_checkin_ip_ua: 'Shared check-in network/client group (association only)',
         },
+        eventSourceShort: {
+          fingerprint_repeat: 'Repeat fingerprint',
+          fingerprint_associated_account: 'Fingerprint-linked',
+          network_ua_cluster: 'Network cluster',
+          shared_checkin_ip_ua: 'Shared check-in',
+        },
+        eventCountShort: {
+          fingerprintRepeats: 'Repeat fingerprints',
+          clusterRegistrations: 'Clustered signups',
+          checkinPairDays: 'Shared check-in days',
+        },
+        relationShort: {
+          shared_network_user_agent: 'Shared network / client traits',
+          shared_checkin_ip_ua: 'Broad group signal (3+ shared dates)',
+        },
+        ruleDetails: 'How this signal is determined',
+        filterPending: 'Needs review only',
+        filterEmptyPage: 'No accounts on this page need manual review.',
+        filterEmptyComplete: 'No accounts currently need manual review.',
         eventCounts: {
           fingerprintRepeats: 'Repeated fingerprint registrations',
           clusterRegistrations: 'Registrations in active clusters',
@@ -124,6 +143,25 @@ export const registrationRiskAdminLocaleMessages = {
           network_ua_cluster: '注册网段与客户端特征聚集',
           shared_checkin_ip_ua: '共享签到网络与客户端特征群组（仅为关联线索）',
         },
+        eventSourceShort: {
+          fingerprint_repeat: '重复指纹',
+          fingerprint_associated_account: '指纹关联',
+          network_ua_cluster: '网段聚集',
+          shared_checkin_ip_ua: '签到同网',
+        },
+        eventCountShort: {
+          fingerprintRepeats: '重复指纹',
+          clusterRegistrations: '聚集注册',
+          checkinPairDays: '共同签到',
+        },
+        relationShort: {
+          shared_network_user_agent: '共享网段/客户端特征',
+          shared_checkin_ip_ua: '宽泛群组线索（3+ 共同日期）',
+        },
+        ruleDetails: '判定规则说明',
+        filterPending: '只看需处理',
+        filterEmptyPage: '当前页没有需要人工处理的账号。',
+        filterEmptyComplete: '当前没有需要人工处理的账号。',
         eventCounts: {
           fingerprintRepeats: '重复指纹注册次数',
           clusterRegistrations: '活跃聚集中的注册次数',
