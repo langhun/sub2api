@@ -1432,11 +1432,62 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					return nil
 				}
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(payload)
+				if eventType == "response.failed" {
+					if errCodeRaw == "" {
+						errCodeRaw = strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String())
+					}
+					if errTypeRaw == "" {
+						errTypeRaw = strings.TrimSpace(gjson.GetBytes(payload, "response.error.type").String())
+					}
+					if errMsgRaw == "" {
+						errMsgRaw = strings.TrimSpace(gjson.GetBytes(payload, "response.error.message").String())
+					}
+				}
 				isPreOutputRateLimit := eventType == "error" && !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw)
 				if (eventType == "error" || eventType == "response.failed") && !failureAccountSideEffectsApplied && !isPreOutputRateLimit {
 					failureAccountSideEffectsApplied = s.handleOpenAIWSFailureAccountSideEffects(ctx, account, capturedSessionModel, handshakeHeaders, payload)
 				}
 				if eventType != "error" {
+					if eventType == "response.failed" && !wroteDownstream {
+						statusCode := openAIStreamFailureStatus(payload, errMsgRaw)
+						quotaExhausted := isOpenAIAccountQuotaExhaustedError(statusCode, errMsgRaw, payload)
+						rateLimited := isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw)
+						if quotaExhausted || rateLimited {
+							if completedTurns.Load() > 0 {
+								reason := "upstream rate limit exceeded; please reconnect"
+								if quotaExhausted {
+									reason = "upstream account quota exhausted; please reconnect"
+								}
+								return NewOpenAIWSClientCloseError(
+									coderws.StatusTryAgainLater,
+									reason,
+									errors.New("later passthrough turn failed before output"),
+								)
+							}
+							if SmartRoutingContractValid(ctx) {
+								if quotaExhausted {
+									if errMsgRaw == "" {
+										errMsgRaw = "OpenAI upstream account quota exhausted"
+									}
+									return s.newOpenAIAccountFailoverError(
+										account,
+										statusCode,
+										handshakeHeaders,
+										payload,
+										errMsgRaw,
+										true,
+										false,
+									)
+								}
+								return s.newOpenAIWSRateLimitFailoverError(
+									account,
+									handshakeHeaders,
+									payload,
+									errMsgRaw,
+								)
+							}
+						}
+					}
 					return nil
 				}
 				if wroteDownstream || !isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {

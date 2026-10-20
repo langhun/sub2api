@@ -270,6 +270,74 @@ func TestPassthroughLifecycle_LaterTurnPreOutputRateLimitRequestsReconnect(t *te
 	}
 }
 
+func TestPassthroughLifecycle_LaterTurnResponseFailedRequestsReconnect(t *testing.T) {
+	tests := []struct {
+		name  string
+		event string
+	}{
+		{
+			name:  "rate limit",
+			event: `{"type":"response.failed","response":{"id":"resp_second","status":"failed","error":{"code":"rate_limit_exceeded","type":"usage_limit_reached","status_code":429,"message":"The usage limit has been reached"}}}`,
+		},
+		{
+			name:  "quota exhaustion",
+			event: `{"type":"response.failed","response":{"id":"resp_second","status":"failed","error":{"code":"insufficient_quota","type":"insufficient_quota","message":"insufficient quota"}}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			controlCtx, cancelControl := context.WithCancelCause(context.Background())
+			defer cancelControl(context.Canceled)
+			upstream := newStagedPassthroughConn()
+			account := passthroughLifecycleAccount()
+			svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream)
+
+			server, serverErr := startPassthroughLifecycleServer(t, controlCtx, svc, account)
+			defer server.Close()
+			clientConn := dialPassthroughLifecycleClient(t, server)
+			defer func() { _ = clientConn.CloseNow() }()
+			firstRequest := requirePassthroughUpstreamWrite(t, upstream, time.Second)
+			require.Equal(t, "response.create", gjson.GetBytes(firstRequest, "type").String())
+
+			upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+			completed, err := readPassthroughLifecycleFrame(t, clientConn, time.Second)
+			require.NoError(t, err)
+			require.Equal(t, "response.completed", gjson.GetBytes(completed, "type").String())
+
+			writeCtx, cancelWrite := context.WithTimeout(context.Background(), time.Second)
+			err = clientConn.Write(writeCtx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","stream":false,"previous_response_id":"resp_first"}`))
+			cancelWrite()
+			require.NoError(t, err)
+			secondRequest := requirePassthroughUpstreamWrite(t, upstream, time.Second)
+			require.Equal(t, "response.create", gjson.GetBytes(secondRequest, "type").String())
+
+			upstream.Send(tt.event)
+			_, err = readPassthroughLifecycleFrame(t, clientConn, time.Second)
+			var websocketCloseErr coderws.CloseError
+			require.ErrorAs(t, err, &websocketCloseErr, "later-turn failure must close instead of forwarding a terminal failure or replaying the first turn")
+			require.Equal(t, coderws.StatusTryAgainLater, websocketCloseErr.Code)
+
+			select {
+			case err := <-serverErr:
+				var failoverErr *UpstreamFailoverError
+				require.NotErrorAs(t, err, &failoverErr, "a later-turn failure cannot safely replay the first turn on another account")
+				var closeErr *OpenAIWSClientCloseError
+				require.ErrorAs(t, err, &closeErr)
+				require.Equal(t, coderws.StatusTryAgainLater, closeErr.StatusCode())
+			case <-time.After(time.Second):
+				t.Fatal("later-turn response.failed did not terminate passthrough")
+			}
+			select {
+			case replay := <-upstream.writes:
+				t.Fatalf("later-turn close must not replay a request: %s", replay)
+			default:
+			}
+		})
+	}
+}
+
 func TestPassthroughLifecycle_CyberTerminalEventsMarkBeforeAfterTurn(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -897,6 +965,102 @@ func TestPassthroughLifecycle_SmartRoutingInitialWriteReturnsFailover(t *testing
 		require.False(t, errors.As(err, &closeErr), "a smart-routed initial write must not close before failover")
 	case <-time.After(3 * time.Second):
 		t.Fatal("initial passthrough write did not return a typed failover")
+	}
+}
+
+func TestPassthroughLifecycle_NonRetryableResponseFailedRemainsClientVisible(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	failed := `{"type":"response.failed","response":{"id":"resp_invalid","status":"failed","error":{"type":"invalid_request_error","code":"invalid_request","status_code":400,"message":"invalid request"}}}`
+	upstream.Send(failed)
+
+	server, serverErr := startPassthroughLifecycleServer(
+		t,
+		controlCtx,
+		newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream),
+		passthroughLifecycleAccount(),
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+
+	event, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.JSONEq(t, failed, string(event), "non-retryable response.failed must remain visible to the client")
+	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+	select {
+	case err := <-serverErr:
+		var failoverErr *UpstreamFailoverError
+		require.False(t, errors.As(err, &failoverErr), "non-retryable response.failed must not enter account failover")
+	case <-time.After(3 * time.Second):
+		t.Fatal("passthrough did not stop after client close")
+	}
+}
+
+func TestPassthroughLifecycle_QuotaResponseFailedReturnsFailoverBeforeClientWrite(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.failed","response":{"id":"resp_quota","status":"failed","error":{"type":"insufficient_quota","code":"insufficient_quota","message":"insufficient quota"}}}`)
+
+	server, serverErr := startPassthroughLifecycleServer(
+		t,
+		controlCtx,
+		newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream),
+		passthroughLifecycleAccount(),
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+
+	select {
+	case err := <-serverErr:
+		var failoverErr *UpstreamFailoverError
+		require.ErrorAs(t, err, &failoverErr)
+		require.True(t, failoverErr.ShouldRetryNextAccount())
+		require.False(t, failoverErr.RetryableOnSameAccount, "quota exhaustion must switch accounts without a same-account retry")
+		require.Equal(t, http.StatusForbidden, failoverErr.StatusCode)
+	case <-time.After(3 * time.Second):
+		t.Fatal("quota response.failed did not return a typed failover")
+	}
+	_, err := readPassthroughLifecycleFrame(t, clientConn, time.Second)
+	require.Error(t, err, "the failed terminal frame must not be written before handler failover")
+}
+
+func TestPassthroughLifecycle_ResponseFailedAfterOutputDoesNotFailover(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.output_text.delta","response_id":"resp_partial","delta":"partial"}`)
+	upstream.Send(`{"type":"response.failed","response":{"id":"resp_partial","status":"failed","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","status_code":429,"message":"rate limit exceeded"}}}`)
+
+	server, serverErr := startPassthroughLifecycleServer(
+		t,
+		controlCtx,
+		newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream),
+		passthroughLifecycleAccount(),
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+
+	delta, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.output_text.delta", gjson.GetBytes(delta, "type").String())
+	failed, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.failed", gjson.GetBytes(failed, "type").String())
+	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+	select {
+	case err := <-serverErr:
+		var failoverErr *UpstreamFailoverError
+		require.False(t, errors.As(err, &failoverErr), "a terminal failure after semantic output must not replay the request")
+	case <-time.After(3 * time.Second):
+		t.Fatal("passthrough did not stop after client close")
 	}
 }
 

@@ -731,6 +731,66 @@ func TestOpenAISmartRoutingRechecksPermissionOnSameGroupRetry(t *testing.T) {
 	}
 }
 
+func TestGatewaySmartRoutingRejectsCandidateModelOutsideAllowlist(t *testing.T) {
+	primaryID, candidateID := int64(1531), int64(1532)
+	primary := &Group{ID: primaryID, Platform: PlatformOpenAI, SubscriptionType: SubscriptionTypeStandard, Status: StatusActive}
+	candidate := &Group{
+		ID:               candidateID,
+		Platform:         PlatformOpenAI,
+		SubscriptionType: SubscriptionTypeStandard,
+		Status:           StatusActive,
+		ModelAllowlist:   GroupModelAllowlist{Enabled: true, Models: []string{"allowed-model"}},
+	}
+	key := &APIKey{ID: 1533, GroupID: &primaryID, Group: primary}
+	state := &SmartRoutingRequestState{
+		MainGroupID: primaryID, CurrentGroupID: primaryID, PrimaryGroupSnapshot: primary,
+		EndpointType: "chat_completions", TriedGroups: map[int64]struct{}{}, SmartRoutingActive: true,
+	}
+	service := &GatewayService{
+		groupRepo:            smartRoutingRetryGroupRepo{groups: map[int64]*Group{primaryID: primary, candidateID: candidate}},
+		smartRoutingResolver: &smartRoutingSequenceResolver{decisions: []*SmartRouteDecision{{GroupID: candidateID}, nil}},
+		billingCacheService:  &BillingCacheService{cfg: &config.Config{RunMode: config.RunModeSimple}},
+	}
+
+	got := service.resolveSmartRoutingGroup(smartRoutingRestoreContext(key, primaryID, state), key.GroupID, "session", "blocked-model", nil)
+	if got == nil || *got != primaryID {
+		t.Fatalf("resolved group = %v, want primary %d", got, primaryID)
+	}
+	if key.Group == nil || key.Group.ID != primaryID {
+		t.Fatalf("model-disallowed candidate remained on request key: %+v", key.Group)
+	}
+}
+
+func TestOpenAISmartRoutingRejectsCandidateModelOutsideAllowlist(t *testing.T) {
+	primaryID, candidateID := int64(1541), int64(1542)
+	primary := &Group{ID: primaryID, Platform: PlatformOpenAI, SubscriptionType: SubscriptionTypeStandard, Status: StatusActive}
+	candidate := &Group{
+		ID:               candidateID,
+		Platform:         PlatformOpenAI,
+		SubscriptionType: SubscriptionTypeStandard,
+		Status:           StatusActive,
+		ModelAllowlist:   GroupModelAllowlist{Enabled: true, Models: []string{"allowed-model"}},
+	}
+	key := &APIKey{ID: 1543, GroupID: &primaryID, Group: primary}
+	state := &SmartRoutingRequestState{
+		MainGroupID: primaryID, CurrentGroupID: primaryID, PrimaryGroupSnapshot: primary,
+		EndpointType: "chat_completions", TriedGroups: map[int64]struct{}{}, SmartRoutingActive: true,
+	}
+	service := &OpenAIGatewayService{
+		channelService:       &ChannelService{groupRepo: smartRoutingRetryGroupRepo{groups: map[int64]*Group{primaryID: primary, candidateID: candidate}}},
+		smartRoutingResolver: &smartRoutingSequenceResolver{decisions: []*SmartRouteDecision{{GroupID: candidateID}, nil}},
+		billingCacheService:  &BillingCacheService{cfg: &config.Config{RunMode: config.RunModeSimple}},
+	}
+
+	got := service.resolveSmartRoutingGroup(smartRoutingRestoreContext(key, primaryID, state), key.GroupID, "session", "blocked-model", nil)
+	if got == nil || *got != primaryID {
+		t.Fatalf("resolved group = %v, want primary %d", got, primaryID)
+	}
+	if key.Group == nil || key.Group.ID != primaryID {
+		t.Fatalf("model-disallowed candidate remained on request key: %+v", key.Group)
+	}
+}
+
 func TestOpenAISmartRoutingRejectsCompositeCandidateAfterHydration(t *testing.T) {
 	primaryID, candidateID := int64(351), int64(352)
 	primary := &Group{ID: primaryID, Platform: PlatformOpenAI, SubscriptionType: SubscriptionTypeStandard, Status: StatusActive}
@@ -1072,29 +1132,68 @@ func TestTrySmartRoutingGroupFailoverRequiresPreOutputRetryableFailure(t *testin
 
 func TestTrySmartRoutingGroupFailoverStopsOnCancelledOrContinuityLockedRequest(t *testing.T) {
 	mainID, candidateID := int64(1211), int64(1212)
-	state := &SmartRoutingRequestState{
-		MainGroupID:                mainID,
-		CurrentGroupID:             candidateID,
-		MaxGroupSwitches:           2,
-		SmartRoutingActive:         true,
-		ContinuityLocked:           true,
-		TriedGroups:                map[int64]struct{}{},
-		SmartRoutingSelectedGroups: map[int64]struct{}{candidateID: {}},
+	newState := func(continuityLocked bool) *SmartRoutingRequestState {
+		return &SmartRoutingRequestState{
+			MainGroupID:                mainID,
+			CurrentGroupID:             candidateID,
+			MaxGroupSwitches:           2,
+			SmartRoutingActive:         true,
+			ContinuityLocked:           continuityLocked,
+			TriedGroups:                map[int64]struct{}{candidateID: {}},
+			SmartRoutingSelectedGroups: map[int64]struct{}{candidateID: {}},
+		}
 	}
-	ctx := WithSmartRoutingState(context.Background(), state)
 	retryable := &UpstreamFailoverError{NextAccountAction: NextAccountRetry}
-	if TrySmartRoutingGroupFailover(ctx, retryable, false) {
-		t.Fatal("continuity-locked requests must not cross groups")
-	}
-	if len(state.TriedGroups) != 0 {
-		t.Fatal("continuity lock must not mutate exhaustion state")
-	}
 
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if TrySmartRoutingGroupFailover(cancelled, retryable, false) {
-		t.Fatal("cancelled requests must not cross groups")
-	}
+	t.Run("eligible candidate can advance", func(t *testing.T) {
+		state := newState(false)
+		ctx := WithSmartRoutingState(context.Background(), state)
+		if !TrySmartRoutingGroupFailover(ctx, retryable, false) {
+			t.Fatal("a tried, selected candidate should allow failover before cancellation")
+		}
+		if _, ok := state.ExhaustedGroups[candidateID]; !ok {
+			t.Fatal("eligible candidate was not marked exhausted")
+		}
+	})
+
+	t.Run("cancelled eligible candidate does not mutate routing state", func(t *testing.T) {
+		state := newState(false)
+		ctx, cancel := context.WithCancel(WithSmartRoutingState(context.Background(), state))
+		cancel()
+
+		if TrySmartRoutingGroupFailover(ctx, retryable, false) {
+			t.Fatal("cancelled requests must not cross groups")
+		}
+		if state.CurrentGroupID != candidateID || state.GroupSwitches != 0 || state.RetryAccountID != 0 {
+			t.Fatalf("cancelled request changed routing state: current_group=%d switches=%d retry_account=%d",
+				state.CurrentGroupID, state.GroupSwitches, state.RetryAccountID)
+		}
+		if len(state.TriedGroups) != 1 {
+			t.Fatalf("cancelled request changed tried groups: %v", state.TriedGroups)
+		}
+		if _, ok := state.TriedGroups[candidateID]; !ok {
+			t.Fatalf("cancelled request removed current group from tried groups: %v", state.TriedGroups)
+		}
+		if len(state.ExhaustedGroups) != 0 {
+			t.Fatalf("cancelled request changed exhausted groups: %v", state.ExhaustedGroups)
+		}
+	})
+
+	t.Run("continuity locked candidate does not advance", func(t *testing.T) {
+		state := newState(true)
+		ctx := WithSmartRoutingState(context.Background(), state)
+		if TrySmartRoutingGroupFailover(ctx, retryable, false) {
+			t.Fatal("continuity-locked requests must not cross groups")
+		}
+		if state.CurrentGroupID != candidateID || state.GroupSwitches != 0 {
+			t.Fatalf("continuity lock changed routing state: current_group=%d switches=%d",
+				state.CurrentGroupID, state.GroupSwitches)
+		}
+		if len(state.TriedGroups) != 1 || len(state.ExhaustedGroups) != 0 {
+			t.Fatalf("continuity lock changed exhaustion state: tried=%v exhausted=%v",
+				state.TriedGroups, state.ExhaustedGroups)
+		}
+	})
 }
 
 func TestGatewaySmartRoutingRestoresFrozenPrimarySnapshotWhenRepositoryFails(t *testing.T) {

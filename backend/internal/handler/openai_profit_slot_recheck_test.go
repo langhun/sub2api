@@ -26,6 +26,38 @@ type profitCountingConcurrencyCache struct {
 	accountReleases atomic.Int64
 }
 
+type waitPlanCooldownConcurrencyCache struct {
+	fakeConcurrencyCache
+	accountAttempts atomic.Int64
+	accountReleases atomic.Int64
+	onAcquire       func()
+}
+
+func (c *waitPlanCooldownConcurrencyCache) AcquireAccountSlot(_ context.Context, _ int64, _ int, _ string) (bool, error) {
+	acquired := c.accountAttempts.Add(1) >= 3
+	if acquired && c.onAcquire != nil {
+		c.onAcquire()
+	}
+	return acquired, nil
+}
+
+func (c *waitPlanCooldownConcurrencyCache) ReleaseAccountSlot(context.Context, int64, string) error {
+	c.accountReleases.Add(1)
+	return nil
+}
+
+type waitPlanCooldownAccountRepo struct {
+	service.AccountRepository
+	account *service.Account
+	err     error
+	gets    atomic.Int64
+}
+
+func (r *waitPlanCooldownAccountRepo) GetByID(context.Context, int64) (*service.Account, error) {
+	r.gets.Add(1)
+	return r.account, r.err
+}
+
 func (c *profitCountingConcurrencyCache) ReleaseAccountSlot(context.Context, int64, string) error {
 	c.accountReleases.Add(1)
 	return nil
@@ -138,6 +170,131 @@ func TestAcquireResponsesAccountSlotProfitRecheck(t *testing.T) {
 		require.NotNil(t, release)
 		release()
 	})
+}
+
+func TestAcquireResponsesAccountSlotRechecksSchedulabilityAfterWait(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	account := profitSlotTestAccount(11, 0.3)
+	freshAccount := profitSlotTestAccount(11, 0.3)
+	cooldownUntil := time.Now().Add(time.Minute)
+	repo := &waitPlanCooldownAccountRepo{account: freshAccount}
+	gw := service.NewOpenAIGatewayService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+	cache := &waitPlanCooldownConcurrencyCache{}
+	cache.onAcquire = func() {
+		repo.account.TempUnschedulableUntil = &cooldownUntil
+	}
+	h := &OpenAIGatewayHandler{
+		gatewayService:    gw,
+		concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatClaude, 0),
+	}
+	groupID := int64(51)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil).
+		WithContext(profitSlotTestContext(t, gw, groupID, true))
+	streamStarted := false
+	selection := &service.AccountSelectionResult{
+		Account: account,
+		WaitPlan: &service.AccountWaitPlan{
+			AccountID: account.ID, MaxConcurrency: 2, Timeout: time.Second, MaxWaiting: 2,
+		},
+	}
+
+	release, result := h.acquireResponsesAccountSlot(
+		c, &groupID, "", selection, false, &streamStarted, zap.NewNop(),
+	)
+	require.NotEqual(t, openAISlotAcquireOK, result, "冷却账号不得在等待槽位后获准转发")
+	require.Nil(t, release)
+	require.Equal(t, int64(1), repo.gets.Load(), "等待结束后必须从账号仓库重新读取调度状态")
+	require.Equal(t, int64(1), cache.accountReleases.Load(), "不可调度账号获取到的槽位必须释放")
+	require.Zero(t, w.Body.Len(), "调度状态变化应交给调用方重选，而不是写响应")
+}
+
+func TestAcquireResponsesAccountSlotUsesExplicitSchedulerModelForWaitRecheck(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	account := profitSlotTestAccount(12, 0.3)
+	resetAt := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	account.Extra = map[string]any{
+		"model_rate_limits": map[string]any{
+			"gpt-5": map[string]any{
+				"rate_limit_reset_at": resetAt,
+			},
+		},
+	}
+	repo := &waitPlanCooldownAccountRepo{account: account}
+	gw := service.NewOpenAIGatewayService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+	cache := &waitPlanCooldownConcurrencyCache{}
+	h := &OpenAIGatewayHandler{
+		gatewayService:    gw,
+		concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatClaude, 0),
+	}
+	groupID := int64(52)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/v1/embeddings", nil).
+		WithContext(profitSlotTestContext(t, gw, groupID, true))
+	streamStarted := false
+	selection := &service.AccountSelectionResult{
+		Account: account,
+		WaitPlan: &service.AccountWaitPlan{
+			AccountID: account.ID, MaxConcurrency: 2, Timeout: time.Second, MaxWaiting: 2,
+		},
+	}
+
+	release, result := h.acquireResponsesAccountSlot(
+		c, &groupID, "", selection, false, &streamStarted, zap.NewNop(), "gpt-5",
+	)
+	require.Equal(t, openAISlotAcquireUnschedulable, result, "model cooldown must be rechecked using the endpoint scheduler model")
+	require.Nil(t, release)
+	require.Equal(t, int64(1), repo.gets.Load(), "wait completion must reload the latest account")
+	require.Equal(t, int64(1), cache.accountReleases.Load(), "model-cooldown account slot must be released")
+	require.Zero(t, w.Body.Len(), "model cooldown must be returned to the caller for reselection")
 }
 
 func TestOpenAIResponsesRequiredCapabilityForRequest(t *testing.T) {

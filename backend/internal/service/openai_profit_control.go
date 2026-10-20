@@ -359,6 +359,38 @@ func (s *OpenAIGatewayService) ProfitControlVetoLatest(ctx context.Context, sele
 	return profitControlVetoLatest(ctx, selected, s.schedulerSnapshot)
 }
 
+// RecheckAccountSchedulableLatest reloads the selected account after a handler
+// waited for a concurrency slot. A queued account may have entered cooldown
+// while it was waiting, so the scheduling decision must use the repository's
+// current state rather than the selection snapshot.
+func (s *OpenAIGatewayService) RecheckAccountSchedulableLatest(
+	ctx context.Context,
+	selected *Account,
+	requestedModel string,
+) (*Account, bool, error) {
+	if s == nil || s.accountRepo == nil || selected == nil {
+		return selected, false, errors.New("account schedulability recheck is unavailable")
+	}
+	latest, err := s.accountRepo.GetByID(ctx, selected.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if latest == nil {
+		return nil, false, nil
+	}
+	if !latest.IsSchedulableForModelWithContext(ctx, requestedModel) ||
+		s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel) {
+		return latest, false, nil
+	}
+	if latest.IsGrok() {
+		if isGrokRequestModelCoolingDown(latest, requestedModel, time.Now()) ||
+			len(s.filterGrokFreeQuotaAccountsForOpenAI(ctx, []Account{*latest})) == 0 {
+			return latest, false, nil
+		}
+	}
+	return latest, true, nil
+}
+
 // bindOpenAIStickySessionDuringSelection preserves the official eager binding
 // behavior for requests without a profit gate. Profit-controlled requests bind
 // only after the terminal post-slot check, so an account rejected after a rate

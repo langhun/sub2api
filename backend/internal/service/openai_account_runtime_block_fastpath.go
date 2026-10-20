@@ -109,6 +109,7 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 	stateCtx, cancel := openAIAccountStateContext(ctx)
 	defer cancel()
 	if account != nil && account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey &&
+		account.ShouldHandleErrorCode(statusCode) &&
 		isOpenAIAccountQuotaExhaustedError(statusCode, "", responseBody) {
 		s.cooldownOpenAIAPIKeyQuotaExhausted(stateCtx, account)
 		return true

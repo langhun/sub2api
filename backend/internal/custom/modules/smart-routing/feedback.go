@@ -136,7 +136,14 @@ func (m *Module) ObserveRoutingAttempt(a service.SmartRoutingAttempt) {
 }
 
 func (m *Module) RecordRoutingOutcome(a service.SmartRoutingOutcome) {
-	if m == nil || m.repo == nil || m.repo.db == nil || a.RequestID == "" || a.APIKeyID <= 0 {
+	if m == nil || a.RequestID == "" || a.APIKeyID <= 0 {
+		return
+	}
+	if m.metrics != nil {
+		m.metrics.recordDecisionOutcome(a.FinalSuccess, a.NoRoute)
+		m.metrics.recordFallbackDepth(a.GroupSwitches)
+	}
+	if m.repo == nil || m.repo.db == nil {
 		return
 	}
 	f := &m.feedback

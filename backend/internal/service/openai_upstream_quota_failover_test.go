@@ -12,9 +12,27 @@ import (
 
 type openAIQuotaCooldownRepo struct {
 	AccountRepository
-	until  time.Time
-	reason string
-	err    error
+	until   time.Time
+	reason  string
+	err     error
+	account *Account
+}
+
+func (r *openAIQuotaCooldownRepo) GetByID(ctx context.Context, _ int64) (*Account, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.account == nil {
+		return nil, ErrNoAvailableAccounts
+	}
+	account := *r.account
+	if r.account.Credentials != nil {
+		account.Credentials = make(map[string]any, len(r.account.Credentials))
+		for key, value := range r.account.Credentials {
+			account.Credentials[key] = value
+		}
+	}
+	return &account, nil
 }
 
 func (r *openAIQuotaCooldownRepo) SetTempUnschedulable(ctx context.Context, _ int64, until time.Time, reason string) error {
@@ -106,6 +124,72 @@ func TestOpenAIPoolQuotaCooldownDoesNotPenalizeOrdinaryRateLimitOrPolicy(t *test
 		require.False(t, svc.handleOpenAIAccountUpstreamError(context.Background(), account, tc.status, nil, []byte(tc.body), "gpt-5.5"))
 		require.True(t, repo.until.IsZero())
 		require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+	}
+}
+
+func TestOpenAIQuotaCooldownHonorsCustomErrorCodeSelection(t *testing.T) {
+	repo := &openAIQuotaCooldownRepo{}
+	svc := &OpenAIGatewayService{accountRepo: repo}
+	account := &Account{
+		ID:       43,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"custom_error_codes_enabled": true,
+			"custom_error_codes":         []any{float64(http.StatusUnauthorized)},
+		},
+	}
+
+	disabled := svc.handleOpenAIAccountUpstreamError(context.Background(), account, http.StatusTooManyRequests, nil,
+		[]byte(`{"error":{"code":"insufficient_quota","message":"insufficient balance"}}`), "gpt-5.5")
+
+	require.False(t, disabled, "an unselected status code must remain governed by the custom error-code policy")
+	require.True(t, repo.until.IsZero(), "unselected quota failures must not persist account cooldown")
+	require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+}
+
+func TestRecheckAccountSchedulableLatestRejectsGrokModelScopedCooldowns(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block func(*Account, string, time.Time)
+	}{
+		{
+			name: "model quota",
+			block: func(account *Account, model string, until time.Time) {
+				markGrokModelQuotaBlock(account.ID, model, until)
+			},
+		},
+		{
+			name: "team model rate limit",
+			block: func(account *Account, model string, until time.Time) {
+				markGrokTeamModelRateLimit(account, model, until)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &Account{
+				ID:          time.Now().UnixNano()%1_000_000 + 40_000,
+				Platform:    PlatformGrok,
+				Type:        AccountTypeOAuth,
+				Status:      StatusActive,
+				Schedulable: true,
+				Credentials: map[string]any{
+					"team_id":       "team-recheck-" + tc.name,
+					"model_mapping": map[string]any{"gpt-5": "grok-4.5"},
+				},
+			}
+			tc.block(account, "grok-4.5", time.Now().Add(time.Hour))
+			repo := &openAIQuotaCooldownRepo{account: account}
+			svc := &OpenAIGatewayService{accountRepo: repo}
+
+			_, schedulable, err := svc.RecheckAccountSchedulableLatest(context.Background(), account, "gpt-5")
+
+			require.NoError(t, err)
+			require.False(t, schedulable, "post-WaitPlan checks must honor the canonical model cooldown")
+			_, siblingSchedulable, err := svc.RecheckAccountSchedulableLatest(context.Background(), account, "gpt-4o")
+			require.NoError(t, err)
+			require.True(t, siblingSchedulable, "a model-scoped cooldown must not block an unrelated model")
+		})
 	}
 }
 

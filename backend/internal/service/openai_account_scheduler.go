@@ -557,12 +557,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	}
 	// Team+model cool: sticky must not pin a sibling under the same team 429 window.
 	now := time.Now()
-	upstreamModel := canonicalOpenAIAccountSchedulingModel(account, req.RequestedModel)
-	if account != nil && isGrokTeamModelRateLimited(account, upstreamModel, now) {
-		clearBinding()
-		return nil, false, nil
-	}
-	if account != nil && isGrokModelQuotaBlocked(account.ID, upstreamModel, now) {
+	if isGrokRequestModelCoolingDown(account, req.RequestedModel, now) {
 		clearBinding()
 		return nil, false, nil
 	}
@@ -1362,10 +1357,7 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 		if len(s.filterGrokFreeQuotaAccounts(ctx, []Account{*account})) == 0 {
 			continue
 		}
-		upstreamModel := canonicalOpenAIAccountSchedulingModel(account, req.RequestedModel)
-		now := time.Now()
-		if isGrokTeamModelRateLimited(account, upstreamModel, now) ||
-			isGrokModelQuotaBlocked(account.ID, upstreamModel, now) {
+		if isGrokRequestModelCoolingDown(account, req.RequestedModel, time.Now()) {
 			continue
 		}
 		result, acquireErr := s.service.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency)
@@ -2363,6 +2355,10 @@ func (s *OpenAIGatewayService) resolveSmartRoutingGroup(ctx context.Context, gro
 				MarkSmartRoutingContractInvalid(ctx)
 				return restorePrimary()
 			}
+			if !smartRoutingCandidateAllowsModel(primaryGroupID, currentCandidate, requestedModel) {
+				MarkSmartRoutingContractInvalid(ctx)
+				return restorePrimary()
+			}
 			return groupID
 		}
 		// Re-check the primary again after Resolve and before candidate
@@ -2405,6 +2401,10 @@ func (s *OpenAIGatewayService) resolveSmartRoutingGroup(ctx context.Context, gro
 			return restorePrimary()
 		}
 		if !s.checkSmartRoutingCandidatePermission(ctx, apiKey, group) {
+			MarkSmartRoutingContractInvalid(ctx)
+			return restorePrimary()
+		}
+		if !smartRoutingCandidateAllowsModel(primaryGroupID, group, requestedModel) {
 			MarkSmartRoutingContractInvalid(ctx)
 			return restorePrimary()
 		}

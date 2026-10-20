@@ -1073,6 +1073,10 @@ func (s *GatewayService) resolveSmartRoutingGroup(ctx context.Context, groupID *
 				MarkSmartRoutingContractInvalid(ctx)
 				return restorePrimary()
 			}
+			if !smartRoutingCandidateAllowsModel(primaryGroupID, currentCandidate, requestedModel) {
+				MarkSmartRoutingContractInvalid(ctx)
+				return restorePrimary()
+			}
 			return groupID
 		}
 		// Close the second half of the TOCTOU window immediately before
@@ -1116,6 +1120,10 @@ func (s *GatewayService) resolveSmartRoutingGroup(ctx context.Context, groupID *
 			return restorePrimary()
 		}
 		if !s.checkSmartRoutingCandidatePermission(ctx, apiKey, group) {
+			MarkSmartRoutingContractInvalid(ctx)
+			return restorePrimary()
+		}
+		if !smartRoutingCandidateAllowsModel(primaryGroupID, group, requestedModel) {
 			MarkSmartRoutingContractInvalid(ctx)
 			return restorePrimary()
 		}

@@ -139,6 +139,28 @@ func TestSmartRoutingOutcomeUsesFinalRequestResult(t *testing.T) {
 	require.Zero(t, collector.outcomes[0].ErrorStatus)
 }
 
+func TestSmartRoutingOutcomePropagatesNoRouteAndRemainsSingleShot(t *testing.T) {
+	collector := &routeOutcomeCollector{}
+	state := &SmartRoutingRequestState{
+		SmartRoutingActive: true,
+		NoRoute:            true,
+		CurrentGroupID:     21,
+		Observer:           collector,
+	}
+	ctx := WithSmartRoutingState(
+		WithAPIKeyContext(context.WithValue(context.Background(), ctxkey.RequestID, "request-no-route"), &APIKey{ID: 9}),
+		state,
+	)
+
+	RecordSmartRoutingOutcome(ctx, false, 0, 0, time.Second)
+	RecordSmartRoutingOutcome(ctx, true, 21, 11, 2*time.Second)
+
+	require.Len(t, collector.outcomes, 1)
+	require.True(t, collector.outcomes[0].NoRoute)
+	require.False(t, collector.outcomes[0].FinalSuccess)
+	require.Zero(t, collector.outcomes[0].FinalGroupID)
+}
+
 func TestSmartRoutingOutcomeUsesLocalBillingRequestIDWithoutClientID(t *testing.T) {
 	collector := &routeOutcomeCollector{}
 	state := &SmartRoutingRequestState{SmartRoutingActive: true, Observer: collector}

@@ -162,6 +162,61 @@ func TestResolveKeepsActiveMarkerWhenRoutingPreflightFails(t *testing.T) {
 	}
 }
 
+func TestResolveMarksNoEligiblePoolWithoutRecordingTerminalOutcome(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	const keyID int64 = 47
+	mainID := int64(3)
+	mock.ExpectQuery("SELECT api_key_id").WithArgs(keyID).WillReturnRows(sqlmock.NewRows([]string{
+		"api_key_id", "enabled", "mode", "strategy", "price_weight", "speed_weight", "success_weight", "sticky_ttl_seconds", "exploration_rate", "version",
+	}).AddRow(keyID, true, "smart", "auto", 40.0, 30.0, 30.0, 1800, 0.0, 1))
+	mock.ExpectQuery("SELECT rg.group_id").WithArgs(keyID).WillReturnRows(sqlmock.NewRows([]string{
+		"group_id", "sort_order", "enabled", "name", "platform",
+	}).AddRow(int64(4), 0, false, "disabled candidate", service.PlatformOpenAI))
+	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(mainID, "gpt-5", "chat_completions", false).WillReturnRows(
+		sqlmock.NewRows([]string{"samples", "success", "speed_samples", "speed", "speed_p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90"}).
+			AddRow(0, 0, 0, sql.NullInt64{}, sql.NullInt64{}, 0, 0, 0, sql.NullInt64{}, sql.NullInt64{}),
+	)
+
+	main := &service.Group{
+		ID: mainID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1,
+		Status: service.StatusDisabled, SubscriptionType: "standard",
+	}
+	m := &Module{
+		repo:            NewRepository(db),
+		metrics:         &routingMetrics{},
+		availableGroups: allowRoutingGroups(mainID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{mainID: main}},
+	}
+	state := &service.SmartRoutingRequestState{
+		MainGroupID: mainID, CurrentGroupID: mainID, EndpointType: "chat_completions",
+	}
+	ctx := service.WithSmartRoutingState(context.Background(), state)
+	key := &service.APIKey{ID: keyID, UserID: 7, GroupID: &mainID, Group: main}
+
+	decision, err := m.Resolve(ctx, key, "gpt-5", "", nil)
+	if err != nil {
+		t.Fatalf("Resolve returned error: %v", err)
+	}
+	if decision != nil {
+		t.Fatalf("decision = %#v, want no route", decision)
+	}
+	if !state.NoRoute {
+		t.Fatal("request with no eligible groups must be marked no-route")
+	}
+	snapshot := m.SnapshotMetrics()
+	if snapshot.DecisionsNoRoute != 0 {
+		t.Fatalf("no-route outcomes = %d, want terminal recording to remain deferred", snapshot.DecisionsNoRoute)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
 func TestRepositorySavePersistsCandidateOrder(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -536,6 +591,54 @@ func TestRankAllowsHigherPricedCompatibleFallback(t *testing.T) {
 		}
 	}
 	t.Fatal("higher-priced compatible fallback must remain eligible")
+}
+
+func TestRankExcludesCandidateOutsideModelAllowlistAndKeepsAllowedRoutes(t *testing.T) {
+	primaryID, deniedID, allowedID := int64(2011), int64(2012), int64(2013)
+	primary := &service.Group{ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
+	denied := &service.Group{
+		ID: deniedID, Name: "denied", Platform: service.PlatformOpenAI, RateMultiplier: 0.8,
+		Status: service.StatusActive, SubscriptionType: "standard",
+		ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"other-model"}},
+	}
+	allowed := &service.Group{
+		ID: allowedID, Name: "allowed", Platform: service.PlatformOpenAI, RateMultiplier: 0.9,
+		Status: service.StatusActive, SubscriptionType: "standard",
+		ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"requested-model"}},
+	}
+	m := &Module{
+		repo:            &Repository{},
+		availableGroups: allowRoutingGroups(primaryID, deniedID, allowedID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{primaryID: primary, deniedID: denied, allowedID: allowed}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			primaryID: {{ID: 11, Status: service.StatusActive, Schedulable: true}},
+			deniedID:  {{ID: 12, Status: service.StatusActive, Schedulable: true}},
+			allowedID: {{ID: 13, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+	ranked, err := m.rank(context.Background(),
+		&service.APIKey{ID: 20, UserID: 7, GroupID: &primaryID, Group: primary},
+		&Profile{Strategy: "auto", PriceWeight: 40, SpeedWeight: 30, SuccessWeight: 30, Groups: []Group{
+			{GroupID: deniedID, Enabled: true},
+			{GroupID: allowedID, Enabled: true},
+		}},
+		"requested-model", nil)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	got := make(map[int64]Group, len(ranked))
+	for _, group := range ranked {
+		got[group.GroupID] = group
+	}
+	if !got[primaryID].Eligible {
+		t.Fatalf("primary group must remain eligible: %#v", got[primaryID])
+	}
+	if deniedGroup := got[deniedID]; deniedGroup.Eligible || deniedGroup.Reason != "model not allowed by group allowlist" {
+		t.Fatalf("allowlist-rejected candidate = %#v, want diagnostic-only rejection", deniedGroup)
+	}
+	if !got[allowedID].Eligible {
+		t.Fatalf("candidate allowing the requested model must remain eligible: %#v", got[allowedID])
+	}
 }
 
 func TestRobustFastLaneSpeedIgnoresSlowTail(t *testing.T) {

@@ -41,6 +41,7 @@ type SmartRoutingOutcome struct {
 	FinalGroupID   int64
 	FinalAccountID int64
 	FinalSuccess   bool
+	NoRoute        bool
 	Attempts       int
 	GroupSwitches  int
 	DurationMs     int64

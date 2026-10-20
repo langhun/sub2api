@@ -411,7 +411,7 @@ func RecordSmartRoutingOutcome(ctx context.Context, success bool, groupID, accou
 	}
 	recorder.RecordRoutingOutcome(SmartRoutingOutcome{
 		RequestID: requestID, UsageRequestID: usageRequestID, APIKeyID: key.ID, FinalGroupID: state.FinalGroupID,
-		FinalAccountID: state.FinalAccountID, FinalSuccess: success,
+		FinalAccountID: state.FinalAccountID, FinalSuccess: success, NoRoute: state.NoRoute,
 		Attempts: state.TotalAttempts, GroupSwitches: state.GroupSwitches,
 		DurationMs: duration.Milliseconds(), FirstTokenMs: state.FirstTokenMs,
 		ErrorStatus: state.FinalErrorStatus,

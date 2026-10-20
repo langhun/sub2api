@@ -107,6 +107,15 @@ func isGrokModelQuotaBlocked(accountID int64, model string, now time.Time) bool 
 	return true
 }
 
+func isGrokRequestModelCoolingDown(account *Account, requestedModel string, now time.Time) bool {
+	if account == nil || !account.IsGrok() {
+		return false
+	}
+	upstreamModel := canonicalOpenAIAccountSchedulingModel(account, requestedModel)
+	return isGrokTeamModelRateLimited(account, upstreamModel, now) ||
+		isGrokModelQuotaBlocked(account.ID, upstreamModel, now)
+}
+
 func filterGrokModelQuotaBlockedAccounts(accounts []Account, model string, now time.Time) []Account {
 	if len(accounts) == 0 || strings.TrimSpace(model) == "" {
 		return accounts

@@ -827,7 +827,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
 			// 否决次数达上限则直接终止，避免排队抢槽后才终检的延迟放大。
@@ -837,6 +837,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			continue
 		}
+		if slotResult == openAISlotAcquireUnschedulable {
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
 		if slotResult != openAISlotAcquireOK {
 			if slotResult == openAISlotAcquireRouteRetry {
 				resetSmartRoutingAccountFailover()
@@ -844,6 +848,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			return
 		}
+		account = selection.Account
 
 		// Forward request
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
@@ -1510,12 +1515,12 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		// Refresh every group-dependent dispatch value after selection. The
 		// primary group's mapping must never be reused for a smart-routed
 		// candidate or a later cross-group failover attempt.
+		forwardModel := routingModel
 		if apiKey.Group != nil {
 			selectedCtx := service.WithGroupContext(c.Request.Context(), apiKey.Group)
 			selectedCtx = h.gatewayService.WithOpenAIGroupPricingContext(selectedCtx, apiKey.GroupID, pricingAt)
 			channelMappingMsg, _ = h.gatewayService.ResolveChannelMappingAndRestrict(selectedCtx, apiKey.GroupID, reqModel)
 			effectiveMappedModel = resolveOpenAIMessagesDispatchMappedModel(c, apiKey, reqModel)
-			forwardModel := routingModel
 			if effectiveMappedModel != "" {
 				forwardModel = effectiveMappedModel
 			}
@@ -1539,7 +1544,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		_ = scheduleDecision
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
 			// 否决次数达上限则直接终止，避免排队抢槽后才终检的延迟放大。
@@ -1549,6 +1554,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 			continue
 		}
+		if slotResult == openAISlotAcquireUnschedulable {
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
 		if slotResult != openAISlotAcquireOK {
 			if slotResult == openAISlotAcquireRouteRetry {
 				resetSmartRoutingAccountFailover()
@@ -1556,6 +1565,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 			return
 		}
+		account = selection.Account
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
@@ -2298,6 +2308,9 @@ const (
 	// 未写任何响应；调用方应经 recordOpenAIProfitVeto 把该账号加入本请求排除集
 	// 后重新选号，全池耗尽由下一轮选号返回标准 no available accounts。
 	openAISlotAcquireProfitVetoed
+	// openAISlotAcquireUnschedulable：WaitPlan 排队期间账号进入冷却。槽位已释放，
+	// 调用方应排除该账号并重新选号，不写响应。
+	openAISlotAcquireUnschedulable
 )
 
 // openAIWSTurnPricing 持有 WebSocket 连接内「当前 turn」的计费定价时刻。
@@ -2459,8 +2472,9 @@ func (h *OpenAIGatewayHandler) acquireResponsesAccountSlot(
 	reqStream bool,
 	streamStarted *bool,
 	reqLog *zap.Logger,
+	schedulerModel ...string,
 ) (func(), openAISlotAcquireResult) {
-	return h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil)
+	return h.acquireOpenAIAccountSlot(c, groupID, sessionHash, selection, reqStream, streamStarted, reqLog, nil, schedulerModel...)
 }
 
 type openAISlotErrorWriter func(status int, errType, code, message string)
@@ -2477,6 +2491,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	streamStarted *bool,
 	reqLog *zap.Logger,
 	writeError openAISlotErrorWriter,
+	schedulerModel ...string,
 ) (func(), openAISlotAcquireResult) {
 	if writeError == nil {
 		writeError = func(status int, errType, code, message string) {
@@ -2595,6 +2610,33 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 
 	// Slot acquired: no longer waiting in queue.
 	releaseWait()
+	requestedModel := service.OpenAIForwardModelFromContext(ctx)
+	if len(schedulerModel) > 0 {
+		// Endpoint schedulers already have an authoritative model argument.
+		// Prefer it over request context so routes without a forward-model
+		// context cannot skip a model-scoped cooldown during WaitPlan recheck.
+		requestedModel = strings.TrimSpace(schedulerModel[0])
+	}
+	latestSchedulable, schedulable, recheckErr := h.gatewayService.RecheckAccountSchedulableLatest(ctx, account, requestedModel)
+	if recheckErr != nil {
+		if accountReleaseFunc != nil {
+			accountReleaseFunc()
+		}
+		reqLog.Warn("openai.account_slot_schedulability_recheck_failed",
+			zap.Int64("account_id", account.ID),
+			zap.Error(recheckErr),
+		)
+		return nil, openAISlotAcquireUnschedulable
+	}
+	if !schedulable {
+		if accountReleaseFunc != nil {
+			accountReleaseFunc()
+		}
+		reqLog.Debug("openai.account_slot_schedulability_vetoed", zap.Int64("account_id", account.ID))
+		return nil, openAISlotAcquireUnschedulable
+	}
+	account = latestSchedulable
+	selection.Account = latestSchedulable
 	// 分组利润控制：WaitPlan 排队成功后终检。排队期间账号倍率
 	// 可能上调，越线则释放槽位交由调用方排除重选，不绑定粘连。
 	latest, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(ctx, account)
@@ -3033,9 +3075,20 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	wsPricingCtx, wsPricingAt := h.gatewayService.WithOpenAIRequestPricingContext(ctx, apiKey.GroupID)
 	ctx = wsPricingCtx
 
+	schedulerAttempted := false
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+		// Smart-routing allowlists are defined against the client-facing model.
+		// After the first selection, clear a previous candidate's mapped model
+		// before asking smart routing to choose the next group. Ordinary routes
+		// retain the channel-mapped scheduler input.
+		if state := service.SmartRoutingStateFromContext(ctx); state != nil {
+			state.RequestedModel = reqModel
+			if schedulerAttempted && state.SmartRoutingActive {
+				wsForwardModel = reqModel
+			}
 		}
 		reqLog.Debug("openai.websocket_account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
@@ -3052,6 +3105,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		schedulerAttempted = true
 		if err != nil {
 			reqLog.Warn("openai.websocket_account_select_failed",
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),

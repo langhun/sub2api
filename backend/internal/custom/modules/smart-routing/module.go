@@ -414,7 +414,7 @@ func (m *Module) RegisterRoutes(authenticated *gin.RouterGroup) {
 	keys.POST("/preview", m.preview)
 
 	// 指标端点（管理员可见）
-	authenticated.GET("/routing/metrics", m.getMetrics)
+	authenticated.GET("/routing/metrics", middleware.AdminOnly(), m.getMetrics)
 }
 
 func (m *Module) ownedKey(c *gin.Context) (*service.APIKey, bool) {
@@ -694,10 +694,14 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	if state.NoRoute {
 		return nil, nil
 	}
+	clientModel := strings.TrimSpace(model)
+	if strings.TrimSpace(state.RequestedModel) != "" {
+		clientModel = strings.TrimSpace(state.RequestedModel)
+	}
 	if mapped := service.OpenAIForwardModelFromContext(ctx); mapped != "" {
 		model = mapped
 	}
-	state.RequestedModel = model
+	state.RequestedModel = clientModel
 	if state.TriedGroups == nil {
 		state.TriedGroups = make(map[int64]struct{})
 	}
@@ -807,10 +811,8 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 			}
 			decision := &service.SmartRouteDecision{GroupID: g.GroupID, FallbackDepth: len(state.TriedGroups), Reason: g.Reason}
 			m.recordDecision(ctx, key, p, model, *g, decision)
-			// 记录指标
 			if m.metrics != nil {
 				m.metrics.recordDecisionByStrategy(p.Strategy)
-				m.metrics.recordFallbackDepth(decision.FallbackDepth)
 			}
 			return decision, nil
 		}
@@ -821,10 +823,8 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 		depth := len(state.TriedGroups)
 		decision := &service.SmartRouteDecision{GroupID: g.GroupID, FallbackDepth: depth, Reason: g.Reason}
 		m.recordDecision(ctx, key, p, model, *g, decision)
-		// 记录指标
 		if m.metrics != nil {
 			m.metrics.recordDecisionByStrategy(p.Strategy)
-			m.metrics.recordFallbackDepth(depth)
 		}
 		return decision, nil
 	}
@@ -833,10 +833,6 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	// fail closed instead of reusing an exhausted primary group.
 	state.NoRoute = true
 	m.recordNoRoute(ctx, key, p, model, ranked)
-	// 记录无路由指标
-	if m.metrics != nil {
-		m.metrics.recordDecisionOutcome(false, true)
-	}
 	return nil, nil
 }
 
@@ -1226,6 +1222,10 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 	if main == nil {
 		return nil, fmt.Errorf("primary group unavailable")
 	}
+	clientModel := model
+	if state := service.SmartRoutingStateFromContext(ctx); state != nil && strings.TrimSpace(state.RequestedModel) != "" {
+		clientModel = strings.TrimSpace(state.RequestedModel)
+	}
 	allowed := map[int64]bool{}
 	permissionServiceUnavailable := false
 	checkAvailableGroups := m.availableGroups
@@ -1276,7 +1276,7 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 		}
 		return price, true
 	}
-	mainModel := m.dispatchModelForGroup(ctx, main, model)
+	mainModel := m.dispatchModelForGroup(ctx, main, clientModel)
 	mainEffectivePrice, mainPriceValid := effectivePrice(main)
 	eligibleByGroup := make(map[int64][]service.Account)
 	// The primary group is implicit and does not have a persisted route-group
@@ -1351,7 +1351,12 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 				out = append(out, g)
 				continue
 			}
-			candidateModel := m.dispatchModelForGroup(ctx, full, model)
+			if !full.ModelAllowlist.Allows(clientModel) {
+				g.Reason = "model not allowed by group allowlist"
+				out = append(out, g)
+				continue
+			}
+			candidateModel := m.dispatchModelForGroup(ctx, full, clientModel)
 			if permissionServiceUnavailable {
 				g.Reason = "permission service unavailable"
 				out = append(out, g)
@@ -1669,10 +1674,6 @@ func (m *Module) explorationIndex(key *service.APIKey, p *Profile, ranked []Grou
 func (m *Module) explorationIndexForState(key *service.APIKey, p *Profile, ranked []Group, primaryGroupID int64, requestID, model string, state *service.SmartRoutingRequestState, maxSwitches int, excluded map[int64]struct{}) int {
 	if p == nil {
 		return -1
-	}
-	strategy := strings.ToLower(strings.TrimSpace(p.Strategy))
-	if strategy == "" {
-		strategy = "auto"
 	}
 	// Price is an explicit cost policy and must not receive quality
 	// exploration. The other strategies need a bounded real-traffic warm-up

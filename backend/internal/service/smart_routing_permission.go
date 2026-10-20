@@ -58,3 +58,10 @@ func CheckSmartRoutingGroupPermission(
 
 	return user.CanBindGroup(group.ID, group.IsExclusive), nil
 }
+
+func smartRoutingCandidateAllowsModel(primaryGroupID int64, candidate *Group, requestedModel string) bool {
+	if candidate == nil {
+		return false
+	}
+	return candidate.ID == primaryGroupID || candidate.ModelAllowlist.Allows(requestedModel)
+}
