@@ -24,6 +24,20 @@ func TestValidateOrderNos(t *testing.T) {
 	}
 }
 
+func TestValidateEligibleOrderNosBoundsBatchSize(t *testing.T) {
+	orders := make([]string, maxEligibleOrderNos+1)
+	for i := range orders {
+		orders[i] = "ORDER-" + strconv.Itoa(i)
+	}
+	if _, err := validateEligibleOrderNos(orders); err == nil {
+		t.Fatal("eligible order validation should reject batches over the bounded size")
+	}
+	orders = orders[:maxEligibleOrderNos]
+	if _, err := validateEligibleOrderNos(orders); err != nil {
+		t.Fatalf("eligible order validation rejected a bounded batch: %v", err)
+	}
+}
+
 func TestInvoiceEligibilityHelpers(t *testing.T) {
 	for _, code := range []string{
 		"INVOICE_ORDER_NOT_ELIGIBLE",

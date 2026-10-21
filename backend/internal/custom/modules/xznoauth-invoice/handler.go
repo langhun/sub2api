@@ -25,6 +25,8 @@ type eligibleOrdersRequest struct {
 	OrderNos []string `json:"orderNos"`
 }
 
+const maxEligibleOrderNos = 1000
+
 func NewHandler(client *Client, store *Repository) *Handler {
 	return &Handler{client: client, store: store}
 }
@@ -94,7 +96,7 @@ func (h *Handler) EligibleOrders(c *gin.Context) {
 		response.BadRequest(c, "at least one order number is required")
 		return
 	}
-	orderNos, err := validateOrderNos(req.OrderNos)
+	orderNos, err := validateEligibleOrderNos(req.OrderNos)
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return
@@ -511,6 +513,17 @@ func validateOrderNos(values []string) ([]string, error) {
 		out = append(out, value)
 	}
 	return out, nil
+}
+
+func validateEligibleOrderNos(values []string) ([]string, error) {
+	orderNos, err := validateOrderNos(values)
+	if err != nil {
+		return nil, err
+	}
+	if len(orderNos) > maxEligibleOrderNos {
+		return nil, errors.New("at most 1000 order numbers can be checked at once")
+	}
+	return orderNos, nil
 }
 
 func normalizeBankAccount(value string) string {

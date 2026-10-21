@@ -19,6 +19,22 @@ describe('XZNOAuth invoice facade API contract', () => {
     })
   })
 
+  it('splits large eligibility scans into bounded requests', async () => {
+    const orderNos = Array.from({ length: 2001 }, (_, index) => `ORDER-${index}`)
+    apiClient.post
+      .mockResolvedValueOnce({ data: { orderNos: orderNos.slice(0, 1) } })
+      .mockResolvedValueOnce({ data: { orderNos: orderNos.slice(1000, 1001) } })
+      .mockResolvedValueOnce({ data: { orderNos: orderNos.slice(2000, 2001) } })
+
+    const result = await invoiceAPI.listEligibleOrderNos(orderNos)
+
+    expect(apiClient.post).toHaveBeenCalledTimes(3)
+    expect(apiClient.post.mock.calls[0][1].orderNos).toHaveLength(1000)
+    expect(apiClient.post.mock.calls[1][1].orderNos).toHaveLength(1000)
+    expect(apiClient.post.mock.calls[2][1].orderNos).toHaveLength(1)
+    expect(result.data.orderNos).toEqual(['ORDER-0', 'ORDER-1000', 'ORDER-2000'])
+  })
+
   it('validates without creating tax payment orders', async () => {
     apiClient.post.mockResolvedValue({ data: {} })
 

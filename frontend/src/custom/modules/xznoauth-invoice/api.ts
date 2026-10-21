@@ -71,9 +71,17 @@ export interface InvoiceApplicationInput {
   recipientEmail: string
 }
 
+const eligibleOrderBatchSize = 1000
+
 export const invoiceAPI = {
-  listEligibleOrderNos(orderNos: string[]) {
-    return apiClient.post<{ orderNos: string[] }>('/custom/invoices/eligible-orders', { orderNos })
+  async listEligibleOrderNos(orderNos: string[]) {
+    const eligible: string[] = []
+    for (let offset = 0; offset < orderNos.length; offset += eligibleOrderBatchSize) {
+      const batch = orderNos.slice(offset, offset + eligibleOrderBatchSize)
+      const response = await apiClient.post<{ orderNos: string[] }>('/custom/invoices/eligible-orders', { orderNos: batch })
+      eligible.push(...(response.data.orderNos || []))
+    }
+    return { data: { orderNos: eligible } }
   },
   validateOrders(data: { orderNos: string[]; needPayTax: boolean }) {
     return apiClient.post<InvoiceValidation>('/custom/invoices/validate', {
