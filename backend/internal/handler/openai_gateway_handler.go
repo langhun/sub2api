@@ -988,6 +988,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						if failoverErr.ShouldClearStickyAccountBinding() {
 							h.gatewayService.ClearGatewayStickySession(c.Request.Context(), apiKey.GroupID, sessionHash)
 						}
+						submitResponsesUsage(result)
 						service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
 						h.handleFailoverExhausted(c, failoverErr, true)
@@ -1579,7 +1580,6 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		defaultMappedModel := strings.TrimSpace(effectiveMappedModel)
 		// 应用渠道模型映射到请求体
 		forwardBody := mappedBodyForMessages(attemptChannelMappingMsg.Mapped, attemptChannelMappingMsg.MappedModel)
-		writerSizeBeforeForward := c.Writer.Size()
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer func() {
 				if accountReleaseFunc != nil {
@@ -1671,7 +1671,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						)
 						return
 					}
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if openAISmartRoutingSelectionOutputStarted(c) {
+						if result != nil {
+							submitMessagesUsage(result)
+						}
 						service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
 						h.handleAnthropicFailoverExhausted(c, failoverErr, true)

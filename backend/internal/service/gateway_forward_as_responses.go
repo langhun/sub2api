@@ -394,7 +394,39 @@ func responsesStreamIncompleteError(message string) *UpstreamFailoverError {
 		Scope:                  GatewayFailureScopeProvider,
 		Reason:                 GatewayFailureReason("anthropic_stream_incomplete"),
 		RequestScopedTransient: true,
+		detail:                 strings.TrimSpace(message),
 	}
+}
+
+func responsesStreamPostOutputError(base *UpstreamFailoverError, cause error, detail string) *UpstreamFailoverError {
+	if base == nil {
+		base = responsesStreamIncompleteError(detail)
+	}
+	err := newPostOutputUpstreamFailoverErrorWithCause(
+		base.StatusCode,
+		base.ResponseBody,
+		base.Reason,
+		cause,
+		detail,
+	)
+	// Preserve the original classification. Responses stream truncation and
+	// provider event:error are request/provider-scoped signals; converting them
+	// to an account-scoped error would quarantine a healthy upstream account.
+	err.ResponseHeaders = base.ResponseHeaders
+	err.ForceCacheBilling = base.ForceCacheBilling
+	err.RetryableOnSameAccount = base.RetryableOnSameAccount
+	err.SameAccountRetryDelay = base.SameAccountRetryDelay
+	err.SameAccountRetryDeadline = base.SameAccountRetryDeadline
+	err.SameAccountRetryMax = base.SameAccountRetryMax
+	err.RequestScopedTransient = base.RequestScopedTransient
+	err.SafeToFailoverAfterWrite = base.SafeToFailoverAfterWrite
+	err.BoundUpstreamPassthrough = base.BoundUpstreamPassthrough
+	err.Stage = base.Stage
+	err.Scope = base.Scope
+	err.NextAccountAction = base.NextAccountAction
+	err.ClientStatusCode = base.ClientStatusCode
+	err.ClientMessage = base.ClientMessage
+	return err
 }
 
 // parseAnthropicSSEField parses an SSE field line in the form "field:value" or "field: value".
@@ -733,10 +765,14 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 		if strings.EqualFold(strings.TrimSpace(eventType), "error") ||
 			strings.EqualFold(strings.TrimSpace(gjson.Get(payload, "type").String()), "error") {
-			if c.Writer.Size() <= 0 {
+			if !GatewayStreamSemanticOutputStarted(c) {
 				return nil, responsesStreamErrorFromPayload(payload)
 			}
-			return partialResultWithUsage(), fmt.Errorf("upstream stream error before terminal event")
+			return partialResultWithUsage(), responsesStreamPostOutputError(
+				responsesStreamErrorFromPayload(payload),
+				nil,
+				"upstream stream error before terminal event",
+			)
 		}
 
 		var event apicompat.AnthropicStreamEvent
@@ -763,17 +799,25 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 			)
 		}
 		if !terminalObserved {
-			if c.Writer.Size() <= 0 {
+			if !GatewayStreamSemanticOutputStarted(c) {
 				return nil, responsesStreamIncompleteError("upstream stream read failed before a terminal event")
 			}
-			return partialResultWithUsage(), fmt.Errorf("stream read error: %w", scanErr)
+			return partialResultWithUsage(), responsesStreamPostOutputError(
+				responsesStreamIncompleteError("upstream stream read failed before a terminal event"),
+				scanErr,
+				fmt.Sprintf("stream read error: %v", scanErr),
+			)
 		}
 	}
 	if !terminalObserved {
-		if c.Writer.Size() <= 0 {
+		if !GatewayStreamSemanticOutputStarted(c) {
 			return nil, responsesStreamIncompleteError("upstream stream ended before a terminal event")
 		}
-		return partialResultWithUsage(), errors.New("stream usage incomplete: missing terminal event")
+		return partialResultWithUsage(), responsesStreamPostOutputError(
+			responsesStreamIncompleteError("upstream stream ended before a terminal event"),
+			nil,
+			"stream usage incomplete: missing terminal event",
+		)
 	}
 
 	return finalizeStream()

@@ -725,11 +725,49 @@ func TestHandleResponsesStreamingResponse_MissingTerminalDoesNotSynthesizeComple
 	)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing terminal event")
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, GatewayFailureReason("anthropic_stream_incomplete"), failoverErr.Reason)
+	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
+	require.True(t, failoverErr.RequestScopedTransient)
 	require.NotNil(t, result)
 	require.Equal(t, 14, result.Usage.InputTokens)
 	require.Equal(t, 9, result.Usage.OutputTokens)
 	require.NotContains(t, rec.Body.String(), "event: response.completed")
 	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
+}
+
+func TestHandleResponsesStreamingResponse_HeartbeatOnlyMissingTerminalCanFailover(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	heartbeat := ": keepalive\n\n"
+	written, err := c.Writer.WriteString(heartbeat)
+	require.NoError(t, err)
+	RecordGatewayStreamHeartbeat(c, written)
+
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_heartbeat_only_stream"}},
+		Body:   io.NopCloser(strings.NewReader("")),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesStreamingResponse(
+		resp,
+		c,
+		"claude-sonnet-4.5",
+		"claude-sonnet-4.5",
+		nil,
+		time.Now(),
+		apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	require.Nil(t, result)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.True(t, failoverErr.ShouldRetryNextAccount())
+	require.Equal(t, heartbeat, rec.Body.String())
 }
 
 func TestHandleResponsesStreamingResponse_ReadErrorDoesNotSynthesizeCompleted(t *testing.T) {
@@ -763,11 +801,50 @@ func TestHandleResponsesStreamingResponse_ReadErrorDoesNotSynthesizeCompleted(t 
 	)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "stream read error")
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, GatewayFailureReason("anthropic_stream_incomplete"), failoverErr.Reason)
+	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
+	require.True(t, failoverErr.RequestScopedTransient)
 	require.NotNil(t, result)
 	require.Equal(t, 15, result.Usage.InputTokens)
 	require.Equal(t, 10, result.Usage.OutputTokens)
 	require.NotContains(t, rec.Body.String(), "event: response.completed")
 	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
+}
+
+func TestHandleResponsesStreamingResponse_PostOutputProviderErrorIsFailoverAware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_post_output_error_stream"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_post_output_error","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":16}}}`,
+			``,
+			`event: error`,
+			`data: {"type":"error","error":{"type":"overloaded_error","message":"upstream overloaded"}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesStreamingResponse(
+		resp, c, "gpt-5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{},
+	)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, 529, failoverErr.StatusCode)
+	require.Equal(t, GatewayFailureReason("anthropic_stream_error"), failoverErr.Reason)
+	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
+	require.True(t, failoverErr.RequestScopedTransient)
+	require.NotNil(t, result)
+	require.Equal(t, 16, result.Usage.InputTokens)
+	require.NotContains(t, rec.Body.String(), "event: response.completed")
+	require.NotContains(t, rec.Body.String(), "event: response.failed")
 }
 
 func TestClaude55ResponsesSignedThinkingBufferedAndStreamed(t *testing.T) {

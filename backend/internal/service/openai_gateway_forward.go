@@ -1289,6 +1289,41 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					}
 					return s.handleErrorResponse(ctx, compactResp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 				}
+				if streamResult != nil && GatewayStreamSemanticOutputStarted(c) {
+					partialUsage := OpenAIUsage{}
+					if streamResult.usage != nil {
+						partialUsage = *streamResult.usage
+					}
+					partialResult := &OpenAIForwardResult{
+						RequestID:                     resp.Header.Get("x-request-id"),
+						UpstreamHeaders:               resp.Header,
+						ResponseID:                    strings.TrimSpace(streamResult.responseID),
+						Usage:                         partialUsage,
+						Model:                         originalModel,
+						BillingModel:                  billingModel,
+						UpstreamModel:                 upstreamModel,
+						UpstreamResponseModel:         observedUpstreamResponseModel(c),
+						UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+						UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
+						ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
+						ReasoningEffort:               reasoningEffort,
+						Stream:                        true,
+						Duration:                      time.Since(startTime),
+						FirstTokenMs:                  streamResult.firstTokenMs,
+					}
+					if streamResult.imageCount > 0 {
+						partialResult.ImageCount = streamResult.imageCount
+						partialResult.ImageSize = imageSizeTier
+						partialResult.ImageInputSize = imageInputSize
+						partialResult.ImageOutputSizes = streamResult.imageOutputSizes
+						partialResult.BillingModel = imageBillingModel
+					}
+					if streamResult.searchCount > 0 && account != nil && account.IsGrok() {
+						partialResult.SearchCount = streamResult.searchCount
+					}
+					stampOpenAIResponsesUpstreamEndpoint(c, partialResult)
+					return partialResult, err
+				}
 				return nil, err
 			}
 			usage = streamResult.usage

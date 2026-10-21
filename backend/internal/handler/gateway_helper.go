@@ -16,27 +16,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const gatewayStreamHeartbeatBytesKey = "gateway_stream_heartbeat_bytes"
+const gatewayStreamHeartbeatBytesKey = service.GatewayStreamHeartbeatBytesKey
 
 func recordGatewayStreamHeartbeat(c *gin.Context, written int) {
-	if c == nil || written <= 0 {
-		return
-	}
-	total, _ := c.Get(gatewayStreamHeartbeatBytesKey)
-	bytes, _ := total.(int)
-	c.Set(gatewayStreamHeartbeatBytesKey, bytes+written)
+	service.RecordGatewayStreamHeartbeat(c, written)
 }
 
 func gatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
-	if c == nil || c.Writer == nil {
-		return false
-	}
-	value, ok := c.Get(gatewayStreamHeartbeatBytesKey)
-	if !ok {
-		return false
-	}
-	heartbeatBytes, _ := value.(int)
-	return heartbeatBytes > 0 && c.Writer.Size() == heartbeatBytes
+	return service.GatewayStreamHasOnlyHeartbeats(c)
 }
 
 // gatewayStreamSemanticOutputStarted reports whether client-visible output
@@ -46,10 +33,7 @@ func gatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
 // smart-routing group may be retried.  Any other bytes, including a real SSE
 // event or a non-streaming response body, make replay unsafe.
 func gatewayStreamSemanticOutputStarted(c *gin.Context) bool {
-	if c == nil || c.Writer == nil || c.Writer.Size() <= 0 {
-		return false
-	}
-	return !gatewayStreamHasOnlyHeartbeats(c)
+	return service.GatewayStreamSemanticOutputStarted(c)
 }
 
 // claudeCodeValidator is a singleton validator for Claude Code client detection

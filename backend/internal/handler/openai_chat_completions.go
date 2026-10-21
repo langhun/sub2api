@@ -412,7 +412,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 						)
 						return
 					}
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if gatewayStreamSemanticOutputStarted(c) {
+						if result != nil {
+							submitChatUsage(result)
+						}
 						if failoverErr.ShouldClearStickyAccountBinding() {
 							h.gatewayService.ClearGatewayStickySession(c.Request.Context(), apiKey.GroupID, sessionHash)
 						}

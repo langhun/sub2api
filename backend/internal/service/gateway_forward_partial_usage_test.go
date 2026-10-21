@@ -289,16 +289,39 @@ func TestGatewayService_Forward_PostOutputSSEOverloadedErrorKeepsExistingStatus(
 		rateLimitService:     NewRateLimitService(repo, nil, cfg, nil, nil),
 		deferredService:      &DeferredService{},
 	}
+	account := newAnthropicOAuthAccountForPartialUsageTest()
+	account.Credentials["temp_unschedulable_enabled"] = true
+	account.Credentials["temp_unschedulable_rules"] = []any{map[string]any{
+		"error_code":       float64(529),
+		"keywords":         []any{"Overloaded"},
+		"duration_minutes": float64(10),
+	}}
+	collector := &routeAttemptCollector{}
+	state := &SmartRoutingRequestState{
+		SmartRoutingActive: true,
+		MainGroupID:        101,
+		CurrentGroupID:     101,
+		RequestedModel:     "claude-3-5-sonnet-latest",
+		EndpointType:       "messages",
+		Observer:           collector,
+	}
+	ctx := WithAPIKeyContext(WithSmartRoutingState(context.Background(), state), &APIKey{ID: 100})
 
-	result, err := svc.Forward(context.Background(), c, newAnthropicOAuthAccountForPartialUsageTest(), parsed)
+	result, err := svc.Forward(ctx, c, account, parsed)
 	require.Error(t, err)
-	require.Nil(t, result)
+	require.NotNil(t, result, "usage observed before the upstream error must be returned for billing")
+	require.Equal(t, 1, result.Usage.InputTokens)
 
 	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusForbidden, failoverErr.StatusCode)
-	require.JSONEq(t, errorJSON, string(failoverErr.ResponseBody))
-	require.Zero(t, repo.tempCalls)
+	require.ErrorAs(t, err, &failoverErr, "post-output provider errors must remain visible to smart-routing health telemetry")
+	require.Equal(t, 529, failoverErr.StatusCode)
+	require.False(t, failoverErr.SafeToFailoverAfterWrite, "semantic output must never be replayed")
+	require.False(t, TrySmartRoutingGroupFailover(ctx, failoverErr, true), "a stream that already produced client-visible output must never switch groups")
+	ObserveSmartRoutingAttempt(ctx, account, true, time.Second, nil, err)
+	require.Len(t, collector.attempts, 1)
+	require.Equal(t, 529, collector.attempts[0].StatusCode)
+	require.Equal(t, 1, repo.overloadCalls, "post-output overload must still update upstream cooldown state")
+	require.Zero(t, repo.tempCalls, "global 529 overload cooldown takes precedence over temporary-unschedulable rules")
 	require.Contains(t, rec.Body.String(), "message_start")
 }
 

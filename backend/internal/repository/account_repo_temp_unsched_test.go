@@ -275,6 +275,7 @@ func TestAccountRepository_SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnch
 		42,
 		map[string]any{"refresh_token": "attempted", "_token_version": int64(8)},
 		&proxyID,
+		int64(3),
 		time.Now().Add(10*time.Minute),
 		"retry exhausted",
 	)
@@ -285,9 +286,11 @@ func TestAccountRepository_SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnch
 	normalized := normalizeSQLWhitespace(exec.execQueries[0])
 	require.Contains(t, normalized, "credentials = $7::jsonb")
 	require.Contains(t, normalized, "proxy_id IS NOT DISTINCT FROM $8")
+	require.Contains(t, normalized, "cooldown_generation = $9")
 	require.Contains(t, normalized, "a.temp_unschedulable_until IS NULL OR a.temp_unschedulable_until < $1")
-	require.Len(t, exec.execArgs[0], 9)
+	require.Len(t, exec.execArgs[0], 10)
 	require.Equal(t, &proxyID, exec.execArgs[0][7])
+	require.Equal(t, int64(3), exec.execArgs[0][8])
 	require.Contains(t, normalized, "INSERT INTO scheduler_outbox")
 }
 

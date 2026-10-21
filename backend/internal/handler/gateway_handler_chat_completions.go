@@ -400,7 +400,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
-				if c.Writer.Size() != writerSizeBeforeForward {
+				if gatewayStreamSemanticOutputStarted(c) {
 					service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 					h.handleCCFailoverExhausted(c, failoverErr, true)
 					return

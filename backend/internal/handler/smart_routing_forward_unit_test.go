@@ -15,6 +15,7 @@ import (
 	smartrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/smart-routing"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,6 +125,7 @@ type routingForwardUpstream struct {
 	service.HTTPUpstream
 	calls                     []int64
 	partial                   bool
+	partialUsage              bool
 	disconnectBeforeCompleted bool
 	disconnectAfterOutput     bool
 	failureStatus             int
@@ -189,9 +191,94 @@ func (u *routingForwardUpstream) Do(_ *http.Request, _ string, id int64, _ int) 
 		if u.partial {
 			status = 200
 			body = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"visible\"}\n\ndata: {\"type\":\"error\",\"error\":{\"type\":\"server_error\",\"message\":\"broken\"}}\n\n"
+			if u.partialUsage {
+				body = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"visible\"}\n\n" +
+					"data: {\"type\":\"error\",\"usage\":{\"input_tokens\":17,\"output_tokens\":5,\"total_tokens\":22},\"error\":{\"type\":\"server_error\",\"message\":\"broken\"}}\n\n"
+			}
 		}
 	}
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func newOpenAIResponsesPartialUsageTestHandler(
+	t *testing.T,
+	upstream service.HTTPUpstream,
+	usageRepo service.UsageLogRepository,
+) *OpenAIGatewayHandler {
+	t.Helper()
+	accounts := openAIImagesFailoverAccountRepo{accounts: []service.Account{
+		{
+			ID: 1, Name: "responses-partial-usage", Platform: service.PlatformOpenAI,
+			Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true,
+			Credentials: map[string]any{"access_token": "test-token"},
+		},
+	}}
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	billingService := service.NewBillingService(cfg, nil)
+	billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billingCache.Stop)
+	gatewayService := service.NewOpenAIGatewayService(
+		accounts,
+		usageRepo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		cfg,
+		nil,
+		nil,
+		billingService,
+		nil,
+		billingCache,
+		upstream,
+		&service.DeferredService{},
+		nil,
+		nil,
+		service.NewModelPricingResolver(nil, billingService),
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+	return NewOpenAIGatewayHandler(
+		gatewayService,
+		service.NewConcurrencyService(nil),
+		billingCache,
+		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg),
+		nil,
+		nil,
+		nil,
+		nil,
+		cfg,
+	)
+}
+
+func TestOpenAIResponsesPostOutputFailoverRecordsPartialUsageWithoutReplay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &routingForwardUpstream{partial: true, partialUsage: true}
+	usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
+	handler := newOpenAIResponsesPartialUsageTestHandler(t, upstream, usageRepo)
+	c, rec := newOpenAIResponsesFailoverTestContext(t, context.Background())
+	apiKey := c.MustGet(string(middleware.ContextKeyAPIKey)).(*service.APIKey)
+	apiKey.Group = &service.Group{
+		ID: 3131, Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: 1,
+	}
+	c.Request.Body = io.NopCloser(strings.NewReader(`{"model":"gpt-5.1","stream":true,"input":"hello"}`))
+
+	handler.Responses(c)
+
+	require.Equal(t, []int64{1}, upstream.calls, "visible output must never be replayed")
+	require.Contains(t, rec.Body.String(), "visible")
+	require.Contains(t, rec.Body.String(), "response.failed")
+	select {
+	case usage := <-usageRepo.created:
+		require.Equal(t, 17, usage.InputTokens)
+		require.Equal(t, 5, usage.OutputTokens)
+		require.Equal(t, int64(1), usage.AccountID)
+	case <-time.After(time.Second):
+		t.Fatal("partial upstream usage was not recorded after visible Responses output")
+	}
 }
 
 func TestOpenAIResponsesNonSmartPoolQuotaFailureSwitchesWithinGroup(t *testing.T) {

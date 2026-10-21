@@ -51,15 +51,16 @@ var tempUnschedSetScript = redis.NewScript(`
 	end
 
 	local existing = redis.call('GET', key)
+	local existing_generation = 0
 	if existing then
 		local ok, existing_data = pcall(cjson.decode, existing)
 		if ok and existing_data and existing_data.cooldown_generation then
-			local existing_generation = tonumber(existing_data.cooldown_generation) or 0
-			if new_generation < existing_generation then
-				return -1
-			end
+			existing_generation = tonumber(existing_data.cooldown_generation) or 0
 		end
-		if ok and existing_data and existing_data.until_unix then
+		if new_generation < existing_generation then
+			return -1
+		end
+		if new_generation == existing_generation and ok and existing_data and existing_data.until_unix then
 			local existing_until = tonumber(existing_data.until_unix)
 			if existing_until and new_until <= existing_until then
 				return 0
@@ -79,6 +80,17 @@ var tempUnschedDeleteScript = redis.NewScript(`
 	local fence_key = key .. ':generation'
 	local fence = tonumber(redis.call('GET', fence_key) or '0') or 0
 	local generation = tonumber(ARGV[1]) or 0
+	local existing = redis.call('GET', key)
+	if existing then
+		local ok, existing_data = pcall(cjson.decode, existing)
+		local existing_generation = 0
+		if ok and existing_data and existing_data.cooldown_generation then
+			existing_generation = tonumber(existing_data.cooldown_generation) or 0
+		end
+		if existing_generation >= generation then
+			return 0
+		end
+	end
 	if generation > fence then
 		redis.call('SET', fence_key, tostring(generation), 'EX', ARGV[2])
 	end

@@ -2449,6 +2449,10 @@ func (s *RateLimitService) GetTempUnschedStatus(ctx context.Context, accountID i
 			if parsed.UntilUnix == 0 {
 				parsed.UntilUnix = state.UntilUnix
 			}
+			// Legacy reason JSON predates cooldown generations. The database
+			// row is authoritative; never re-cache an old generation that can
+			// be rejected by the current Redis fence.
+			parsed.CooldownGeneration = account.CooldownGeneration
 			state = &parsed
 		} else {
 			state.ErrorMessage = account.TempUnschedulableReason

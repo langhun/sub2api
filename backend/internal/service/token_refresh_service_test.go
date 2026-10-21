@@ -257,6 +257,7 @@ func (r *tokenRefreshAccountRepo) SetGrokOAuthRefreshTempUnschedulableIfCredenti
 	id int64,
 	expectedCredentials map[string]any,
 	expectedProxyID *int64,
+	_ int64,
 	until time.Time,
 	reason string,
 ) (bool, error) {

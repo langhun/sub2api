@@ -537,7 +537,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
 					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if gatewayStreamSemanticOutputStarted(c) {
 						h.handleFailoverExhausted(c, failoverErr, service.PlatformGemini, true)
 						return
 					}
@@ -1124,8 +1124,16 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
+					// A stream may have already delivered semantic output and
+					// still return a typed failover error for health telemetry.
+					// The output boundary forbids replay, but the partial usage
+					// must be committed before returning from this branch.
+					if result != nil {
+						submitForwardUsage(result)
+						upstreamServedSession = true
+					}
 					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if gatewayStreamSemanticOutputStarted(c) {
 						service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 						h.handleFailoverExhausted(c, failoverErr, account.Platform, true)
 						return

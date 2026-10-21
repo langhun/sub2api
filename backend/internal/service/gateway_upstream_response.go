@@ -675,19 +675,48 @@ func (u *ClaudeUsage) hasObservedTokens() bool {
 		u.ImageOutputTokens > 0
 }
 
-// partialStreamUsageResult 在流式转发中途出错时，把已观测到 usage 的部分结果包装为
-// ForwardResult（与错误一起返回给 handler 记录）。上游一旦下发过 message_start，
-// input/cache token 就已计量，直接丢弃会让请求完全漏记漏计费（issue #5148）。
-// 无已观测 usage 时返回 nil。
-//
-// 不变式：UpstreamFailoverError 必须保持 result=nil——failover 重试成功后按成功请求
-// 计费，若同时返回部分 usage 会造成双重计费，此处显式拦截兜底。
-func partialStreamUsageResult(c *gin.Context, resp *http.Response, streamResult *streamingResult, model, upstreamModel string, startTime time.Time, err error) *ForwardResult {
-	if streamResult == nil || !streamResult.usage.hasObservedTokens() {
-		return nil
+// GatewayStreamHeartbeatBytesKey is shared with HTTP handlers so gateway
+// keepalives do not become an artificial replay barrier.
+const GatewayStreamHeartbeatBytesKey = "gateway_stream_heartbeat_bytes"
+
+func RecordGatewayStreamHeartbeat(c *gin.Context, written int) {
+	if c == nil || written <= 0 {
+		return
 	}
-	var failoverErr *UpstreamFailoverError
-	if errors.As(err, &failoverErr) {
+	total, _ := c.Get(GatewayStreamHeartbeatBytesKey)
+	bytes, _ := total.(int)
+	c.Set(GatewayStreamHeartbeatBytesKey, bytes+written)
+}
+
+func GatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
+	if c == nil || c.Writer == nil {
+		return false
+	}
+	value, ok := c.Get(GatewayStreamHeartbeatBytesKey)
+	if !ok {
+		return false
+	}
+	heartbeatBytes, _ := value.(int)
+	return heartbeatBytes > 0 && c.Writer.Size() == heartbeatBytes
+}
+
+func GatewayStreamSemanticOutputStarted(c *gin.Context) bool {
+	if c == nil || c.Writer == nil || c.Writer.Size() <= 0 {
+		return false
+	}
+	return !GatewayStreamHasOnlyHeartbeats(c)
+}
+
+// partialStreamUsageResult returns observed stream usage only after semantic
+// bytes have reached the client. A pre-output failover may be retried on
+// another account, so returning its partial usage would double-count the
+// eventual successful attempt.
+func partialStreamUsageResult(c *gin.Context, resp *http.Response, streamResult *streamingResult, model, upstreamModel string, startTime time.Time, semanticOutputWritten bool) *ForwardResult {
+	// c.Writer.Size also includes gateway-generated keepalive frames. The
+	// semantic-output flag is the replay boundary; usage itself may be observed
+	// on a metadata event that does not produce a first-token timestamp, and it
+	// must still be retained for billing.
+	if !semanticOutputWritten || streamResult == nil || !streamResult.usage.hasObservedTokens() {
 		return nil
 	}
 	return &ForwardResult{
@@ -1025,7 +1054,35 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if !ok {
 				// 上游完成，返回结果
 				if !sawTerminalEvent {
-					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("stream usage incomplete: missing terminal event")
+					result := &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}
+					missingTerminalMessage := "stream usage incomplete: missing terminal event"
+					if clientDisconnected {
+						return result, fmt.Errorf("%s after disconnect", missingTerminalMessage)
+					}
+					if !GatewayStreamSemanticOutputStarted(c) {
+						body, _ := json.Marshal(map[string]any{
+							"type": "error",
+							"error": map[string]string{
+								"type":    "upstream_stream_incomplete",
+								"message": missingTerminalMessage,
+							},
+						})
+						return nil, &UpstreamFailoverError{
+							StatusCode:             http.StatusBadGateway,
+							ResponseBody:           body,
+							RetryableOnSameAccount: true,
+							Scope:                  GatewayFailureScopeAccount,
+							Reason:                 GatewayFailureReason("upstream_stream_incomplete"),
+							NextAccountAction:      NextAccountRetry,
+							detail:                 missingTerminalMessage,
+						}
+					}
+					return result, newPostOutputUpstreamFailoverError(
+						http.StatusBadGateway,
+						[]byte(missingTerminalMessage),
+						GatewayFailureReason("upstream_stream_incomplete"),
+						missingTerminalMessage,
+					)
 				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 			}
@@ -1044,8 +1101,36 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 客户端未断开，正常的错误处理
 				if errors.Is(ev.err, bufio.ErrTooLong) {
 					logger.LegacyPrintf("service.gateway", "SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, ev.err)
-					sendErrorEvent("response_too_large", fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize))
-					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
+					lineTooLongMessage := fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize)
+					semanticOutputStarted := GatewayStreamSemanticOutputStarted(c)
+					if semanticOutputStarted {
+						sendErrorEvent("response_too_large", lineTooLongMessage)
+						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+							newPostOutputUpstreamFailoverErrorWithCause(
+								http.StatusBadGateway,
+								nil,
+								GatewayFailureReason("upstream_stream_too_large"),
+								ev.err,
+								lineTooLongMessage,
+							)
+					}
+					body, _ := json.Marshal(map[string]any{
+						"type": "error",
+						"error": map[string]string{
+							"type":    "upstream_stream_too_large",
+							"message": lineTooLongMessage,
+						},
+					})
+					return nil, &UpstreamFailoverError{
+						StatusCode:             http.StatusBadGateway,
+						ResponseBody:           body,
+						RetryableOnSameAccount: true,
+						Scope:                  GatewayFailureScopeAccount,
+						Reason:                 GatewayFailureReason("upstream_stream_too_large"),
+						NextAccountAction:      NextAccountRetry,
+						detail:                 lineTooLongMessage,
+						cause:                  ev.err,
+					}
 				}
 				// 上游中途读错误（unexpected EOF / connection reset 等，常见于 HTTP/2 GOAWAY）：
 				// 若尚未向客户端写过任何字节，包成 UpstreamFailoverError 让 handler 层走 failover/重试。
@@ -1054,7 +1139,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 默认 *net.OpError 的 Error() 会泄露内部 IP/端口和上游地址。完整 ev.err
 				// 仅在下方 LegacyPrintf 内部日志中保留供运维诊断。
 				disconnectMsg := "upstream stream disconnected: " + sanitizeStreamError(ev.err)
-				if !c.Writer.Written() {
+				if !GatewayStreamSemanticOutputStarted(c) {
 					logger.LegacyPrintf("service.gateway", "Upstream stream read error before any client output (account=%d), failing over: %v", account.ID, ev.err)
 					body, _ := json.Marshal(map[string]any{
 						"type": "error",
@@ -1070,7 +1155,13 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 				}
 				sendErrorEvent("stream_read_error", disconnectMsg)
-				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+					newPostOutputUpstreamFailoverError(
+						http.StatusBadGateway,
+						[]byte(disconnectMsg),
+						GatewayFailureReason("upstream_stream_read_error"),
+						"stream read error: "+disconnectMsg,
+					)
 			}
 			line := ev.line
 			trimmed := strings.TrimSpace(line)
@@ -1086,7 +1177,14 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					if clientDisconnected {
 						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 					}
-					return nil, err
+					// An SSE event:error before semantic output is still a
+					// failover candidate. Do not return an empty streaming
+					// result, otherwise the handler may enqueue a zero-usage
+					// billing record before the retry succeeds.
+					if !GatewayStreamSemanticOutputStarted(c) {
+						return nil, err
+					}
+					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, err
 				}
 
 				for _, block := range outputBlocks {
@@ -1132,8 +1230,34 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
 			}
-			sendErrorEvent("stream_timeout", fmt.Sprintf("upstream stream idle for %s", streamInterval))
-			return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
+			timeoutMessage := fmt.Sprintf("upstream stream idle for %s", streamInterval)
+			semanticOutputStarted := GatewayStreamSemanticOutputStarted(c)
+			if semanticOutputStarted {
+				sendErrorEvent("stream_timeout", timeoutMessage)
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+					newPostOutputUpstreamFailoverError(
+						http.StatusGatewayTimeout,
+						[]byte(timeoutMessage),
+						GatewayFailureReason("upstream_stream_timeout"),
+						"stream data interval timeout",
+					)
+			}
+			body, _ := json.Marshal(map[string]any{
+				"type": "error",
+				"error": map[string]string{
+					"type":    "upstream_stream_timeout",
+					"message": timeoutMessage,
+				},
+			})
+			return nil, &UpstreamFailoverError{
+				StatusCode:             http.StatusGatewayTimeout,
+				ResponseBody:           body,
+				RetryableOnSameAccount: true,
+				Scope:                  GatewayFailureScopeAccount,
+				Reason:                 GatewayFailureReason("upstream_stream_timeout"),
+				NextAccountAction:      NextAccountRetry,
+				detail:                 "stream data interval timeout",
+			}
 
 		case <-keepaliveCh:
 			if clientDisconnected {
@@ -1154,6 +1278,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				logger.LegacyPrintf("service.gateway", "Client disconnected during keepalive ping, continuing to drain upstream for billing")
 				continue
 			}
+			RecordGatewayStreamHeartbeat(c, len(keepaliveBlock))
 			flusher.Flush()
 			lastDataAt = time.Now()
 			resetKeepaliveTimer()

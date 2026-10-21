@@ -49,7 +49,7 @@ type tokenRefreshRegistration struct {
 // unchanged.
 type GrokOAuthRefreshMutationRepository interface {
 	SetGrokOAuthRefreshErrorIfCredentialsUnchanged(ctx context.Context, id int64, expectedCredentials map[string]any, expectedProxyID *int64, errorMsg string) (bool, error)
-	SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnchanged(ctx context.Context, id int64, expectedCredentials map[string]any, expectedProxyID *int64, until time.Time, reason string) (bool, error)
+	SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnchanged(ctx context.Context, id int64, expectedCredentials map[string]any, expectedProxyID *int64, expectedCooldownGeneration int64, until time.Time, reason string) (bool, error)
 }
 
 // TokenRefreshService OAuth token自动刷新服务
@@ -1099,6 +1099,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 			account.ID,
 			account.Credentials,
 			account.ProxyID,
+			account.CooldownGeneration,
 			until,
 			reason,
 		)

@@ -708,13 +708,59 @@ type UpstreamFailoverError struct {
 	NextAccountAction        NextAccountAction
 	ClientStatusCode         int
 	ClientMessage            string
+	detail                   string
+	cause                    error
+}
+
+// NewPostOutputUpstreamFailoverError reports a provider failure after semantic
+// response bytes have already reached the client. Handlers keep the existing
+// output-boundary guard, so this error is used for health/telemetry feedback
+// without replaying or splicing another upstream response into the stream.
+func NewPostOutputUpstreamFailoverError(statusCode int, body []byte, reason GatewayFailureReason) *UpstreamFailoverError {
+	return newPostOutputUpstreamFailoverError(statusCode, body, reason, "")
+}
+
+func newPostOutputUpstreamFailoverError(statusCode int, body []byte, reason GatewayFailureReason, clientMessage string) *UpstreamFailoverError {
+	if statusCode <= 0 {
+		statusCode = http.StatusBadGateway
+	}
+	clientMessage = strings.TrimSpace(clientMessage)
+	return &UpstreamFailoverError{
+		StatusCode:        statusCode,
+		ResponseBody:      body,
+		Reason:            reason,
+		Scope:             GatewayFailureScopeAccount,
+		NextAccountAction: NextAccountRetry,
+		ClientMessage:     clientMessage,
+		detail:             clientMessage,
+	}
+}
+
+func newPostOutputUpstreamFailoverErrorWithCause(statusCode int, body []byte, reason GatewayFailureReason, cause error, detail string) *UpstreamFailoverError {
+	err := NewPostOutputUpstreamFailoverError(statusCode, body, reason)
+	err.cause = cause
+	err.detail = strings.TrimSpace(detail)
+	return err
 }
 
 func (e *UpstreamFailoverError) Error() string {
+	base := ""
 	if e != nil && e.Stage == GatewayFailureStageAccountAuth {
-		return fmt.Sprintf("credential failure: %s (failover)", e.Reason)
+		base = fmt.Sprintf("credential failure: %s (failover)", e.Reason)
+	} else if e != nil {
+		base = fmt.Sprintf("upstream error: %d (failover)", e.StatusCode)
 	}
-	return fmt.Sprintf("upstream error: %d (failover)", e.StatusCode)
+	if e != nil && e.detail != "" {
+		return base + ": " + e.detail
+	}
+	return base
+}
+
+func (e *UpstreamFailoverError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
 }
 
 func (e *UpstreamFailoverError) ShouldRetryNextAccount() bool {

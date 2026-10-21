@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -185,7 +186,41 @@ func TestHandleStreamingResponse_EmptyStream(t *testing.T) {
 	_ = pr.Close()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing terminal event")
-	require.NotNil(t, result)
+	require.Nil(t, result, "没有语义输出时，缺少 terminal 必须交给上层换上游，不能提交空 usage")
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.True(t, failoverErr.ShouldRetryNextAccount())
+}
+
+func TestHandleStreamingResponse_HeartbeatOnlyEOFStillTriggersFailover(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := newMinimalGatewayService()
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+
+	heartbeat := ": keepalive\n\n"
+	written, err := c.Writer.WriteString(heartbeat)
+	require.NoError(t, err)
+	RecordGatewayStreamHeartbeat(c, written)
+	require.False(t, GatewayStreamSemanticOutputStarted(c))
+
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader("")),
+	}
+
+	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
+	require.Error(t, err)
+	require.Nil(t, result)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.True(t, failoverErr.ShouldRetryNextAccount())
+	require.Equal(t, heartbeat, rec.Body.String(), "只有网关心跳时，换上游前不能追加上游错误事件")
 }
 
 func TestHandleStreamingResponse_SpecialCharactersInJSON(t *testing.T) {
@@ -286,9 +321,13 @@ func TestHandleStreamingResponse_StreamReadErrorAfterOutput_PassesThrough(t *tes
 	require.Contains(t, err.Error(), "stream read error", "已开始流后应透传普通 stream read error")
 	require.NotNil(t, result, "透传场景下应返回已收集的 streamingResult")
 
-	// 不应被错误地包成 failover error
+	// 已输出后仍需保留 typed failover error 供健康反馈；handler 会依据
+	// writer 输出边界阻止重放，不能把第二个上游拼到已有 SSE 流中。
 	var failoverErr *UpstreamFailoverError
-	require.False(t, errors.As(err, &failoverErr), "已经向客户端写过字节时不能再 failover")
+	require.True(t, errors.As(err, &failoverErr), "已输出后的读错误应类型化，供健康反馈和错误分类使用")
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, GatewayFailureReason("upstream_stream_read_error"), failoverErr.Reason)
+	require.True(t, failoverErr.ShouldRetryNextAccount(), "typed error 仍需保留可切换语义，但由 handler 输出边界阻止重放")
 
 	// 客户端必须收到 Anthropic 标准格式的 SSE error 事件，error.type=stream_read_error，
 	// error.message 含具体根因（让 SDK 能解析、UI 能显示具体错误）

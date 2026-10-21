@@ -876,7 +876,6 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	var firstTokenMs *int
 	var clientDisconnect bool
 	if reqStream {
-		writerSizeBeforeStream := c.Writer.Size()
 		streamResult, err := s.handleStreamingResponse(ctx, resp, c, account, startTime, originalModel, reqModel, shouldMimicClaudeCode)
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
@@ -884,7 +883,8 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				// 上游 HTTP 200 + SSE 流体内出现 event:error 帧。
 				body := []byte(sseErr.RawData)
 				semanticStatus := http.StatusForbidden
-				if c.Writer.Size() == writerSizeBeforeStream && gjson.GetBytes(body, "error.type").String() == "overloaded_error" {
+				overloaded := gjson.GetBytes(body, "error.type").String() == "overloaded_error"
+				if overloaded {
 					semanticStatus = 529
 					syntheticResp := &http.Response{
 						StatusCode: semanticStatus,
@@ -926,14 +926,28 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					truncateString(sseErr.RawData, 1000),
 				)
 
-				return nil, &UpstreamFailoverError{
-					StatusCode:   semanticStatus,
-					ResponseBody: body,
+				var failoverErr *UpstreamFailoverError
+				if GatewayStreamSemanticOutputStarted(c) {
+					failoverErr = NewPostOutputUpstreamFailoverError(
+						semanticStatus,
+						body,
+						GatewayFailureReason("anthropic_stream_error"),
+					)
+				} else {
+					failoverErr = &UpstreamFailoverError{
+						StatusCode:        semanticStatus,
+						ResponseBody:      body,
+						NextAccountAction: NextAccountRetry,
+					}
 				}
+				if partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, GatewayStreamSemanticOutputStarted(c)); partial != nil {
+					return partial, failoverErr
+				}
+				return nil, failoverErr
 			}
 			// 流中断（缺失 terminal 事件、读错误、数据间隔超时等）时保留已观测到的
 			// usage 与错误一起返回，handler 在错误处理完成后照常提交 usage 记录。
-			if partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err); partial != nil {
+			if partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, GatewayStreamSemanticOutputStarted(c)); partial != nil {
 				return partial, err
 			}
 			return nil, err

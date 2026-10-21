@@ -591,21 +591,6 @@ func (r *accountRepository) updateLockedAccount(
 	} else {
 		builder.ClearExpiresAt()
 	}
-	if account.RateLimitedAt != nil {
-		builder.SetRateLimitedAt(*account.RateLimitedAt)
-	} else {
-		builder.ClearRateLimitedAt()
-	}
-	if account.RateLimitResetAt != nil {
-		builder.SetRateLimitResetAt(*account.RateLimitResetAt)
-	} else {
-		builder.ClearRateLimitResetAt()
-	}
-	if account.OverloadUntil != nil {
-		builder.SetOverloadUntil(*account.OverloadUntil)
-	} else {
-		builder.ClearOverloadUntil()
-	}
 	if account.SessionWindowStart != nil {
 		builder.SetSessionWindowStart(*account.SessionWindowStart)
 	} else {
@@ -1740,6 +1725,7 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 	id int64,
 	expectedCredentials map[string]any,
 	expectedProxyID *int64,
+	expectedCooldownGeneration int64,
 	until time.Time,
 	reason string,
 ) (bool, error) {
@@ -1764,11 +1750,12 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 			AND a.status = $6
 			AND a.credentials = $7::jsonb
 			AND a.proxy_id IS NOT DISTINCT FROM $8
+			AND a.cooldown_generation = $9
 			AND (a.temp_unschedulable_until IS NULL OR a.temp_unschedulable_until < $1)
 		RETURNING a.id
 		)
 		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
-		SELECT $9, updated.id, NULL, NULL FROM updated
+		SELECT $10, updated.id, NULL, NULL FROM updated
 	`,
 		until,
 		reason,
@@ -1778,6 +1765,7 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 		service.StatusActive,
 		string(expectedJSON),
 		expectedProxyID,
+		expectedCooldownGeneration,
 		service.SchedulerOutboxEventAccountChanged,
 	)
 	if err != nil {

@@ -258,7 +258,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		if err != nil {
 			// 流中断时保留已观测到的 usage 与错误一起返回，避免上游已计量的请求
 			// 完全漏记漏计费（issue #5148）。
-			if partial := partialStreamUsageResult(c, resp, streamResult, input.OriginalModel, input.RequestModel, input.StartTime, err); partial != nil {
+			if partial := partialStreamUsageResult(c, resp, streamResult, input.OriginalModel, input.RequestModel, input.StartTime, GatewayStreamSemanticOutputStarted(c)); partial != nil {
 				return partial, err
 			}
 			return nil, err
@@ -505,13 +505,41 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					flusher.Flush()
 				}
 				if !sawTerminalEvent {
+					result := &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}
+					missingTerminalMessage := "stream usage incomplete: missing terminal event"
 					if clientDisconnected && streamInterval > 0 {
 						lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))
 						if time.Since(lastRead) >= streamInterval {
-							return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, fmt.Errorf("stream usage incomplete after timeout")
+							return result, fmt.Errorf("stream usage incomplete after timeout")
 						}
 					}
-					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("stream usage incomplete: missing terminal event")
+					if clientDisconnected {
+						return result, fmt.Errorf("%s after disconnect", missingTerminalMessage)
+					}
+					if !GatewayStreamSemanticOutputStarted(c) {
+						body, _ := json.Marshal(map[string]any{
+							"type": "error",
+							"error": map[string]string{
+								"type":    "upstream_stream_incomplete",
+								"message": missingTerminalMessage,
+							},
+						})
+						return nil, &UpstreamFailoverError{
+							StatusCode:             http.StatusBadGateway,
+							ResponseBody:           body,
+							RetryableOnSameAccount: true,
+							Scope:                  GatewayFailureScopeAccount,
+							Reason:                 GatewayFailureReason("upstream_stream_incomplete"),
+							NextAccountAction:      NextAccountRetry,
+							detail:                 missingTerminalMessage,
+						}
+					}
+					return result, newPostOutputUpstreamFailoverError(
+						http.StatusBadGateway,
+						[]byte(missingTerminalMessage),
+						GatewayFailureReason("upstream_stream_incomplete"),
+						missingTerminalMessage,
+					)
 				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 			}
@@ -527,9 +555,49 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				}
 				if errors.Is(ev.err, bufio.ErrTooLong) {
 					logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, ev.err)
-					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
+					lineTooLongMessage := fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize)
+					if GatewayStreamSemanticOutputStarted(c) {
+						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+							newPostOutputUpstreamFailoverErrorWithCause(
+								http.StatusBadGateway,
+								nil,
+								GatewayFailureReason("upstream_stream_too_large"),
+								ev.err,
+								lineTooLongMessage,
+							)
+					}
+					return nil, &UpstreamFailoverError{
+						StatusCode:             http.StatusBadGateway,
+						ResponseBody:           []byte(lineTooLongMessage),
+						RetryableOnSameAccount: true,
+						Scope:                  GatewayFailureScopeAccount,
+						Reason:                 GatewayFailureReason("upstream_stream_too_large"),
+						NextAccountAction:      NextAccountRetry,
+						detail:                 lineTooLongMessage,
+						cause:                  ev.err,
+					}
 				}
-				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
+				readErrorMessage := "stream read error: " + sanitizeStreamError(ev.err)
+				if !GatewayStreamSemanticOutputStarted(c) {
+					return nil, &UpstreamFailoverError{
+						StatusCode:             http.StatusBadGateway,
+						ResponseBody:           []byte(readErrorMessage),
+						RetryableOnSameAccount: true,
+						Scope:                  GatewayFailureScopeAccount,
+						Reason:                 GatewayFailureReason("upstream_stream_read_error"),
+						NextAccountAction:      NextAccountRetry,
+						detail:                 readErrorMessage,
+						cause:                  ev.err,
+					}
+				}
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+					newPostOutputUpstreamFailoverErrorWithCause(
+						http.StatusBadGateway,
+						[]byte(readErrorMessage),
+						GatewayFailureReason("upstream_stream_read_error"),
+						ev.err,
+						readErrorMessage,
+					)
 			}
 
 			line := ev.line
@@ -582,7 +650,25 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, model)
 			}
-			return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
+			timeoutMessage := "stream data interval timeout"
+			if GatewayStreamSemanticOutputStarted(c) {
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs},
+					newPostOutputUpstreamFailoverError(
+						http.StatusGatewayTimeout,
+						[]byte(timeoutMessage),
+						GatewayFailureReason("upstream_stream_timeout"),
+						timeoutMessage,
+					)
+			}
+			return nil, &UpstreamFailoverError{
+				StatusCode:             http.StatusGatewayTimeout,
+				ResponseBody:           []byte(timeoutMessage),
+				RetryableOnSameAccount: true,
+				Scope:                  GatewayFailureScopeAccount,
+				Reason:                 GatewayFailureReason("upstream_stream_timeout"),
+				NextAccountAction:      NextAccountRetry,
+				detail:                 timeoutMessage,
+			}
 
 		case <-keepaliveCh:
 			if clientDisconnected {
@@ -596,10 +682,13 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				resetKeepaliveTimer()
 				continue
 			}
-			if _, err := fmt.Fprint(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
+			keepaliveBlock := "event: ping\ndata: {\"type\": \"ping\"}\n\n"
+			if written, err := fmt.Fprint(w, keepaliveBlock); err != nil {
 				clientDisconnected = true
 				logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] Client disconnected during keepalive ping, continue draining upstream for usage: account=%d", account.ID)
 				continue
+			} else {
+				RecordGatewayStreamHeartbeat(c, written)
 			}
 			flusher.Flush()
 			lastDataAt = time.Now()

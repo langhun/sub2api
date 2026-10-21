@@ -593,6 +593,48 @@ func TestRankAllowsHigherPricedCompatibleFallback(t *testing.T) {
 	t.Fatal("higher-priced compatible fallback must remain eligible")
 }
 
+func TestRankSelectsDiscountCandidateWhenPrimaryIsPlusAndPriceIsExplicit(t *testing.T) {
+	primaryID, candidateID := int64(2021), int64(2022)
+	primary := &service.Group{
+		ID: primaryID, Name: "Plus", Platform: service.PlatformOpenAI,
+		RateMultiplier: 1.0, Status: service.StatusActive, SubscriptionType: "standard",
+	}
+	candidate := &service.Group{
+		ID: candidateID, Name: "特惠", Platform: service.PlatformOpenAI,
+		RateMultiplier: 0.25, Status: service.StatusActive, SubscriptionType: "standard",
+	}
+	m := &Module{
+		repo:            &Repository{},
+		availableGroups: allowRoutingGroups(primaryID, candidateID),
+		groups:          &routingGroupRepoStub{groups: map[int64]*service.Group{primaryID: primary, candidateID: candidate}},
+		accounts: &routingAccountRepoStub{groups: map[int64][]service.Account{
+			primaryID:   {{ID: 31, Status: service.StatusActive, Schedulable: true}},
+			candidateID: {{ID: 32, Status: service.StatusActive, Schedulable: true}},
+		}},
+	}
+
+	ranked, err := m.rank(
+		context.Background(),
+		&service.APIKey{ID: 30, UserID: 7, GroupID: &primaryID, Group: primary},
+		&Profile{
+			Strategy:    "price",
+			PriceWeight: 100,
+			Groups:      []Group{{GroupID: candidateID, Enabled: true}},
+		},
+		"gpt-5",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("rank returned error: %v", err)
+	}
+	if len(ranked) == 0 || ranked[0].GroupID != candidateID {
+		t.Fatalf("discount candidate was not selected first: %#v", ranked)
+	}
+	if !ranked[0].Eligible {
+		t.Fatalf("discount candidate must remain eligible: %#v", ranked[0])
+	}
+}
+
 func TestRankExcludesCandidateOutsideModelAllowlistAndKeepsAllowedRoutes(t *testing.T) {
 	primaryID, deniedID, allowedID := int64(2011), int64(2012), int64(2013)
 	primary := &service.Group{ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: "standard"}
