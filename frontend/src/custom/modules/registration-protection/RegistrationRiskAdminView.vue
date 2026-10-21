@@ -281,7 +281,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
               <span class="rounded-full px-2 py-1 text-xs font-semibold" :class="reviewStatusClass(selectedItem)">{{ reviewStatusLabel(selectedItem) }}</span>
-              <span class="rounded px-2 py-1 text-xs font-medium" :class="scoreClass(selectedItem)">{{ t('admin.registrationRisk.score') }} {{ selectedItem.score }}</span>
+              <span v-if="!selectedItem.event_only" class="rounded px-2 py-1 text-xs font-medium" :class="scoreClass(selectedItem)">{{ t('admin.registrationRisk.score') }} {{ selectedItem.score }}</span>
               <span v-if="hasPolicyAction(selectedItem)" class="rounded bg-red-100 px-2 py-1 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300">
                 {{ t('admin.registrationRisk.riskPolicyActionRecord') }}: {{ policyRestrictionDetail(selectedItem) }}
               </span>
@@ -293,7 +293,7 @@
           <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.snapshotCaveat') }}</p>
           <p v-if="selectedItem.event_only" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{{ t('admin.registrationRisk.eventOnlyWriteDisabled') }}</p>
           <div class="mt-4 grid gap-3 border-t border-gray-200 pt-4 text-xs text-gray-600 dark:border-dark-700 dark:text-gray-300 sm:grid-cols-3">
-            <p><span class="font-medium">{{ t('admin.registrationRisk.expires') }}:</span> {{ formatDate(selectedItem.expires_at) }}</p>
+            <p v-if="!selectedItem.event_only"><span class="font-medium">{{ t('admin.registrationRisk.expires') }}:</span> {{ formatDate(selectedItem.expires_at) }}</p>
             <p v-if="!selectedItem.event_only"><span class="font-medium">{{ t('admin.registrationRisk.paymentStatus') }}:</span> {{ paymentStatusLabel(selectedItem) }}</p>
             <p v-if="selectedItem.manual_checkin_blocked"><span class="font-medium">{{ t('admin.registrationRisk.manualCheckinCurrentReason') }}:</span> {{ selectedItem.manual_checkin_reason || '-' }}</p>
           </div>

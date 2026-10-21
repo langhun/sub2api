@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import RegistrationRiskView from '../RegistrationRiskAdminView.vue'
 
@@ -70,6 +70,8 @@ function mountView(attachTo?: Element) {
 }
 
 describe('admin RegistrationRiskView', () => {
+  enableAutoUnmount(afterEach)
+
   beforeEach(() => {
     list.mockReset()
     list.mockResolvedValue({ items: [] })
@@ -403,6 +405,29 @@ describe('admin RegistrationRiskView', () => {
 
     expect(wrapper.text()).not.toContain('admin.registrationRisk.paymentStatus')
     expect(wrapper.text()).not.toContain('admin.registrationRisk.paymentLocked')
+  })
+
+  it('does not show profile score or expiry for event-only details', async () => {
+    list.mockResolvedValue({
+      items: [{
+        ...observation(573),
+        event_only: true,
+        profile_present: false,
+        score: 0,
+        expires_at: null,
+        signals: [],
+        evidence: [],
+        event_sources: ['network_ua_cluster'],
+      }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-test="risk-details-573"]').trigger('click')
+
+    const panel = wrapper.find('[data-testid="risk-detail-panel"]')
+    expect(panel.text()).not.toContain('admin.registrationRisk.score')
+    expect(panel.text()).not.toContain('admin.registrationRisk.expires')
+    expect(panel.text()).toContain('admin.registrationRisk.eventOnlyWriteDisabled')
   })
 
   it('does not present an initial list error as an empty queue', async () => {
