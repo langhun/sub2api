@@ -228,6 +228,10 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	if rejectSystemOneOnlyPlatform(c, apiKey, h.errorResponse) {
 		return
 	}
+	if geminiImageGenerationRejected(c, apiKey, nil, reqModel, channelMapping.MappedModel) {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", service.ImageGenerationPermissionMessage())
+		return
+	}
 
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolAnthropicMessages, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.anthropicSecurityAuditError(c, decision)
@@ -339,12 +343,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	if platform == service.PlatformGemini {
 		fs := NewFailoverState(h.maxAccountSwitchesGemini, hasBoundSession)
 
-		// 单账号分组提前设置 SingleAccountRetry 标记，让 Service 层首次 503 就不设模型限流标记。
-		// 避免单账号分组收到 503 (MODEL_CAPACITY_EXHAUSTED) 时设 29s 限流，导致后续请求连续快速失败。
-		if h.gatewayService.IsSingleAntigravityAccountGroup(c.Request.Context(), apiKey.GroupID) {
-			ctx := service.WithSingleAccountRetry(c.Request.Context(), true, h.metadataBridgeEnabled())
-			c.Request = c.Request.WithContext(ctx)
-		}
+		// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
+		// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
+		c.Request = c.Request.WithContext(h.gatewayService.WithSingleAntigravityAccountGroupProbe(c.Request.Context(), apiKey.GroupID))
 
 		for {
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, sessionKey, reqModel, fs.FailedAccountIDs, "", int64(0)) // Gemini 不使用会话限制
@@ -660,12 +661,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	}
 	fallbackUsed := false
 
-	// 单账号分组提前设置 SingleAccountRetry 标记，让 Service 层首次 503 就不设模型限流标记。
-	// 避免单账号分组收到 503 (MODEL_CAPACITY_EXHAUSTED) 时设 29s 限流，导致后续请求连续快速失败。
-	if h.gatewayService.IsSingleAntigravityAccountGroup(c.Request.Context(), currentAPIKey.GroupID) {
-		ctx := service.WithSingleAccountRetry(c.Request.Context(), true, h.metadataBridgeEnabled())
-		c.Request = c.Request.WithContext(ctx)
-	}
+	// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
+	// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
+	c.Request = c.Request.WithContext(h.gatewayService.WithSingleAntigravityAccountGroupProbe(c.Request.Context(), currentAPIKey.GroupID))
 
 	// 会话槽失败释放：failover 链上每个选中的 Anthropic OAuth 账号都注册过同一会话
 	// （checkAndRegisterSession）。若请求最终失败（转发失败/客户端中断/换号耗尽），
@@ -735,9 +733,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				action := fs.HandleSelectionExhausted(c.Request.Context())
 				switch action {
 				case FailoverContinue:
+					singleAntigravityAccount := fs.LastFailoverPlatform == service.PlatformAntigravity &&
+						h.gatewayService.IsSingleAntigravityAccountGroup(c.Request.Context(), currentAPIKey.GroupID)
 					ctx := service.WithSingleAccountRetry(
 						c.Request.Context(),
-						h.gatewayService.IsSingleAntigravityAccountGroup(c.Request.Context(), currentAPIKey.GroupID),
+						singleAntigravityAccount,
 						h.metadataBridgeEnabled(),
 					)
 					c.Request = c.Request.WithContext(ctx)
@@ -765,14 +765,16 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				selectedCtx := service.WithGroupContext(c.Request.Context(), currentAPIKey.Group)
 				selectedCtx = h.gatewayService.WithGatewayGroupPricingContext(selectedCtx, currentAPIKey.GroupID, pricingAt)
 				attemptChannelMapping, _ = h.gatewayService.ResolveChannelMappingAndRestrict(selectedCtx, currentAPIKey.GroupID, reqModel)
-				// SingleAccountRetry is scoped to the selected group's Antigravity
-				// account pool. Refresh it after smart routing so a candidate does not
-				// inherit the primary group's single-account behavior.
-				selectedCtx = service.WithSingleAccountRetry(
-					selectedCtx,
-					h.gatewayService.IsSingleAntigravityAccountGroup(selectedCtx, currentAPIKey.GroupID),
-					h.metadataBridgeEnabled(),
-				)
+				// SingleAccountRetry only applies to an Antigravity candidate. Do not
+				// query the Antigravity snapshot bucket for ordinary Anthropic/OpenAI
+				// requests in mixed-platform groups.
+				if account.Platform == service.PlatformAntigravity {
+					selectedCtx = service.WithSingleAccountRetry(
+						selectedCtx,
+						h.gatewayService.IsSingleAntigravityAccountGroup(selectedCtx, currentAPIKey.GroupID),
+						h.metadataBridgeEnabled(),
+					)
+				}
 				c.Request = c.Request.WithContext(selectedCtx)
 				parsedReq.GroupID = currentAPIKey.GroupID
 			}

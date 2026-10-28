@@ -777,6 +777,7 @@ func TestHandleFailoverError_FailedAccountIDs(t *testing.T) {
 		action := fs.HandleFailoverError(context.Background(), mock, 100, "openai", maxSameAccountRetries, newTestFailoverErr(500, false, false))
 		require.Equal(t, FailoverExhausted, action)
 		require.Contains(t, fs.FailedAccountIDs, int64(100))
+		require.Equal(t, "openai", fs.LastFailoverPlatform)
 	})
 
 	t.Run("同账号重试期间不添加到失败列表", func(t *testing.T) {

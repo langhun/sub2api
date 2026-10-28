@@ -113,6 +113,10 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			"This group is restricted to Claude Code clients (/v1/messages only)")
 		return
 	}
+	if geminiImageGenerationRejected(c, apiKey, nil, reqModel, channelMapping.MappedModel) {
+		h.chatCompletionsErrorResponse(c, http.StatusBadRequest, "invalid_request_error", service.ImageGenerationPermissionMessage())
+		return
+	}
 
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
@@ -353,7 +357,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			accountReleaseFunc()
 		}
 
-		submitUsage := func(result *service.ForwardResult) {
+		// 成功结果与流中断后已观测到 usage 的部分结果共用同一提交路径。
+		submitForwardUsage := func(result *service.ForwardResult) {
 			if result == nil {
 				return
 			}
@@ -395,9 +400,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 
 		if err != nil {
-			if result != nil {
-				submitUsage(result)
-			}
+			submitForwardUsage(result)
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				if gatewayStreamSemanticOutputStarted(c) {
@@ -445,7 +448,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			return
 		}
 
-		submitUsage(result)
+		submitForwardUsage(result)
 		return
 	}
 }

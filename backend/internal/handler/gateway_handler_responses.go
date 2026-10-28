@@ -131,6 +131,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			"This group is restricted to Claude Code clients (/v1/messages only)")
 		return
 	}
+	if geminiImageGenerationRejected(c, apiKey, nil, reqModel, channelMapping.MappedModel) {
+		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", service.ImageGenerationPermissionMessage())
+		return
+	}
 
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.responsesSecurityAuditError(c, decision)
@@ -347,7 +351,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			accountReleaseFunc()
 		}
 
-		submitUsage := func(result *service.ForwardResult) {
+		// 成功结果与流中断后已观测到 usage 的部分结果共用同一提交路径。
+		submitForwardUsage := func(result *service.ForwardResult) {
 			if result == nil {
 				return
 			}
@@ -389,9 +394,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		}
 
 		if err != nil {
-			if result != nil {
-				submitUsage(result)
-			}
+			submitForwardUsage(result)
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				// Can't failover if streaming content already sent
@@ -437,7 +440,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 
-		submitUsage(result)
+		submitForwardUsage(result)
 		return
 	}
 }

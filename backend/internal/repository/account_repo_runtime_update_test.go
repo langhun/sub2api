@@ -51,8 +51,8 @@ func TestAccountUpdateDoesNotWriteStaleRuntimeCooldown(t *testing.T) {
 				WillReturnRows(sqlmock.NewRows([]string{
 					"identity", "ollama_identity", "proxy_identity", "probe_enabled", "rate_sync",
 					"probe", "ollama_session", "ollama_auto", "ollama_snapshot", "opencode_identity",
-					"opencode_auto", "opencode_snapshot",
-				}).AddRow(true, false, true, nil, nil, nil, nil, nil, nil, false, nil, nil))
+					"opencode_auto", "opencode_snapshot", "grok_observed_models", "upstream_model_metadata",
+				}).AddRow(true, false, true, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil))
 			mock.ExpectBegin()
 			mock.ExpectExec(`UPDATE "accounts"`).WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectQuery(`SELECT .* FROM "accounts" WHERE "id" = \$1`).
