@@ -19,6 +19,7 @@ import (
 	docsmodule "github.com/Wei-Shaw/sub2api/internal/custom/modules/docs"
 	gamehall "github.com/Wei-Shaw/sub2api/internal/custom/modules/game-hall"
 	gmpayedge "github.com/Wei-Shaw/sub2api/internal/custom/modules/gmpay-edge"
+	logincaptcha "github.com/Wei-Shaw/sub2api/internal/custom/modules/login-captcha"
 	openairt "github.com/Wei-Shaw/sub2api/internal/custom/modules/openai-rt"
 	rechargepromotions "github.com/Wei-Shaw/sub2api/internal/custom/modules/recharge-promotions"
 	registrationprotection "github.com/Wei-Shaw/sub2api/internal/custom/modules/registration-protection"
@@ -102,6 +103,7 @@ func NewRuntime(
 	registrationRiskModule := registrationprotection.NewModule(db, registrationRiskStoreForAdmin)
 	signupBalanceLedger := registrationprotection.NewSignupBalanceLedger(db)
 	if authService != nil {
+		logincaptcha.Configure(authService)
 		authService.SetRegistrationEmailPolicy(registrationPolicy)
 		authService.SetRegistrationRiskPolicy(registrationPolicy)
 		authService.SetSignupBalanceLedger(signupBalanceLedger)

@@ -14,7 +14,7 @@ import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
 import { resolveFeatureFlagKey } from '@/utils/featureFlags'
-import { customRoutes } from '@/custom/registry'
+import { customRoutes, customCanonicalNavigation } from '@/custom/registry'
 import { isPreviewAdminMode } from '@/utils/devPreview'
 
 /**
@@ -793,6 +793,11 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
 }
 
 router.beforeEach(async (to, _from, next) => {
+  const canonical = customCanonicalNavigation(to.path, to.matched[to.matched.length - 1]?.path ?? '')
+  if (canonical) {
+    next({ path: canonical, query: to.query, hash: to.hash, replace: true })
+    return
+  }
   // 开始导航加载状态
   navigationLoading.startNavigation()
 

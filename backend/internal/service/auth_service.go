@@ -93,6 +93,7 @@ type AuthService struct {
 	registrationEmailPolicy RegistrationEmailPolicy
 	registrationRiskPolicy  RegistrationRiskPolicy
 	signupBalanceLedger     SignupBalanceLedger
+	loginCaptchaVerifier    LoginCaptchaVerifier
 }
 
 // RegistrationEmailPolicy is the narrow Overlay hook used to apply optional
@@ -174,6 +175,24 @@ type CaptchaProof struct {
 	TurnstileToken string
 	TencentTicket  string
 	TencentRandstr string
+}
+
+// LoginCaptchaVerifier is an optional login-only policy port. Other actions
+// continue to use their existing CAPTCHA verification without this extension.
+type LoginCaptchaVerifier interface {
+	Verify(context.Context, CaptchaProof, string) error
+}
+
+// SetLoginCaptchaVerifier is configured once at the composition root.
+func (s *AuthService) SetLoginCaptchaVerifier(verifier LoginCaptchaVerifier) {
+	s.loginCaptchaVerifier = verifier
+}
+
+func (s *AuthService) VerifyLoginCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string) error {
+	if s.loginCaptchaVerifier != nil {
+		return s.loginCaptchaVerifier.Verify(ctx, proof, remoteIP)
+	}
+	return s.VerifyCaptcha(ctx, proof, remoteIP)
 }
 
 type DefaultSubscriptionAssigner interface {

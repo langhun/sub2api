@@ -50,6 +50,8 @@ export {
   customProviderKeyOptions,
 } from './paymentExtensions'
 export { customPublicSettingsDefaults } from './publicSettings'
+export { settingsForLogin as customLoginSettings } from './modules/login-captcha/settings'
+export { canonicalNavigation as customCanonicalNavigation } from './modules/http-surface/navigation'
 
 export interface CustomNavigationItem {
   path: string

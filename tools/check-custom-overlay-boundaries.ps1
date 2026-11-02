@@ -393,6 +393,8 @@ $script:FixedMountAllowlist = [System.Collections.Generic.HashSet[string]]::new(
     'frontend/src/views/HomeView.vue',
     'frontend/src/views/KeyUsageView.vue',
     'frontend/src/views/auth/RegisterView.vue',
+    # Login consumes a settings projection; no provider policy lives here.
+    'frontend/src/views/auth/LoginView.vue',
     'frontend/src/views/auth/EmailVerifyView.vue',
     'frontend/src/views/public/LegalDocumentView.vue',
     'frontend/src/views/user/BatchImageGuideView.vue'
@@ -430,7 +432,9 @@ $script:RestrictedPlatformPortAllowlist = [System.Collections.Generic.HashSet[st
     'backend/internal/service/openai_codex_models_service.go',
     'backend/internal/service/openai_live_attestation.go',
     'backend/internal/service/totp_service.go',
-    'backend/internal/service/payment_order.go'
+    'backend/internal/service/payment_order.go',
+    # Password login invokes a generic CAPTCHA policy port with upstream fallback.
+    'backend/internal/handler/auth_handler.go'
 ))
 $script:PublishedImmutableMigrationPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     'backend/migrations/173_port_balance_features.sql',

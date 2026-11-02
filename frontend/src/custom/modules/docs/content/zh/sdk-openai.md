@@ -10,6 +10,10 @@ curl "https://api.daigua.icu/v1/models" \
 
 后续所有 `<model-id>` 都替换为 `data[].id` 中的精确值。不要使用教程中的固定模型名。
 
+请使用无尾斜杠的标准地址 `/v1/models`，并通过 `Authorization: Bearer <key>` 传入 Key。未传 Key 时返回 HTTP `401`，JSON 顶层字段为 `code`（`API_KEY_REQUIRED`）和 `message`。`/v1/models/` 会先重定向到标准地址，最终鉴权错误格式相同。已有客户端的 `x-api-key`、`x-goog-api-key` 请求头仍兼容。
+
+存活监控请使用 `GET /health` 或 `HEAD /health`，正常状态均为 `200`；HEAD 不返回响应正文。`HEAD /v1/models` 同样需要有效 Key，未认证时的 `401` 不代表服务离线。
+
 ## 步骤 2：先用 curl 测试 Responses
 
 ![OpenAI SDK 与 curl 使用 DaiGua Base URL、Key、模型和 Responses 端点的中文参考图](asset:sdk/openai-curl.png "OpenAI SDK：先用最小 curl 请求确认 Responses 协议")

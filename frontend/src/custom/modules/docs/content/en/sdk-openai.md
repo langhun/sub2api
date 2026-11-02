@@ -10,6 +10,10 @@ curl "https://api.daigua.icu/v1/models" \
 
 Replace every `<model-id>` below with an exact `data[].id` value. Do not use a fixed model name from a tutorial.
 
+Use the canonical `/v1/models` URL without a trailing slash and send the key as `Authorization: Bearer <key>`. A missing key returns HTTP `401` with top-level JSON fields `code` (`API_KEY_REQUIRED`) and `message`. `/v1/models/` redirects to the canonical URL and produces the same final authentication error. Existing `x-api-key` and `x-goog-api-key` clients remain supported.
+
+For liveness checks, use `GET /health` or `HEAD /health`; both return `200` when healthy, and HEAD has no response body. `HEAD /v1/models` still requires a valid key; an unauthenticated `401` does not mean the service is offline.
+
 ## Step 2: Test Responses with curl first
 
 ![Chinese annotated reference showing the DaiGua Base URL, key, model, and Responses endpoint for OpenAI SDK and curl](asset:sdk/openai-curl.png "OpenAI SDK: verify Responses with a minimal curl request first")
