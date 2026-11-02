@@ -15,6 +15,7 @@ import { channelMonitorV2ActiveProbeLocaleMessages } from './modules/channel-mon
 import appleThemeLocalesEn from './modules/apple-theme/locales/en'
 import appleThemeLocalesZh from './modules/apple-theme/locales/zh'
 import { xznoauthInvoiceLocaleMessages } from './modules/xznoauth-invoice/locales'
+import { brandLocale } from './modules/brand-identity/locales'
 
 type LocaleTree = Record<string, unknown>
 
@@ -76,7 +77,7 @@ export function mergeCustomLocale<T extends LocaleTree>(
   base: T,
   locale: keyof typeof customLocaleMessages,
 ): T {
-  return customLocaleMessages[locale].reduce<LocaleTree>(mergeLocaleTrees, base) as T
+  return brandLocale(customLocaleMessages[locale].reduce<LocaleTree>(mergeLocaleTrees, base)) as T
 }
 
 /**

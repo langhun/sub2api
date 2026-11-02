@@ -1702,7 +1702,7 @@
         <a href="#av-quickstart">快速接入</a>
         <a href="/docs" target="_blank" rel="noopener noreferrer">开发文档</a>
       </div>
-      <div>&copy; 2026 {{ siteName }}</div>
+      <div>&copy; {{ currentYear }} {{ siteName }}</div>
     </div>
   </footer>
 </div>
@@ -1712,13 +1712,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useAppStore, useAuthStore } from '@/stores'
+import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
-const siteName = computed(() => {
-  const configured = appStore.siteName?.trim()
-  return configured && configured !== 'Sub2API' ? configured : 'DaiGua'
-})
+const siteName = computed(() => resolveSiteName(appStore.siteName))
+const currentYear = getCopyrightYear()
 const consolePath = computed(() => {
   if (!authStore.isAuthenticated) return '/login'
   return authStore.isAdmin ? '/admin/dashboard' : '/dashboard'

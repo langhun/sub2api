@@ -1,7 +1,7 @@
 <template>
   <main class="dino-page">
     <header class="dino-header">
-      <span class="brand">DaiGua</span>
+      <span class="brand">{{ siteName }}</span>
       <router-link class="account-link" :to="isAuthenticated ? dashboardPath : '/login'">
         {{ isAuthenticated ? '控制台' : '登录' }}
       </router-link>
@@ -15,9 +15,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ChromiumDinoRunner from './ChromiumDinoRunner.vue'
-import { useAuthStore } from '@/stores'
+import { useAppStore, useAuthStore } from '@/stores'
+import { resolveSiteName } from '@/custom/branding'
 
 const authStore = useAuthStore()
+const appStore = useAppStore()
+const siteName = computed(() => resolveSiteName(appStore.siteName))
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const dashboardPath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
 </script>

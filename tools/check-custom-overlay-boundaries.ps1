@@ -99,7 +99,7 @@ function Get-OverlayBucket {
     if ($Path -like 'frontend/src/custom/*' -or $Path -like 'frontend/public/custom/*') { return 'custom-frontend' }
     # go.sum is a Go toolchain lock file. It may change when Ent/Wire generation
     # resolves its own command dependencies, without adding product behavior.
-    if ($Path -eq 'backend/go.sum') { return 'build-metadata' }
+    if ($Path -in @('backend/go.sum', 'frontend/package.json', 'frontend/vite.config.ts')) { return 'build-metadata' }
     if ($Path -like 'backend/ent/*') { return 'ent-generated-or-schema' }
     if ($Path -like 'backend/migrations/*_custom_*.sql' -or $Path -like 'backend/migrations/*_custom_*_test.go') { return 'custom-migration' }
     if ($Path -like 'docs/*') { return 'documentation' }
@@ -382,7 +382,20 @@ $script:FixedMountAllowlist = [System.Collections.Generic.HashSet[string]]::new(
     'frontend/src/views/admin/UsersView.vue',
     'frontend/src/components/admin/user/UserBalanceHistoryModal.vue',
     'frontend/src/views/user/AffiliateView.vue',
-    'frontend/src/views/user/RedeemView.vue'
+    'frontend/src/views/user/RedeemView.vue',
+    # Site identity display mounts: only consume the Overlay's name, title,
+    # logo, or shared copyright year. No branding rules live in these files.
+    'frontend/src/main.ts',
+    'frontend/src/router/title.ts',
+    'frontend/src/components/layout/AuthLayout.vue',
+    'frontend/src/components/modelPlaza/PlazaNavBar.vue',
+    'frontend/src/components/keys/UseKeyModal.vue',
+    'frontend/src/views/HomeView.vue',
+    'frontend/src/views/KeyUsageView.vue',
+    'frontend/src/views/auth/RegisterView.vue',
+    'frontend/src/views/auth/EmailVerifyView.vue',
+    'frontend/src/views/public/LegalDocumentView.vue',
+    'frontend/src/views/user/BatchImageGuideView.vue'
 ))
 $script:CompositionRootAllowlist = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     'backend/cmd/server/wire.go',
@@ -401,7 +414,23 @@ $script:RestrictedPlatformPortAllowlist = [System.Collections.Generic.HashSet[st
     # backend/internal/custom/modules/channel-monitor-v2-active-probes.
     'backend/internal/service/channel_monitor_runner.go',
     'backend/internal/service/channel_monitor_service.go',
-    'backend/internal/service/channel_monitor_v2.go'
+    'backend/internal/service/channel_monitor_v2.go',
+    # Display configuration/email/payment identity mounts. These only use the
+    # narrow branding adapter or its default; no new core business behavior.
+    'backend/internal/service/setting_features.go',
+    'backend/internal/service/setting_parse.go',
+    'backend/internal/service/setting_public.go',
+    'backend/internal/service/auth_email_binding.go',
+    'backend/internal/service/auth_oauth_email_flow.go',
+    'backend/internal/service/auth_service.go',
+    'backend/internal/service/user_service.go',
+    'backend/internal/service/balance_notify_service.go',
+    'backend/internal/service/notification_email_service.go',
+    'backend/internal/service/content_moderation.go',
+    'backend/internal/service/openai_codex_models_service.go',
+    'backend/internal/service/openai_live_attestation.go',
+    'backend/internal/service/totp_service.go',
+    'backend/internal/service/payment_order.go'
 ))
 $script:PublishedImmutableMigrationPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     'backend/migrations/173_port_balance_features.sql',

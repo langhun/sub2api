@@ -21,8 +21,18 @@ describe('resolveDocumentTitle', () => {
   })
 
   it('站点名为空时，回退默认站点名', () => {
-    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - Sub2API')
-    expect(resolveDocumentTitle(undefined, '   ')).toBe('Sub2API')
+    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - DaiGua')
+    expect(resolveDocumentTitle(undefined, '   ')).toBe('DaiGua')
+  })
+
+  it('公开设置尚未就绪或仍是模板默认值时不显示旧品牌', () => {
+    expect(resolveDocumentTitle('创建账户', undefined)).toBe('创建账户 - DaiGua')
+    expect(resolveDocumentTitle('创建账户', 'Sub2API')).toBe('创建账户 - DaiGua')
+  })
+
+  it('页面名称与站点名称相同时只显示一次', () => {
+    expect(resolveDocumentTitle('DaiGua', 'DaiGua')).toBe('DaiGua')
+    expect(resolveDocumentTitle(' My Site ', 'My Site')).toBe('My Site')
   })
 
   it('站点名变更时仅影响后续路由标题计算', () => {

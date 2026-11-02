@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/custom/branding"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 	quotaDimWeekly = "weekly"
 	quotaDimTotal  = "total"
 
-	defaultSiteName = "Sub2API"
+	defaultSiteName = branding.DefaultSiteName
 )
 
 // quotaDimLabels maps dimension names to display labels.
@@ -297,7 +299,7 @@ func (s *BalanceNotifyService) getSiteName(ctx context.Context) string {
 	if err != nil || name == "" {
 		return defaultSiteName
 	}
-	return name
+	return branding.SiteName(name)
 }
 
 // filterVerifiedEmails returns deduplicated, non-disabled, verified emails.

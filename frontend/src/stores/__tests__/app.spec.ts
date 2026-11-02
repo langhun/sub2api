@@ -27,7 +27,7 @@ function createPublicSettings(overrides: Partial<PublicSettings> = {}): PublicSe
     turnstile_enabled: false,
     turnstile_site_key: '',
     site_name: 'Test Site',
-    site_logo: '',
+    site_logo: '/custom/brand-identity/logo.svg',
     site_subtitle: '',
     api_base_url: '',
     contact_info: '',
@@ -91,6 +91,31 @@ describe('useAppStore', () => {
   })
 
   // --- Toast 消息管理 ---
+
+  describe('品牌初始状态', () => {
+    it('公开设置尚未返回时使用本站品牌和 logo', () => {
+      const store = useAppStore()
+      expect(store.siteName).toBe('DaiGua')
+      expect(store.siteLogo).toBe('/custom/brand-identity/logo.svg')
+      expect(store.publicSettingsLoaded).toBe(false)
+    })
+
+    it('模板默认值不覆盖本站品牌，管理员自定义名称仍然生效', async () => {
+      const store = useAppStore()
+      vi.mocked(getPublicSettings).mockResolvedValueOnce(createPublicSettings({ site_name: 'Sub2API', site_logo: '' }))
+      await store.fetchPublicSettings()
+      expect(store.siteName).toBe('DaiGua')
+      expect(store.cachedPublicSettings?.site_name).toBe('DaiGua')
+
+      vi.mocked(getPublicSettings).mockResolvedValueOnce(createPublicSettings({
+        site_name: 'My Site',
+        site_logo: 'https://example.com/logo.png',
+      }))
+      await store.fetchPublicSettings(true)
+      expect(store.siteName).toBe('My Site')
+      expect(store.siteLogo).toBe('https://example.com/logo.png')
+    })
+  })
 
   describe('Toast 消息管理', () => {
     it('showSuccess 创建 success 类型 toast', () => {

@@ -1,0 +1,40 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+
+const appStore = vi.hoisted(() => ({
+  siteName: 'DaiGua',
+  siteLogo: '/custom/brand-identity/logo.svg',
+  publicSettingsLoaded: true,
+  cachedPublicSettings: {},
+  fetchPublicSettings: vi.fn().mockResolvedValue(null),
+}))
+
+vi.mock('@/stores', () => ({ useAppStore: () => appStore }))
+
+afterEach(() => {
+  vi.useRealTimers()
+  appStore.siteLogo = '/custom/brand-identity/logo.svg'
+})
+
+describe('shared auth footer', () => {
+  it('登录和注册共用布局的年份从统一来源读取', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2030-02-01T00:00:00Z'))
+    for (const content of ['登录', '创建账户']) {
+      const wrapper = mount(AuthLayout, { slots: { default: content } })
+      expect(wrapper.text()).toContain('© 2030 DaiGua. All rights reserved.')
+      expect(wrapper.text()).not.toContain('Sub2API')
+      wrapper.unmount()
+    }
+  })
+
+  it('未配置或不安全的图标地址不会回退到上游旧标志', () => {
+    for (const logo of ['', 'javascript:alert(1)']) {
+      appStore.siteLogo = logo
+      const wrapper = mount(AuthLayout)
+      expect(wrapper.get('img').attributes('src')).toBe('/custom/brand-identity/logo.svg')
+      wrapper.unmount()
+    }
+  })
+})

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/custom/branding"
 )
 
 const (
@@ -578,7 +580,7 @@ func (s *NotificationEmailService) siteName(ctx context.Context) string {
 	if err != nil || strings.TrimSpace(name) == "" {
 		return defaultSiteName
 	}
-	return strings.TrimSpace(name)
+	return branding.SiteName(name)
 }
 
 func (s *NotificationEmailService) baseURL(ctx context.Context) string {

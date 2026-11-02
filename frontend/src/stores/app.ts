@@ -16,6 +16,7 @@ import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 import { customPublicSettingsDefaults } from '@/custom/publicSettings'
 import { applyGlobalThemeSettings } from '@/custom/modules/apple-theme/useTheme'
 import { registerFeatureFlagSettingsSource } from '@/utils/featureFlags'
+import { defaultSiteName, defaultSiteLogo, normalizeSiteBranding } from '@/custom/branding'
 
 export const useAppStore = defineStore('app', () => {
   // ==================== State ====================
@@ -29,8 +30,8 @@ export const useAppStore = defineStore('app', () => {
   // Public settings cache state
   const publicSettingsLoaded = ref<boolean>(false)
   const publicSettingsLoading = ref<boolean>(false)
-  const siteName = ref<string>('Sub2API')
-  const siteLogo = ref<string>('')
+  const siteName = ref<string>(defaultSiteName)
+  const siteLogo = ref<string>(defaultSiteLogo)
   const siteVersion = ref<string>('')
   const contactInfo = ref<string>('')
   const apiBaseUrl = ref<string>('')
@@ -294,13 +295,14 @@ export const useAppStore = defineStore('app', () => {
    * Apply settings to store state (internal helper to avoid code duplication)
    */
   function applySettings(config: PublicSettings): void {
+    config = normalizeSiteBranding(config)
     if (typeof window !== 'undefined') {
       window.__APP_CONFIG__ = { ...config }
     }
     cachedPublicSettings.value = config
     applyGlobalThemeSettings(config)
-    siteName.value = config.site_name || 'Sub2API'
-    siteLogo.value = config.site_logo || ''
+    siteName.value = config.site_name
+    siteLogo.value = config.site_logo
     siteVersion.value = config.version || ''
     contactInfo.value = config.contact_info || ''
     apiBaseUrl.value = config.api_base_url || ''
@@ -401,8 +403,9 @@ export const useAppStore = defineStore('app', () => {
 
     const request = apiRequest
       .then((data) => {
-        applySettings(data)
-        return data
+        const settings = normalizeSiteBranding(data)
+        applySettings(settings)
+        return settings
       })
       .catch((error) => {
         console.error('Failed to fetch public settings:', error)

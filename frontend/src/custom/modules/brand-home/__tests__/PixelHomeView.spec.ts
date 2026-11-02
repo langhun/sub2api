@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const stores = vi.hoisted(() => ({
   app: { siteName: 'DaiGua' },
@@ -19,7 +19,19 @@ beforeEach(() => {
   stores.auth.isAdmin = false
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('PixelHomeView', () => {
+  it('页脚随统一当前年份更新，不固化发布年份', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2030-02-01T00:00:00Z'))
+    const wrapper = mount(PixelHomeView)
+    expect(wrapper.get('.av-footer').text()).toContain('© 2030 DaiGua')
+    wrapper.unmount()
+  })
+
   it('keeps the supplied visual style while rendering only local branding and routes', () => {
     const wrapper = mount(PixelHomeView)
 

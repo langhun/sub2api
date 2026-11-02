@@ -560,10 +560,7 @@ export class Runner implements ImageSpriteProvider, GameStateProvider,
     // Hide the static icon.
     iconElement.style.visibility = 'hidden';
 
-    if (this.isArcadeMode()) {
-      document.title =
-          document.title + ' - ' + getA11yString(A11yStrings.ARIA_LABEL);
-    }
+    // The SPA router owns document.title; game accessibility belongs on its container.
 
     this.adjustDimensions();
     this.setSpeed();
