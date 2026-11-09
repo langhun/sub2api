@@ -52,7 +52,7 @@ describe('RechargePromotionAdminPanel', () => {
 
     expect(wrapper.text()).toContain('$2.00')
     expect(wrapper.text()).toContain('#10')
-    expect(wrapper.text()).toContain('admin.rechargePromotion.completedAt')
+    expect(wrapper.text()).toContain('Credited at')
     expect(wrapper.text()).toContain('2026')
     expect(wrapper.text()).not.toContain('2025')
   })

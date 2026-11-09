@@ -208,7 +208,7 @@ describe('recharge promotion settings Overlay', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('admin.rechargePromotion.tieredPercentageRules')
+    expect(wrapper.text()).toContain('Tiered percentage rules')
     expect(wrapper.findAll('input[type="number"]')).toHaveLength(4)
     expect(wrapper.findAll('input[type="number"]')[1].attributes('readonly')).toBeDefined()
     await wrapper.get('button.btn-sm').trigger('click')
