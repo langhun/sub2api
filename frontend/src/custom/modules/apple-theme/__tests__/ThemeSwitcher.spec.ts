@@ -10,6 +10,7 @@ vi.mock('vue-i18n', () => ({
       'theme.modeLight': '浅色',
       'theme.modeDark': '深色',
       'theme.modeAuto': '跟随系统',
+      'theme.modeTime': '按本地时间',
     })[key] ?? key,
   }),
 }))
@@ -28,9 +29,24 @@ describe('ThemeSwitcher', () => {
 
     expect(wrapper.find('.dropdown').exists()).toBe(true)
     expect(wrapper.get('button[aria-label="切换主题"]').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('button[aria-pressed="true"]').text()).toContain('跟随系统')
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toContain('按本地时间')
     expect(wrapper.text()).toContain('明暗模式')
     expect(wrapper.text()).not.toContain('Apple Glass')
+  })
+
+  it('keeps the mode menu usable on narrow mobile widths', async () => {
+    const wrapper = mount(ThemeSwitcher, {
+      global: {
+        stubs: {
+          Icon: true,
+        },
+      },
+    })
+
+    await wrapper.get('button[aria-label="切换主题"]').trigger('click')
+
+    expect(wrapper.get('.dropdown').classes()).toContain('max-w-[calc(100vw-1rem)]')
+    expect(wrapper.text()).toContain('按本地时间')
   })
 
   it('closes the menu with Escape', async () => {

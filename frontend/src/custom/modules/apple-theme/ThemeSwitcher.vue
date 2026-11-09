@@ -16,7 +16,7 @@
       <div
         v-if="isOpen"
         v-click-outside="closeDropdown"
-        class="dropdown absolute right-0 top-full mt-2 w-56"
+        class="dropdown absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1rem)]"
         role="group"
         :aria-label="t('theme.modeLabel')"
       >

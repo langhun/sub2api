@@ -43,7 +43,7 @@ func TestRegistryReadUsesLegacyDefaultsAndProjectsPublicValues(t *testing.T) {
 	require.Equal(t, 0.1, snapshot.Activity.CheckinMinBalance)
 	require.Equal(t, "default", snapshot.BrandHome.DefaultHomepage)
 	require.True(t, snapshot.AppleTheme.Enabled)
-	require.Equal(t, "auto", snapshot.AppleTheme.DefaultThemeMode)
+	require.Equal(t, "time", snapshot.AppleTheme.DefaultThemeMode)
 	require.True(t, snapshot.Activity.LeaderboardEnabled)
 	require.True(t, snapshot.GameHall.ExchangeAllowDGToBalance)
 	require.True(t, snapshot.RegistrationProtection.AliasEnabled)
@@ -57,7 +57,7 @@ func TestRegistryReadUsesLegacyDefaultsAndProjectsPublicValues(t *testing.T) {
 	require.Equal(t, "default", public["default_homepage"])
 	require.Equal(t, "glass", public["theme_style"])
 	require.Equal(t, true, public["enable_apple_theme"])
-	require.Equal(t, "auto", public["default_theme_mode"])
+	require.Equal(t, "time", public["default_theme_mode"])
 	require.Equal(t, 0.01, public["game_exchange_min_amount"])
 	require.Equal(t, 500.0, public["payment_quick_amount_max"])
 }

@@ -53,6 +53,16 @@ describe('useTheme', () => {
     expect(getTimeBasedTheme(new Date(2026, 8, 5, 19, 0))).toBe('dark')
   })
 
+  it('falls back to local-time mode when the server omits a default', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 8, 5, 20, 0))
+
+    applyGlobalThemeSettings({ enable_apple_theme: true })
+
+    expect(useTheme().themeMode.value).toBe('time')
+    expect(useTheme().effectiveMode.value).toBe('dark')
+  })
+
   it('accepts the time-based server default', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 8, 5, 20, 0))
@@ -64,6 +74,15 @@ describe('useTheme', () => {
 
     useTheme().setThemeMode('time')
     expect(localStorage.getItem('theme')).toBe('time')
+  })
+
+  it('migrates an unversioned legacy auto preference to local-time mode', () => {
+    localStorage.setItem('theme', 'auto')
+
+    applyGlobalThemeSettings({ enable_apple_theme: true, default_theme_mode: 'time' })
+
+    expect(localStorage.getItem('theme')).toBe('time')
+    expect(localStorage.getItem('theme-mode-version')).toBe('2')
   })
 
   it('reacts to system color changes in auto mode without overriding an explicit mode', async () => {

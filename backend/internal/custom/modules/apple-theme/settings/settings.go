@@ -34,7 +34,7 @@ type Config struct {
 }
 
 func Default() Config {
-	return Config{Enabled: true, DefaultThemeMode: ModeAuto}
+	return Config{Enabled: true, DefaultThemeMode: ModeTime}
 }
 
 type Reader struct{ store contract.Store }
@@ -123,6 +123,6 @@ func normalizeMode(value string) string {
 	case ModeTime:
 		return ModeTime
 	default:
-		return ModeAuto
+		return ModeTime
 	}
 }

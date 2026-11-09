@@ -878,6 +878,28 @@ html[data-glass] .dialog-container {
   color: #f5f5f7 !important;
 }
 
+/* The channel-monitor matrix tooltip has its own light/dark surface. Keep it
+   above the generic inverted help-tooltip rule so status details remain
+   readable in both themes, including narrow mobile viewports. */
+html[data-theme="apple"] [role="tooltip"].matrix-floating-tooltip,
+html[data-glass] [role="tooltip"].matrix-floating-tooltip {
+  border-color: rgb(229 231 235) !important;
+  background: rgb(255 255 255 / 98%) !important;
+  color: #1d1d1f !important;
+  min-width: min(11.5rem, calc(100vw - 1rem)) !important;
+  width: max-content !important;
+  max-width: min(18rem, calc(100vw - 1rem)) !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
+
+html[data-theme="apple"].dark [role="tooltip"].matrix-floating-tooltip,
+html[data-glass].dark [role="tooltip"].matrix-floating-tooltip {
+  border-color: rgb(55 65 81) !important;
+  background: rgb(17 24 39) !important;
+  color: #f3f4f6 !important;
+}
+
 html[data-theme="apple"] .pagination-bar,
 html[data-glass] .pagination-bar {
   color: var(--ui-control-text) !important;

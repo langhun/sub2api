@@ -10,6 +10,8 @@ type PublicThemeSettings = {
 }
 
 const THEME_MODE_KEY = 'theme'
+const THEME_MODE_VERSION_KEY = 'theme-mode-version'
+const THEME_MODE_VERSION = '2'
 const DAY_START_HOUR = 7
 const NIGHT_START_HOUR = 19
 
@@ -26,12 +28,22 @@ export function getTimeBasedTheme(date: Date): 'light' | 'dark' {
 function readStoredMode(): ThemeMode | null {
   if (typeof window === 'undefined') return null
   const stored = window.localStorage.getItem(THEME_MODE_KEY)
-  return stored === 'light' || stored === 'dark' || stored === 'auto' || stored === 'time' ? stored : null
+  if (stored !== 'light' && stored !== 'dark' && stored !== 'auto' && stored !== 'time') return null
+
+  // `auto` was the old server default. Migrate only unversioned values so a
+  // user who explicitly chooses auto after this release keeps that choice.
+  if (stored === 'auto' && window.localStorage.getItem(THEME_MODE_VERSION_KEY) !== THEME_MODE_VERSION) {
+    window.localStorage.setItem(THEME_MODE_KEY, 'time')
+    window.localStorage.setItem(THEME_MODE_VERSION_KEY, THEME_MODE_VERSION)
+    return 'time'
+  }
+
+  return stored
 }
 
 function readDefaultMode(settings?: PublicThemeSettings): ThemeMode {
   const mode = settings?.default_theme_mode
-  return mode === 'light' || mode === 'dark' || mode === 'auto' || mode === 'time' ? mode : 'auto'
+  return mode === 'light' || mode === 'dark' || mode === 'auto' || mode === 'time' ? mode : 'time'
 }
 
 function readThemeStyle(settings?: PublicThemeSettings): ThemeStyle {
@@ -119,12 +131,18 @@ export function useTheme() {
     setThemeMode: (mode: ThemeMode) => {
       if (mode === 'time') refreshBrowserTime()
       themeMode.value = mode
-      if (typeof window !== 'undefined') window.localStorage.setItem(THEME_MODE_KEY, mode)
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(THEME_MODE_KEY, mode)
+        window.localStorage.setItem(THEME_MODE_VERSION_KEY, THEME_MODE_VERSION)
+      }
     },
     toggleMode: () => {
       const mode = effectiveMode.value === 'dark' ? 'light' : 'dark'
       themeMode.value = mode
-      if (typeof window !== 'undefined') window.localStorage.setItem(THEME_MODE_KEY, mode)
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(THEME_MODE_KEY, mode)
+        window.localStorage.setItem(THEME_MODE_VERSION_KEY, THEME_MODE_VERSION)
+      }
     },
   }
 }

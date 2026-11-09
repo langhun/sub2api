@@ -25,7 +25,7 @@ func TestHandlerMountProjectsAndAppliesCustomSettingsWithoutCoreFieldKnowledge(t
 	require.Equal(t, "default", public["default_homepage"])
 	require.Equal(t, "glass", public["theme_style"])
 	require.Equal(t, true, public["enable_apple_theme"])
-	require.Equal(t, "auto", public["default_theme_mode"])
+	require.Equal(t, "time", public["default_theme_mode"])
 	require.NotContains(t, public, "checkin_min_balance")
 
 	formats := codeformatsettings.Default()

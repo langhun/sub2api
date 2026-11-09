@@ -424,6 +424,13 @@ describe('shared glass controls', () => {
     expect(themeCss).toContain('@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)')
   })
 
+  it('isolates channel monitor matrix tooltips from the global inverted tooltip rule', () => {
+    expect(themeCss).toContain('.matrix-floating-tooltip')
+    expect(themeCss).toMatch(/matrix-floating-tooltip[\s\S]*background:[^;]+!important/)
+    expect(themeCss).toMatch(/matrix-floating-tooltip[\s\S]*color:[^;]+!important/)
+    expect(themeCss).toMatch(/matrix-floating-tooltip[\s\S]*max-width:[^;]+!important/)
+  })
+
   it('normalizes legacy Tailwind primary utilities used by feature-local controls', () => {
     expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
     expect(themeCss).toContain('[class*="text-primary-"]')

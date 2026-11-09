@@ -8,7 +8,7 @@ interface AppleThemeSettings {
 
 const defaultAppleThemeSettings = (): AppleThemeSettings => ({
   enable_apple_theme: true,
-  default_theme_mode: 'auto',
+  default_theme_mode: 'time',
 })
 
 function readSettings(settings: CustomSettingsValues): AppleThemeSettings {
@@ -21,7 +21,7 @@ function readSettings(settings: CustomSettingsValues): AppleThemeSettings {
       values.default_theme_mode === 'auto' ||
       values.default_theme_mode === 'time'
         ? values.default_theme_mode
-        : 'auto',
+        : 'time',
   }
 }
 

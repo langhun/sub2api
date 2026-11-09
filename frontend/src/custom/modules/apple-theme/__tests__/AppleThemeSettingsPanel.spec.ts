@@ -7,11 +7,11 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('AppleThemeSettingsPanel', () => {
-  it('defaults the global theme to enabled and automatic mode', async () => {
+  it('defaults the global theme to enabled and local-time mode', async () => {
     const { appleThemeSettingsPanels } = await import('../settings')
     expect(appleThemeSettingsPanels[0]?.createForm()).toEqual({
       enable_apple_theme: true,
-      default_theme_mode: 'auto',
+      default_theme_mode: 'time',
     })
   })
 
