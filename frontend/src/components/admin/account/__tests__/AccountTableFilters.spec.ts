@@ -93,11 +93,11 @@ describe('AccountTableFilters', () => {
     wrapper.unmount()
   })
 
-  it('uses the upstream inline wrapping layout for all filters', () => {
+  it('keeps all filters in one shrinkable toolbar row on desktop', () => {
     const wrapper = mountFilters()
-    expect(wrapper.classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:flex-wrap']))
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:flex-wrap', 'lg:flex-nowrap', 'lg:flex-1', 'lg:min-w-0']))
     for (const select of wrapper.findAllComponents(Select)) {
-      expect(select.classes()).toContain('min-w-0')
+      expect(select.classes()).toEqual(expect.arrayContaining(['min-w-0', 'lg:flex-1', 'lg:w-0']))
     }
     wrapper.unmount()
   })
