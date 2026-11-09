@@ -563,9 +563,6 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 				zap.String("request_id", requestID),
 			)
 		}
-		if !terminalObserved {
-			return nil, responsesStreamIncompleteError("upstream stream read failed before a terminal event")
-		}
 	}
 
 	streamStatus.readErr = scanner.Err()
