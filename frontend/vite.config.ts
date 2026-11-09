@@ -97,6 +97,9 @@ export default defineConfig(({ mode }) => {
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+      // Use the runtime-only build so production rendering never compiles
+      // locale messages with new Function(), which violates the app CSP.
+      'vue-i18n': 'vue-i18n/dist/vue-i18n.runtime.esm-bundler.js',
     }
   },
   build: {
