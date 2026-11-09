@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
 import AccountTableFilters from '../AccountTableFilters.vue'
 import Select from '@/components/common/Select.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -40,68 +39,29 @@ afterEach(() => {
 })
 
 describe('AccountTableFilters', () => {
-  it('shows secondary filters directly on desktop while keeping the mobile panel collapsed', async () => {
-    const filters = { ...defaultFilters(), type: 'bedrock', privacy_mode: '__unset__', group: 'ungrouped' }
-    const wrapper = mountFilters(filters)
-    const toggle = wrapper.get('[data-testid="account-more-filters-toggle"]')
-    const panel = wrapper.get('[data-testid="mobile-secondary-filters"]')
-    const desktopFilters = wrapper.get('[data-testid="desktop-secondary-filters"]')
-
-    expect(toggle.attributes('type')).toBe('button')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(panel.isVisible()).toBe(false)
-    expect(desktopFilters.classes()).toEqual(expect.arrayContaining(['hidden', 'lg:contents']))
-    expect(desktopFilters.findAllComponents(Select)).toHaveLength(3)
-    expect(wrapper.findAllComponents(Select)).toHaveLength(8)
-    await toggle.trigger('click')
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(panel.isVisible()).toBe(true)
-    expect(panel.findAllComponents(Select)).toHaveLength(3)
-    await toggle.trigger('click')
-    expect(panel.isVisible()).toBe(false)
-    await toggle.trigger('click')
-    expect(wrapper.props('filters')).toEqual(filters)
-    expect(wrapper.emitted('update:filters')).toBeUndefined()
-    expect(wrapper.emitted('change')).toBeUndefined()
-    wrapper.unmount()
-  })
-
-  it('indicates active secondary filters while collapsed and reacts to external resets', async () => {
-    const wrapper = mountFilters({ ...defaultFilters(), platform: 'openai', status: 'active' })
-    const toggle = wrapper.get('[data-testid="account-more-filters-toggle"]')
-    expect(toggle.find('span').exists()).toBe(false)
-    for (const [filters, count] of [
-      [{ type: 'oauth', privacy_mode: '', group: '' }, 1],
-      [{ type: 'setup-token', privacy_mode: '__unset__', group: 'ungrouped' }, 3],
-      [{ type: '', privacy_mode: 'training_off', group: '42' }, 2]
-    ] as const) {
-      await wrapper.setProps({ filters: { ...defaultFilters(), ...filters } })
-      expect(toggle.get('span').text()).toBe(String(count))
-      expect(toggle.attributes('aria-label')).toBe(`admin.accounts.moreFiltersActive (${count})`)
-      expect(toggle.attributes('aria-expanded')).toBe('false')
-    }
-    await wrapper.setProps({ filters: { type: null, privacy_mode: undefined, group: '' } })
-    expect(toggle.find('span').exists()).toBe(false)
-    expect(toggle.attributes('aria-label')).toBe('admin.accounts.moreFilters')
+  it('shows all filters in one desktop flow without a secondary filter panel', () => {
+    const wrapper = mountFilters()
+    expect(wrapper.findAllComponents(Select)).toHaveLength(5)
+    expect(wrapper.findComponent(SearchInput).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="account-more-filters-toggle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="mobile-secondary-filters"]').exists()).toBe(false)
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['grid', 'w-full', 'sm:flex', 'sm:w-auto', 'sm:items-center']))
     wrapper.unmount()
   })
 
   it('preserves every option and emits a merged filter snapshot plus change for every selection', async () => {
     const filters = { ...defaultFilters(), platform: 'openai', type: 'oauth', status: 'active', privacy_mode: '__unset__', group: '42' }
     const wrapper = mountFilters(filters)
-    await wrapper.get('[data-testid="account-more-filters-toggle"]').trigger('click')
     const expectedOptions = [
       ['platform', ['', ...CONCRETE_PLATFORM_OPTIONS.map(option => option.value)]],
-      ['status', ['', 'active', 'inactive', 'error', 'rate_limited', 'temp_unschedulable', 'unschedulable']],
       ['type', ['', 'oauth', 'setup-token', 'apikey', 'bedrock']],
+      ['status', ['', 'active', 'inactive', 'error', 'rate_limited', 'temp_unschedulable', 'unschedulable']],
       ['privacy_mode', ['', '__unset__', 'training_off', 'training_set_cf_blocked', 'training_set_failed']],
       ['group', ['', 'ungrouped', '42']]
     ] as const
     let changes = 0
     for (const [index, [key, values]] of expectedOptions.entries()) {
-      const select = index < 2
-        ? wrapper.findAllComponents(Select)[index]
-        : wrapper.get('[data-testid="desktop-secondary-filters"]').findAllComponents(Select)[index - 2]
+      const select = wrapper.findAllComponents(Select)[index]
       expect(select.props('options').map(option => option.value)).toEqual(values)
       expect(select.props('modelValue')).toBe(filters[key])
       expect(select.get('button').attributes('aria-label')).not.toBe('Select option')
@@ -114,7 +74,7 @@ describe('AccountTableFilters', () => {
         expect(wrapper.props('filters')).toEqual(filters)
       }
     }
-    expect(wrapper.get('[data-testid="desktop-secondary-filters"]').findAllComponents(Select)[2].props('options')[2].label).toBe('A very long group name')
+    expect(wrapper.findAllComponents(Select)[4].props('options')[2].label).toBe('A very long group name')
     wrapper.unmount()
   })
 
@@ -133,22 +93,12 @@ describe('AccountTableFilters', () => {
     wrapper.unmount()
   })
 
-  it('uses shrinkable, wrapping controls and unique panel IDs for multiple instances', () => {
+  it('uses the upstream inline wrapping layout for all filters', () => {
     const wrapper = mountFilters()
-    expect(wrapper.classes()).toContain('min-w-0')
-    expect(wrapper.get('.grid').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:flex-wrap']))
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:flex-wrap']))
     for (const select of wrapper.findAllComponents(Select)) {
-      expect(select.classes()).toEqual(expect.arrayContaining(['min-w-0', 'w-full']))
-      expect(select.classes()).not.toContain('w-40')
+      expect(select.classes()).toContain('min-w-0')
     }
-    const pair = mount(defineComponent({
-      components: { AccountTableFilters },
-      setup: () => ({ filters: defaultFilters() }),
-      template: '<div><AccountTableFilters search-query="" :filters="filters" /><AccountTableFilters search-query="" :filters="filters" /></div>'
-    }))
-    const toggles = pair.findAll('[data-testid="account-more-filters-toggle"]')
-    expect(toggles[0].attributes('aria-controls')).not.toBe(toggles[1].attributes('aria-controls'))
     wrapper.unmount()
-    pair.unmount()
   })
 })
