@@ -2890,7 +2890,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		SmartRoutingSpeedWeight:   smartRoutingSpeedWeight(ctx),
 		SmartRoutingSuccessWeight: smartRoutingSuccessWeight(ctx),
 		SubscriptionPriority:      subscriptionPriority,
-		PreserveStickyBinding:     preserveGuardianParentBinding,
+		PreserveStickyBinding:     preserveStickyBinding,
 		RequirePrivacySet:         s.openAIGroupRequiresPrivacySet(ctx, groupID),
 		PreviousResponseID:        previousResponseID,
 		PreviousResponseCanMove:   previousResponseCanMove,
