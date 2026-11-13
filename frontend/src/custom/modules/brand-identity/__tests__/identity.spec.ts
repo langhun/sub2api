@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { normalizeSiteBranding, resolveSiteLogo } from '../identity'
 import { siteIdentityPlugin } from '../vite.mjs'
@@ -6,6 +8,12 @@ import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 
 describe('site identity', () => {
+  it('源 HTML 默认 favicon 使用本站 Logo，而不是上游旧 Logo', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
+    expect(html).toContain('href="/custom/brand-identity/logo.svg"')
+    expect(html).not.toContain('href="/logo.svg"')
+  })
+
   it('品牌规范化保留管理员设置和无关公开字段', () => {
     const original = { site_name: ' Custom Site ', site_logo: 'https://example.com/brand.png', registration_enabled: false }
     expect(normalizeSiteBranding(original)).toEqual({

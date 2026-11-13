@@ -37,4 +37,16 @@ describe('shared auth footer', () => {
       wrapper.unmount()
     }
   })
+
+  it('公开设置尚未加载时仍立即显示默认 Logo，避免刷新认证页出现空白', () => {
+    appStore.publicSettingsLoaded = false
+    appStore.siteLogo = '/custom/brand-identity/logo.svg'
+
+    const wrapper = mount(AuthLayout)
+
+    expect(wrapper.get('img').attributes('src')).toBe('/custom/brand-identity/logo.svg')
+    expect(wrapper.text()).toContain('DaiGua')
+    wrapper.unmount()
+    appStore.publicSettingsLoaded = true
+  })
 })
