@@ -107,6 +107,7 @@ func (p *Provider) CreatePayment(ctx context.Context, req payment.CreatePaymentR
 	if returnURL == "" {
 		returnURL = strings.TrimSpace(p.config["returnUrl"])
 	}
+	returnURL = sanitizeReturnURL(returnURL)
 	params := map[string]string{
 		"pid":          p.config["pid"],
 		"money":        amount,
@@ -227,6 +228,28 @@ func normalizeAPIBase(value string) string {
 		}
 	}
 	return base
+}
+
+func sanitizeReturnURL(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return strings.SplitN(value, "?", 2)[0]
+	}
+
+	query := parsed.Query()
+	safeQuery := url.Values{}
+	if resumeToken := strings.TrimSpace(query.Get("resume_token")); resumeToken != "" {
+		safeQuery.Set("resume_token", resumeToken)
+	} else if orderID := strings.TrimSpace(query.Get("order_id")); orderID != "" {
+		safeQuery.Set("order_id", orderID)
+	}
+	parsed.RawQuery = safeQuery.Encode()
+	parsed.Fragment = ""
+	return parsed.String()
 }
 
 func (p *Provider) postForm(ctx context.Context, suffix string, params map[string]string) ([]byte, error) {

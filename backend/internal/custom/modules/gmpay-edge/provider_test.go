@@ -36,6 +36,54 @@ func TestCreatePaymentUsesGMPayEPayMAPI(t *testing.T) {
 	require.Equal(t, sign(valuesToStringMap(received), "secret"), received.Get("sign"))
 }
 
+func TestCreatePaymentSanitizesReturnURLForEPaySignature(t *testing.T) {
+	testCases := []struct {
+		name      string
+		returnURL string
+		wantQuery url.Values
+	}{
+		{
+			name:      "resume token takes precedence",
+			returnURL: "https://merchant.example/payment/result?order_id=42&out_trade_no=sub2_42&resume_token=resume-42&status=success",
+			wantQuery: url.Values{"resume_token": []string{"resume-42"}},
+		},
+		{
+			name:      "order id fallback",
+			returnURL: "https://merchant.example/payment/result?order_id=42&out_trade_no=sub2_42&status=success",
+			wantQuery: url.Values{"order_id": []string{"42"}},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var received url.Values
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.NoError(t, r.ParseForm())
+				received = r.Form
+				_, _ = w.Write([]byte(`{"code":1,"msg":"success","trade_no":"trade-1","payurl":"https://gmpay.example/checkout/1"}`))
+			}))
+			defer server.Close()
+
+			provider, err := New("1", map[string]string{
+				"pid": "1001", "apiSecret": "secret", "apiBase": server.URL,
+				"notifyUrl": "https://merchant.example/api/v1/payment/webhook/gmpay_edge",
+				"returnUrl": "https://merchant.example/payment/result",
+			})
+			require.NoError(t, err)
+
+			_, err = provider.CreatePayment(context.Background(), payment.CreatePaymentRequest{
+				OrderID: "sub2_42", Amount: "12.50", Subject: "Recharge", ReturnURL: tc.returnURL,
+			})
+			require.NoError(t, err)
+
+			parsedReturnURL, err := url.Parse(received.Get("return_url"))
+			require.NoError(t, err)
+			require.Equal(t, tc.wantQuery, parsedReturnURL.Query())
+			require.Equal(t, sign(valuesToStringMap(received), "secret"), received.Get("sign"))
+		})
+	}
+}
+
 func TestQueryOrderUsesSignedEpayQuery(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/payments/epay/v1/order/create-transaction/api.php", r.URL.Path)
