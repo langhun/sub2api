@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
 import { siteIdentityPlugin, normalizeSiteBranding } from './src/custom/modules/brand-identity/vite.mjs'
+import { rocketLoaderCompatibilityPlugin } from './build/rocket-loader'
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -89,6 +90,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       siteIdentityPlugin(),
+      rocketLoaderCompatibilityPlugin(),
       checker({
         vueTsc: true
       }),
