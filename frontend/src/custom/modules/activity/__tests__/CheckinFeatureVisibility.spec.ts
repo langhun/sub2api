@@ -113,6 +113,7 @@ describe('CheckinView feature visibility', () => {
     const wrapper = mountView()
     await flushPromises()
 
+    expect(wrapper.find('h1').exists()).toBe(false)
     expect(api.getBlindboxRecords).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('checkin.page.blindboxCount')
     expect(wrapper.text()).not.toContain('checkin.page.rarityBreakdown')

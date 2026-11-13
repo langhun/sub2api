@@ -22,9 +22,9 @@
       </div>
 
       <!-- Top Stats Row -->
-      <div class="grid grid-cols-2 gap-4" :class="blindboxEnabled ? 'sm:grid-cols-4' : 'sm:grid-cols-3'">
-        <div class="card p-4">
-          <div class="flex items-center gap-3">
+      <div class="grid grid-cols-2 gap-3 sm:gap-4" :class="blindboxEnabled ? 'sm:grid-cols-4' : 'sm:grid-cols-3'">
+        <div class="card p-3 sm:p-4">
+          <div class="flex items-center gap-2 sm:gap-3">
             <div class="rounded-xl bg-emerald-100 p-2.5 dark:bg-emerald-900/30">
               <svg class="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
@@ -36,8 +36,8 @@
             </div>
           </div>
         </div>
-        <div class="card p-4">
-          <div class="flex items-center gap-3">
+        <div class="card p-3 sm:p-4">
+          <div class="flex items-center gap-2 sm:gap-3">
             <div class="rounded-xl bg-amber-100 p-2.5 dark:bg-amber-900/30">
               <svg class="h-5 w-5 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z" />
@@ -50,8 +50,8 @@
             </div>
           </div>
         </div>
-        <div class="card p-4">
-          <div class="flex items-center gap-3">
+        <div class="card p-3 sm:p-4">
+          <div class="flex items-center gap-2 sm:gap-3">
             <div class="rounded-xl bg-blue-100 p-2.5 dark:bg-blue-900/30">
               <svg class="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
@@ -63,8 +63,8 @@
             </div>
           </div>
         </div>
-        <div v-if="blindboxEnabled" class="card p-4">
-          <div class="flex items-center gap-3">
+        <div v-if="blindboxEnabled" class="card p-3 sm:p-4">
+          <div class="flex items-center gap-2 sm:gap-3">
             <div class="rounded-xl bg-purple-100 p-2.5 dark:bg-purple-900/30">
               <svg class="h-5 w-5 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
@@ -80,7 +80,7 @@
 
       <!-- Checkin Action Card -->
       <div v-if="checkinStore.enabled" class="card overflow-hidden">
-        <div class="relative p-6">
+        <div class="relative p-4 sm:p-6">
           <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-start gap-4">
               <div class="rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 p-3.5 shadow-lg shadow-amber-200/50 dark:shadow-amber-900/30">
@@ -122,7 +122,7 @@
                 </svg>
                 <span class="font-semibold">{{ t('checkin.streakDays', { days: checkinStore.streakDays }) }}</span>
               </div>
-              <div class="flex flex-wrap gap-2">
+              <div class="flex w-full flex-wrap gap-2 sm:w-auto">
                 <template v-if="checkinStore.canCheckin">
                   <button v-if="checkinStore.normalEnabled" type="button" :disabled="checkinStore.loading" class="checkin-btn checkin-btn-normal" @click="submitNormal">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -161,7 +161,7 @@
       <LuckyCheckinDialog :show="showLuckModal" @close="showLuckModal = false" @success="handleLuckSuccess" />
 
       <!-- Check-in Calendar -->
-      <div v-if="calendarDays.length > 0" class="card p-6">
+      <div v-if="calendarDays.length > 0" class="card p-4 sm:p-6">
         <div class="mb-4 flex items-center gap-3">
           <div class="rounded-xl bg-emerald-100 p-2.5 dark:bg-emerald-900/30">
             <svg class="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
@@ -197,7 +197,7 @@
       <!-- Three Column: Today + Rarity + Blindbox Info -->
       <div class="grid grid-cols-1 gap-6" :class="blindboxEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-1'">
         <!-- Today's Check-in Result -->
-        <div class="card p-5">
+        <div class="card p-4 sm:p-5">
           <h4 class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">{{ t('checkin.page.todayResult') }}</h4>
           <div v-if="checkinStore.todayReward !== null && !checkinStore.canCheckin" class="space-y-3">
             <div class="flex items-center justify-between">
@@ -236,7 +236,7 @@
         </div>
 
         <!-- Rarity Breakdown -->
-        <div v-if="blindboxEnabled" class="card p-5">
+        <div v-if="blindboxEnabled" class="card p-4 sm:p-5">
           <h4 class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">{{ t('checkin.page.rarityBreakdown') }}</h4>
           <div v-if="blindboxRecords.length > 0" class="space-y-2.5">
             <div v-for="r in rarityBreakdown" :key="r.key" class="flex items-center gap-2.5">
@@ -253,7 +253,7 @@
         </div>
 
         <!-- Blindbox Trigger Info -->
-        <div v-if="blindboxEnabled" class="card p-5">
+        <div v-if="blindboxEnabled" class="card p-4 sm:p-5">
           <h4 class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">{{ t('checkin.page.blindboxInfo') }}</h4>
           <div v-if="checkinStore.status?.blindbox_enabled" class="space-y-2 text-xs text-gray-600 dark:text-gray-400">
             <div class="flex justify-between">
@@ -275,7 +275,7 @@
       </div>
 
       <!-- Blindbox History (full width) -->
-      <div v-if="blindboxEnabled" class="card p-6">
+      <div v-if="blindboxEnabled" class="card p-4 sm:p-6">
         <div class="mb-4 flex items-center justify-between">
           <div class="flex items-center gap-3">
             <div class="rounded-xl bg-purple-100 p-2.5 dark:bg-purple-900/30">

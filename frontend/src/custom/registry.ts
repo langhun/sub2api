@@ -41,6 +41,7 @@ import {
   hasCacheSample,
   latencyMetricForDisplay,
 } from './modules/channel-monitor-v2-active-probes/metricDisplay'
+import { sortChannelRows } from './modules/channel-monitor-v2-display/sortModelRows'
 import './payments'
 export {
   customPaymentDefinition,
@@ -201,6 +202,10 @@ export const customChannelMonitorV2SourceExtensions: readonly CustomChannelMonit
 export const customChannelMonitorV2MetricDisplay = {
   hasCacheSample,
   latencyMetricForDisplay,
+} as const
+
+export const customChannelMonitorV2RowOrdering = {
+  sortRows: sortChannelRows,
 } as const
 
 export const customSettingsPanels: readonly CustomSettingsPanel[] = [

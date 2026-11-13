@@ -487,6 +487,7 @@ import { isChannelMonitorThroughputHidden, isChannelMonitorUserRankingHidden } f
 import * as api from '@/api/channelMonitorV2'
 import {
   customChannelMonitorV2MetricDisplay,
+  customChannelMonitorV2RowOrdering,
   customChannelMonitorV2SourceExtensions,
 } from '@/custom/registry'
 import type {
@@ -678,10 +679,11 @@ const bootstrapPercent = computed(() => {
 const matrixRows = computed(() => {
   const items = matrix.value?.items || []
   // platform_group views should only show real groups, never bare platform placeholders.
-  if (matrixGroupBy.value === 'platform_group' || matrixGroupBy.value === 'platform_group_model') {
-    return items.filter((row) => row.group_id != null && Number(row.group_id) > 0)
-  }
-  return items
+  const visibleItems = matrixGroupBy.value === 'platform_group' || matrixGroupBy.value === 'platform_group_model'
+    ? items.filter((row) => row.group_id != null && Number(row.group_id) > 0)
+    : items
+  const platformOrder = dimensions.value.platforms.map((item) => item.value)
+  return customChannelMonitorV2RowOrdering.sortRows(visibleItems, platformOrder)
 })
 
 function csv(value: unknown) {

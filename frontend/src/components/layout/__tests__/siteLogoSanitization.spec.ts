@@ -13,6 +13,7 @@ describe('site_logo sanitization', () => {
   it('AppSidebar imports sanitizeUrl and applies it to siteLogo', () => {
     expect(sidebarSource).toContain("import { sanitizeUrl } from '@/utils/url'")
     expect(sidebarSource).toContain('sanitizeUrl(appStore.siteLogo')
+    expect(sidebarSource).not.toContain('v-if="settingsLoaded"')
   })
 
   it('HomeView applies sanitizeUrl to siteLogo', () => {
