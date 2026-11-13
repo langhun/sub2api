@@ -1509,6 +1509,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	defer func() {
 		var failoverErr *UpstreamFailoverError
 		if turn > 1 && errors.As(returnErr, &failoverErr) {
+			var currentTurnFailoverErr *openAIWSCurrentTurnFailoverError
+			if errors.As(returnErr, &currentTurnFailoverErr) && currentTurnFailoverErr != nil {
+				return
+			}
 			// Native ingress does not retain a complete conversation for account
 			// migration. A nil current-turn payload makes the handler close the
 			// client connection instead of replaying its original first message.
