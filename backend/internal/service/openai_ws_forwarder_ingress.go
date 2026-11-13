@@ -1244,7 +1244,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					)
 				}
 			}
-			if eventType == "response.failed" && smartRoutingActive && !wroteDownstream {
+			if eventType == "response.failed" && !wroteDownstream {
 				statusCode := openAIWSResponseFailedFailoverStatus(upstreamMessage)
 				if statusCode == http.StatusTooManyRequests {
 					errCode, errType, errMessage := parseOpenAIWSErrorEventFields(upstreamMessage)
@@ -1255,7 +1255,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					lease.MarkBroken()
 					return nil, s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, errMessage)
 				}
-				if statusCode >= http.StatusInternalServerError {
+				if statusCode >= http.StatusInternalServerError && smartRoutingActive {
 					errMessage := extractOpenAISSEErrorMessage(upstreamMessage)
 					if errMessage == "" {
 						errMessage = "OpenAI upstream returned a transient failed response"
@@ -1510,7 +1510,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		var failoverErr *UpstreamFailoverError
 		if turn > 1 && errors.As(returnErr, &failoverErr) {
 			var currentTurnFailoverErr *openAIWSCurrentTurnFailoverError
-			if errors.As(returnErr, &currentTurnFailoverErr) && currentTurnFailoverErr != nil {
+			if errors.As(returnErr, &currentTurnFailoverErr) &&
+				currentTurnFailoverErr != nil &&
+				len(currentTurnFailoverErr.retryPayload) > 0 &&
+				failoverErr.Reason == GatewayFailureReason("openai_ws_read_event") {
 				return
 			}
 			// Native ingress does not retain a complete conversation for account
