@@ -3,8 +3,10 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import RegistrationRiskView from '../RegistrationRiskAdminView.vue'
 
-const { list, lock, unlock, searchUser, manualBlock, manualUnblock, showError } = vi.hoisted(() => ({
+const { list, listGroups, groupActions, lock, unlock, searchUser, manualBlock, manualUnblock, showError } = vi.hoisted(() => ({
   list: vi.fn(),
+  listGroups: vi.fn(),
+  groupActions: vi.fn(),
   lock: vi.fn(),
   unlock: vi.fn(),
   searchUser: vi.fn(),
@@ -16,6 +18,8 @@ const { list, lock, unlock, searchUser, manualBlock, manualUnblock, showError } 
 vi.mock('../admin-api', () => ({
   default: {
     list,
+    listGroups,
+    groupActions,
     lock,
     unlock,
     searchUser,
@@ -75,6 +79,21 @@ describe('admin RegistrationRiskView', () => {
   beforeEach(() => {
     list.mockReset()
     list.mockResolvedValue({ items: [] })
+    listGroups.mockReset()
+    listGroups.mockImplementation(async (_limit = 25, offset = 0) => {
+      const response = await list(100, offset)
+      const items = response.items || []
+      const groups = items.map((item: any) => ({
+        group_id: `test-${item.user_id}`,
+        members: [item],
+        evidence: [],
+        member_count: 1,
+        partial: false,
+        strongest_category: 'none',
+      }))
+      return { groups, has_more: Boolean(response.has_more), partial: false, snapshot_at: '' }
+    })
+    groupActions.mockReset().mockResolvedValue({ results: [] })
     lock.mockReset()
     unlock.mockReset()
     searchUser.mockReset()
@@ -143,6 +162,56 @@ describe('admin RegistrationRiskView', () => {
     expect(wrapper.text()).toContain('duplicate@example.com')
   })
 
+  it('renders associated accounts once and requires explicit scoped confirmation for group actions', async () => {
+    listGroups.mockResolvedValueOnce({
+      groups: [{
+        group_id: 'opaque-group',
+        member_count: 2,
+        partial: false,
+        strongest_category: 'exact',
+        members: [observation(201), observation(202)],
+        evidence: [{
+          source_user_id: 201,
+          target_user_id: 202,
+          type: 'exact_fingerprint',
+          category: 'exact',
+          observation: 'same technical marker',
+          caveat: 'not proof of identity',
+        }],
+      }],
+      has_more: false,
+      partial: false,
+      snapshot_at: '2026-11-13T09:00:00Z',
+    })
+    groupActions.mockResolvedValueOnce({
+      results: [{ user_id: 201, ok: true }, { user_id: 202, ok: false, error: 'failed' }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-risk-row="201"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-risk-row="202"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('admin.registrationRisk.evidenceText.exact_fingerprint.observation')
+
+    await wrapper.find('[data-risk-row="201"] input[type="checkbox"]').setValue(true)
+    await wrapper.find('[data-risk-row="202"] input[type="checkbox"]').setValue(true)
+    await wrapper.find('input[type="checkbox"][value="lock"]').setValue(true)
+    await wrapper.find('[data-risk-group="opaque-group"] textarea').setValue('reviewed shared evidence')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.reviewGroupAction')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="risk-group-confirm"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('#201')
+    expect(wrapper.text()).toContain('#202')
+    await wrapper.find('[data-test="risk-group-confirm"]').trigger('click')
+    await flushPromises()
+    expect(groupActions).toHaveBeenCalledWith(expect.objectContaining({
+      group_id: 'opaque-group',
+      user_ids: [201, 202],
+      actions: ['lock'],
+      reason: 'reviewed shared evidence',
+    }))
+  })
+
   it('supports older responses without evidence', async () => {
     list.mockResolvedValue({
       items: [{
@@ -182,7 +251,7 @@ describe('admin RegistrationRiskView', () => {
 
     expect(wrapper.text()).toContain('admin.registrationRisk.observe')
     expect(wrapper.find('[data-test="risk-details-44"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="risk-lock-44"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="risk-lock-44"]').exists()).toBe(true)
     await wrapper.find('[data-test="risk-details-44"]').trigger('click')
     expect(wrapper.find('[data-test="risk-lock-detail-44"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="risk-allow-detail-44"]').exists()).toBe(true)
@@ -375,18 +444,16 @@ describe('admin RegistrationRiskView', () => {
     expect(reviewContext[0].text()).toContain('admin.registrationRisk.relationExplanations.shared_checkin_ip_ua')
   })
 
-  it('uses the same high-risk emphasis on mobile rows as on desktop rows', async () => {
+  it('shows high-risk account status once inside its association group', async () => {
     list.mockResolvedValue({
       items: [{ ...observation(78), action: 'high' }],
     })
     const wrapper = mountView()
     await flushPromises()
 
-    const desktopRow = wrapper.find('tr[data-risk-row="78"]')
-    const mobileRow = wrapper.find('article[data-risk-row="78"]')
-    expect(desktopRow.classes()).toContain('border-l-red-400')
-    expect(mobileRow.classes()).toContain('border-l-red-400')
-    expect(mobileRow.classes()).not.toContain('border-l-amber-400')
+    const rows = wrapper.findAll('[data-risk-row="78"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('admin.registrationRisk.high')
   })
 
   it('does not infer payment state for event-only observations', async () => {
@@ -575,7 +642,7 @@ describe('admin RegistrationRiskView', () => {
     await more().trigger('click')
     await flushPromises()
     expect(list).toHaveBeenNthCalledWith(2, 100, 2)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.findAll('[data-risk-row]')).toHaveLength(3)
     await more().trigger('click')
     await flushPromises()
     expect(list).toHaveBeenNthCalledWith(3, 100, 4)
@@ -592,11 +659,11 @@ describe('admin RegistrationRiskView', () => {
     await more().trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('List unavailable')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.findAll('[data-risk-row]')).toHaveLength(1)
     await more().trigger('click')
     await flushPromises()
     expect(list).toHaveBeenNthCalledWith(3, 100, 1)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.findAll('[data-risk-row]')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('List unavailable')
   })
 
@@ -611,13 +678,13 @@ describe('admin RegistrationRiskView', () => {
     await more().trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="risk-retry"]').exists()).toBe(true)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.findAll('[data-risk-row]')).toHaveLength(1)
 
     await wrapper.find('[data-test="risk-retry"]').trigger('click')
     await flushPromises()
 
     expect(list).toHaveBeenNthCalledWith(3, 100, 1)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.findAll('[data-risk-row]')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('List unavailable')
   })
 
@@ -651,18 +718,18 @@ describe('admin RegistrationRiskView', () => {
     await confirm().trigger('click')
     expect(lock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('admin.registrationRisk.reasonRequired')
-    await wrapper.find('textarea').setValue(' reviewed duplicate ')
+    await wrapper.find('#registration-risk-reason').setValue(' reviewed duplicate ')
     await confirm().trigger('click')
     await flushPromises()
     expect(showError).toHaveBeenCalledWith('Audit unavailable')
     expect(wrapper.find('textarea').exists()).toBe(true)
-    expect(wrapper.find('tbody tr').text()).toContain('admin.registrationRisk.observe')
+    expect(wrapper.find('[data-risk-row="44"]').text()).toContain('admin.registrationRisk.observe')
     await confirm().trigger('click')
     await flushPromises()
     expect(lock).toHaveBeenLastCalledWith(44, 'reviewed duplicate')
-    expect(wrapper.find('textarea').exists()).toBe(false)
-    expect(wrapper.find('tbody tr').text()).toContain('admin.registrationRisk.manualLock')
-    expect(wrapper.find('[data-risk-row="44"]').findAll('button')).toHaveLength(1)
+    expect(wrapper.find('#registration-risk-reason').exists()).toBe(false)
+    expect(wrapper.find('[data-risk-row="44"]').text()).toContain('admin.registrationRisk.manualLock')
+    expect(wrapper.find('[data-risk-row="44"]').findAll('button')).toHaveLength(2)
   })
 
   it('allows an observation directly without first locking the account', async () => {
@@ -673,7 +740,7 @@ describe('admin RegistrationRiskView', () => {
     await flushPromises()
     await wrapper.find('[data-test="risk-details-44"]').trigger('click')
     await wrapper.find('[data-test="risk-allow-detail-44"]').trigger('click')
-    await wrapper.find('textarea').setValue('verified legitimate customer')
+    await wrapper.find('#registration-risk-reason').setValue('verified legitimate customer')
     await wrapper.findAll('button').find(button => button.text() === 'admin.registrationRisk.confirm')!.trigger('click')
     await flushPromises()
     expect(unlock).toHaveBeenCalledWith(44, 'verified legitimate customer')

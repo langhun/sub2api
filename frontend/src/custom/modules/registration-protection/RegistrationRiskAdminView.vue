@@ -53,6 +53,133 @@
 
       <section v-if="activeView === 'queue'" data-testid="risk-queue" class="space-y-4">
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div class="rounded border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.groupCount') }}</p>
+            <p class="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{{ groups.length }}</p>
+          </div>
+          <div class="rounded border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.relatedGroups') }}</p>
+            <p class="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{{ groups.filter(group => group.member_count > 1).length }}</p>
+          </div>
+          <div class="rounded border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.exactGroups') }}</p>
+            <p class="mt-1 text-xl font-semibold text-red-600 dark:text-red-400">{{ groups.filter(group => group.strongest_category === 'exact').length }}</p>
+          </div>
+          <div class="rounded border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.snapshotAt') }}</p>
+            <p class="mt-1 text-sm font-medium text-gray-900 dark:text-white">{{ snapshotAt ? formatDate(snapshotAt) : '-' }}</p>
+          </div>
+        </div>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.groupSummaryScope') }}</p>
+        <p v-if="snapshotPartial" class="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+          {{ t('admin.registrationRisk.partialSnapshot') }}
+        </p>
+        <div class="flex items-center gap-2">
+          <input v-model.trim="groupSearch" type="search" class="input max-w-sm" :placeholder="t('admin.registrationRisk.groupSearch')" />
+          <select v-model="groupCategoryFilter" class="input w-auto">
+            <option value="">{{ t('admin.registrationRisk.allEvidence') }}</option>
+            <option value="exact">{{ t('admin.registrationRisk.evidenceCategory.exact') }}</option>
+            <option value="corroborated">{{ t('admin.registrationRisk.evidenceCategory.corroborated') }}</option>
+            <option value="association">{{ t('admin.registrationRisk.evidenceCategory.association') }}</option>
+            <option value="temporal">{{ t('admin.registrationRisk.evidenceCategory.temporal') }}</option>
+          </select>
+          <label class="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <input v-model="onlyPending" type="checkbox" data-test="risk-filter-pending" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
+            {{ t('admin.registrationRisk.filterPending') }}
+          </label>
+          <span class="ml-auto text-xs text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.associationNotice') }}</span>
+          <HelpTooltip
+            data-test="risk-snapshot-help"
+            :aria-label="t('admin.registrationRisk.snapshotCaveat')"
+            :content="t('admin.registrationRisk.snapshotCaveat')"
+            width-class="w-80"
+          >
+            <template #trigger><span aria-hidden="true" class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-400 text-[10px]">?</span></template>
+          </HelpTooltip>
+        </div>
+        <div v-if="loading" class="py-12 text-center text-sm text-gray-500">{{ t('admin.registrationRisk.loading') }}</div>
+        <div v-else-if="errorMessage && groups.length === 0" class="py-12 text-center text-sm text-red-600">
+          <p>{{ t('admin.registrationRisk.loadFailed') }}</p>
+          <button type="button" data-test="risk-retry-empty" class="btn btn-secondary mt-3" @click="retryLoad">{{ t('admin.registrationRisk.retry') }}</button>
+        </div>
+        <div v-else-if="visibleGroups.length === 0" class="py-12 text-center text-sm text-gray-500">{{ groups.length ? (hasMore ? t('admin.registrationRisk.filterEmptyPage') : t('admin.registrationRisk.filterEmptyComplete')) : t('admin.registrationRisk.empty') }}</div>
+        <div v-else class="divide-y divide-gray-200 border-y border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+          <article v-for="group in visibleGroups" :key="group.group_id" class="py-4" :data-risk-group="group.group_id">
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 class="font-semibold text-gray-900 dark:text-white">{{ t('admin.registrationRisk.groupHeading') }} · {{ group.member_count }} {{ t('admin.registrationRisk.accounts') }}</h2>
+              <span class="rounded bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-200">{{ categoryLabel(group.strongest_category) }}</span>
+              <span v-if="group.partial" class="rounded bg-amber-100 px-2 py-1 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">{{ t('admin.registrationRisk.partialGroup') }}</span>
+              <span class="ml-auto text-xs text-gray-500">{{ group.latest_evidence_at ? formatDate(group.latest_evidence_at) : t('admin.registrationRisk.noRecentClue') }}</span>
+            </header>
+            <div class="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+              <div>
+                <ul class="divide-y divide-gray-100 border-y border-gray-100 dark:divide-dark-700 dark:border-dark-700">
+                  <li v-for="member in group.members" :key="member.user_id" :data-risk-row="member.user_id" class="flex flex-wrap items-center gap-3 py-3" :class="rowEmphasisClass(member)">
+                    <input
+                      :checked="(selectedMembers[group.group_id] || []).includes(member.user_id)"
+                      type="checkbox"
+                      :disabled="group.partial"
+                      :aria-label="`${t('admin.registrationRisk.selectAccount')} #${member.user_id}`"
+                      class="h-4 w-4 rounded border-gray-300 text-primary-600"
+                      @change="toggleGroupMember(group, member.user_id, $event)"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <p class="font-medium text-gray-900 dark:text-white">#{{ member.user_id }} <span class="font-normal text-gray-600 dark:text-gray-300">{{ member.email || '-' }}</span></p>
+                      <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ reviewStatusLabel(member) }}<template v-if="!member.event_only && member.score > 0"> · {{ t('admin.registrationRisk.score') }} {{ member.score }}</template><template v-if="member.manual_checkin_blocked"> · {{ t('admin.registrationRisk.manualCheckinBlocked') }}</template><template v-if="hasPolicyAction(member)"> · {{ t('admin.registrationRisk.riskPolicyActionRecord') }}: {{ policyRestrictionDetail(member) }}</template></p>
+                      <div class="mt-1 flex flex-wrap gap-1">
+                        <span v-for="signal in signalEntries(member)" :key="signal" class="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700 dark:bg-dark-700 dark:text-gray-200">{{ signalBadgeLabel(member, signal) }}</span>
+                      </div>
+                    </div>
+                    <button type="button" :data-test="`risk-details-${member.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" @click="openDetails(member)">
+                      <Icon name="eye" size="sm" class="mr-1" />{{ t('admin.registrationRisk.details') }}
+                    </button>
+                    <button v-if="member.event_only" type="button" :data-test="`risk-review-checkin-${member.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" @click="openEventOnlyCheckinReview(member)">{{ t('admin.registrationRisk.reviewCheckin') }}</button>
+                    <div class="flex w-full justify-end gap-2">
+                      <button v-if="!member.event_only && member.action !== 'manual_lock'" type="button" :data-test="`risk-lock-${member.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" @click="openOverride(member, 'lock')">{{ t('admin.registrationRisk.lock') }}</button>
+                      <button v-if="!member.event_only && member.action !== 'manual_unlock'" type="button" :data-test="`risk-allow-${member.user_id}`" class="btn btn-secondary px-3 py-1.5 text-xs" @click="openOverride(member, 'unlock')">{{ t('admin.registrationRisk.unlock') }}</button>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.registrationRisk.groupEvidence') }}</h3>
+                <ul v-if="group.evidence.length" class="mt-2 space-y-2">
+                  <li v-for="(edge, index) in group.evidence" :key="`${edge.source_user_id}-${edge.target_user_id}-${edge.type}-${index}`" class="border-l-2 border-gray-300 pl-3 text-sm dark:border-dark-600">
+                    <p class="font-medium text-gray-800 dark:text-gray-200">{{ t('admin.registrationRisk.accountPair', { first: edge.source_user_id, second: edge.target_user_id }) }} · {{ categoryLabel(edge.category) }}</p>
+                    <p class="mt-1 text-gray-600 dark:text-gray-300">{{ groupEvidenceText(edge, 'observation') }}<template v-if="edge.shared_days"> ({{ edge.shared_days }} {{ t('admin.registrationRisk.sharedDays') }})</template></p>
+                    <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">{{ groupEvidenceText(edge, 'caveat') }}</p>
+                    <p v-if="edge.observed_at" class="mt-1 text-xs text-gray-500">{{ t('admin.registrationRisk.lastShared') }}: {{ formatDate(edge.observed_at) }}</p>
+                  </li>
+                </ul>
+                <p v-else class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.singletonGroup') }}</p>
+                <div class="mt-4 border-t border-gray-200 pt-3 dark:border-dark-700">
+                  <p class="text-sm font-medium text-gray-800 dark:text-gray-200">{{ t('admin.registrationRisk.groupAction') }}</p>
+                  <p class="mt-1 text-xs text-gray-500">{{ t('admin.registrationRisk.selectedCount', { count: (selectedMembers[group.group_id] || []).length }) }}</p>
+                  <div class="mt-2 flex flex-wrap gap-4 text-sm">
+                    <label class="inline-flex items-center gap-2"><input type="checkbox" value="lock" :checked="(bulkActions[group.group_id] || []).includes('lock')" :disabled="group.partial || groupHasSelectedEventOnly(group)" class="h-4 w-4 rounded border-gray-300 text-primary-600" @change="toggleGroupAction(group.group_id, 'lock', $event)" />{{ t('admin.registrationRisk.lock') }}</label>
+                    <label class="inline-flex items-center gap-2"><input type="checkbox" value="checkin_block" :checked="(bulkActions[group.group_id] || []).includes('checkin_block')" :disabled="group.partial" class="h-4 w-4 rounded border-gray-300 text-primary-600" @change="toggleGroupAction(group.group_id, 'checkin_block', $event)" />{{ t('admin.registrationRisk.manualCheckinBlock') }}</label>
+                  </div>
+                  <textarea v-model="bulkReasons[group.group_id]" class="input mt-2 min-h-16 w-full" :placeholder="t('admin.registrationRisk.reasonPlaceholder')" maxlength="500" />
+                  <button type="button" class="btn btn-primary mt-2" :disabled="saving || group.partial || !(selectedMembers[group.group_id] || []).length || !(bulkActions[group.group_id] || []).length || !bulkReasons[group.group_id]?.trim()" @click="prepareGroupAction(group)">
+                    {{ t('admin.registrationRisk.reviewGroupAction') }}
+                  </button>
+                  <ul v-if="groupResults[group.group_id]?.length" class="mt-2 space-y-1 text-xs">
+                    <li v-for="result in groupResults[group.group_id]" :key="result.user_id" :class="result.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'">
+                      #{{ result.user_id }} · {{ result.ok ? t('admin.registrationRisk.actionSuccess') : result.error }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div v-if="hasMore && !loading" class="flex justify-center">
+          <button type="button" class="btn btn-secondary" :disabled="loadingMore || saving" @click="load(true)">{{ t('admin.registrationRisk.loadMore') }}</button>
+        </div>
+      </section>
+
+      <section v-if="false" data-testid="legacy-risk-queue" class="space-y-4">
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div class="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800">
             <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.loadedRecords') }}</p>
             <p class="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{{ queueSummary.loaded }}</p>
@@ -212,7 +339,7 @@
         </div>
       </section>
 
-      <section v-else data-testid="manual-checkin-view" class="space-y-4">
+      <section v-if="activeView === 'manual'" data-testid="manual-checkin-view" class="space-y-4">
         <div class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800 sm:p-5">
           <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.registrationRisk.manualCheckinTitle') }}</h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.manualCheckinDescription') }}</p>
@@ -407,6 +534,21 @@
         </div>
       </template>
     </BaseDialog>
+    <BaseDialog :show="groupConfirm.show" :title="t('admin.registrationRisk.groupConfirmTitle')" width="normal" @close="groupConfirm.show = false">
+      <div v-if="groupConfirm.group" class="space-y-3 text-sm text-gray-700 dark:text-gray-300">
+        <p>{{ t('admin.registrationRisk.groupConfirmHint', { count: groupConfirm.userIDs.length, actions: groupConfirm.actions.map(action => action === 'lock' ? t('admin.registrationRisk.lock') : t('admin.registrationRisk.manualCheckinBlocked')).join('、') }) }}</p>
+        <ul class="max-h-48 divide-y divide-gray-100 overflow-auto border-y border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+          <li v-for="member in groupConfirm.group.members.filter(item => groupConfirm.userIDs.includes(item.user_id))" :key="member.user_id" class="py-2">#{{ member.user_id }} {{ member.email }}</li>
+        </ul>
+        <p class="text-xs text-gray-500">{{ t('admin.registrationRisk.reason') }}: {{ groupConfirm.reason }}</p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button type="button" class="btn btn-secondary" :disabled="saving" @click="groupConfirm.show = false">{{ t('admin.registrationRisk.cancel') }}</button>
+          <button type="button" class="btn btn-primary" :disabled="saving" data-test="risk-group-confirm" @click="submitGroupAction">{{ saving ? t('common.saving') : t('admin.registrationRisk.confirm') }}</button>
+        </div>
+      </template>
+    </BaseDialog>
   </AppLayout>
 </template>
 
@@ -414,7 +556,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import registrationRiskAPI from './admin-api'
-import type { RegistrationRiskItem } from './admin-api'
+import type { RegistrationRiskGroup, RegistrationRiskItem, RegistrationRiskGroupActionResponse } from './admin-api'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -428,6 +570,22 @@ const appStore = useAppStore()
 const activeView = ref<RiskView>('queue')
 const onlyPending = ref(false)
 const items = ref<RegistrationRiskItem[]>([])
+const groups = ref<RegistrationRiskGroup[]>([])
+const selectedMembers = reactive<Record<string, number[]>>({})
+const bulkActions = reactive<Record<string, ('lock' | 'checkin_block')[]>>({})
+const bulkReasons = reactive<Record<string, string>>({})
+const groupResults = reactive<Record<string, RegistrationRiskGroupActionResponse['results']>>({})
+const snapshotAt = ref('')
+const snapshotPartial = ref(false)
+const groupSearch = ref('')
+const groupCategoryFilter = ref('')
+const groupConfirm = reactive<{
+  show: boolean
+  group: RegistrationRiskGroup | null
+  userIDs: number[]
+  actions: ('lock' | 'checkin_block')[]
+  reason: string
+}>({ show: false, group: null, userIDs: [], actions: [], reason: '' })
 const loading = ref(false)
 const loadingMore = ref(false)
 const hasMore = ref(false)
@@ -458,6 +616,14 @@ const queueSummary = computed(() => ({
   high: items.value.filter(item => item.action === 'high').length,
   manual: items.value.filter(item => hasPolicyAction(item) || item.manual_checkin_blocked).length,
   eventOnly: items.value.filter(item => item.event_only).length,
+}))
+
+const visibleGroups = computed(() => groups.value.filter(group => {
+  if (onlyPending.value && !group.members.some(needsAttention)) return false
+  if (groupCategoryFilter.value && group.strongest_category !== groupCategoryFilter.value) return false
+  const query = groupSearch.value.toLocaleLowerCase()
+  if (query && !group.members.some(member => String(member.user_id).includes(query) || member.email.toLocaleLowerCase().includes(query))) return false
+  return true
 }))
 
 // Rows that need a human decision get visual emphasis; observation-only rows
@@ -494,12 +660,15 @@ async function load(append = false) {
   errorMessage.value = ''
   try {
     const offset = append ? nextOffset.value : 0
-    const response = await registrationRiskAPI.list(100, offset)
-    const nextItems = response.items || []
-    items.value = append
-      ? [...new Map([...items.value, ...nextItems].map(item => [item.user_id, item])).values()]
-      : nextItems
-    nextOffset.value = offset + nextItems.length
+    const response = await registrationRiskAPI.listGroups(25, offset)
+    const nextGroups = response.groups || []
+    groups.value = append
+      ? [...new Map([...groups.value, ...nextGroups].map(group => [group.group_id, group])).values()]
+      : nextGroups
+    items.value = groups.value.flatMap(group => group.members)
+    snapshotAt.value = response.snapshot_at || ''
+    snapshotPartial.value = Boolean(response.partial)
+    nextOffset.value = offset + nextGroups.length
     hasMore.value = response.has_more ?? false
     failedAppend.value = false
   } catch (error: any) {
@@ -508,6 +677,73 @@ async function load(append = false) {
   } finally {
     loading.value = false
     loadingMore.value = false
+  }
+}
+
+function categoryLabel(category: string) {
+  const key = `admin.registrationRisk.evidenceCategory.${category}`
+  return te(key) ? t(key) : category
+}
+
+function groupEvidenceText(edge: RegistrationRiskGroup['evidence'][number], field: 'observation' | 'caveat') {
+  const key = `admin.registrationRisk.evidenceText.${edge.type}.${field}`
+  return te(key) ? t(key) : edge[field]
+}
+
+function toggleGroupMember(group: RegistrationRiskGroup, userID: number, event: Event) {
+  const groupID = group.group_id
+  const checked = (event.target as HTMLInputElement).checked
+  const current = new Set(selectedMembers[groupID] || [])
+  if (checked) current.add(userID)
+  else current.delete(userID)
+  selectedMembers[groupID] = [...current]
+  if (groupHasSelectedEventOnly(group) && bulkActions[groupID]?.includes('lock')) {
+    bulkActions[groupID] = bulkActions[groupID].filter(action => action !== 'lock')
+  }
+}
+
+function toggleGroupAction(groupID: string, action: 'lock' | 'checkin_block', event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  const current = new Set(bulkActions[groupID] || [])
+  if (checked) current.add(action)
+  else current.delete(action)
+  bulkActions[groupID] = [...current]
+}
+
+function groupHasSelectedEventOnly(group: RegistrationRiskGroup) {
+  const selected = new Set(selectedMembers[group.group_id] || [])
+  return group.members.some(member => selected.has(member.user_id) && member.event_only)
+}
+
+function prepareGroupAction(group: RegistrationRiskGroup) {
+  groupConfirm.group = group
+  groupConfirm.userIDs = [...(selectedMembers[group.group_id] || [])]
+  groupConfirm.actions = [...(bulkActions[group.group_id] || [])]
+  groupConfirm.reason = bulkReasons[group.group_id]?.trim() || ''
+  groupConfirm.show = groupConfirm.userIDs.length > 0 && groupConfirm.actions.length > 0 && Boolean(groupConfirm.reason)
+}
+
+async function submitGroupAction() {
+  if (!groupConfirm.group || saving.value) return
+  saving.value = true
+  const group = groupConfirm.group
+  try {
+    const response = await registrationRiskAPI.groupActions({
+      group_id: group.group_id,
+      user_ids: [...groupConfirm.userIDs],
+      actions: [...groupConfirm.actions],
+      reason: groupConfirm.reason,
+      request_id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    })
+    groupResults[group.group_id] = response.results || []
+    groupConfirm.show = false
+    selectedMembers[group.group_id] = []
+    appStore.showSuccess(t('admin.registrationRisk.groupActionSubmitted'))
+    await load()
+  } catch (error: any) {
+    appStore.showError(error?.message || t('admin.registrationRisk.operationFailed'))
+  } finally {
+    saving.value = false
   }
 }
 

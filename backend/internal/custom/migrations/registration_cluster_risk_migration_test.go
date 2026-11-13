@@ -47,3 +47,25 @@ func TestManualCheckinBlockMigrationAddsIndependentAuditedRestriction(t *testing
 		t.Fatal("manual check-in migration must preserve existing data")
 	}
 }
+
+func TestRegistrationRiskGroupReviewMigrationAddsAuditAndIdempotency(t *testing.T) {
+	content, err := files.ReadFile("026_registration_risk_group_review.sql")
+	if err != nil {
+		t.Fatalf("read group review migration: %v", err)
+	}
+	sql := string(content)
+	for _, expected := range []string{
+		"ADD COLUMN IF NOT EXISTS group_id",
+		"ADD COLUMN IF NOT EXISTS request_id",
+		"custom_registration_risk_group_requests",
+		"payload_hash TEXT NOT NULL",
+		"response JSONB",
+	} {
+		if !strings.Contains(sql, expected) {
+			t.Fatalf("group review migration missing %q", expected)
+		}
+	}
+	if strings.Contains(sql, "DROP TABLE") || strings.Contains(sql, "TRUNCATE") {
+		t.Fatal("group review migration must preserve existing data")
+	}
+}

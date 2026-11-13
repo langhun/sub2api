@@ -65,6 +65,48 @@ export interface RegistrationRiskListResponse {
   has_more?: boolean
 }
 
+export interface RegistrationRiskGroupEvidence {
+  source_user_id: number
+  target_user_id: number
+  type: string
+  category: 'exact' | 'corroborated' | 'association' | 'temporal'
+  observed_at?: string
+  shared_days?: number
+  observation: string
+  caveat: string
+}
+
+export interface RegistrationRiskGroup {
+  group_id: string
+  members: RegistrationRiskItem[]
+  evidence: RegistrationRiskGroupEvidence[]
+  member_count: number
+  partial: boolean
+  strongest_category: string
+  latest_evidence_at?: string | null
+}
+
+export interface RegistrationRiskGroupPage {
+  groups: RegistrationRiskGroup[]
+  has_more: boolean
+  partial: boolean
+  snapshot_at: string
+}
+
+export interface RegistrationRiskGroupActionRequest {
+  group_id: string
+  user_ids: number[]
+  actions: ('lock' | 'checkin_block')[]
+  reason: string
+  request_id: string
+}
+
+export interface RegistrationRiskGroupActionResponse {
+  group_id: string
+  idempotent?: boolean
+  results: { user_id: number; ok: boolean; error?: string }[]
+}
+
 export interface RegistrationRiskOverrideResponse {
   user_id: number
   action: RegistrationRiskAction | string
@@ -74,6 +116,23 @@ export async function listRegistrationRisk(limit = 100, offset = 0): Promise<Reg
   const { data } = await apiClient.get<RegistrationRiskListResponse>('/custom/admin/registration-risk', {
     params: { limit, ...(offset > 0 ? { offset } : {}) },
   })
+  return data
+}
+
+export async function listRegistrationRiskGroups(limit = 25, offset = 0): Promise<RegistrationRiskGroupPage> {
+  const { data } = await apiClient.get<RegistrationRiskGroupPage>('/custom/admin/registration-risk/groups', {
+    params: { limit, ...(offset > 0 ? { offset } : {}) },
+  })
+  return data
+}
+
+export async function applyRegistrationRiskGroupActions(
+  request: RegistrationRiskGroupActionRequest,
+): Promise<RegistrationRiskGroupActionResponse> {
+  const { data } = await apiClient.post<RegistrationRiskGroupActionResponse>(
+    '/custom/admin/registration-risk/groups/actions',
+    request,
+  )
   return data
 }
 
@@ -118,6 +177,8 @@ export async function manualUnblockCheckin(userID: number, reason: string): Prom
 
 const registrationRiskAPI = {
   list: listRegistrationRisk,
+  listGroups: listRegistrationRiskGroups,
+  groupActions: applyRegistrationRiskGroupActions,
   unlock: unlockRegistrationRisk,
   lock: lockRegistrationRisk,
   searchUser: searchRegistrationRiskUser,

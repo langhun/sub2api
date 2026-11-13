@@ -198,6 +198,66 @@ func TestRiskListRejectsInvalidOffset(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestRiskGroupListBuildsCompleteGroupsBeforePagination(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(maxRiskGroupCandidates+1, 0).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(11, "one@example.com", 0, "none", `[]`, nil, false, false, "", `[{"user_id":12,"email":"two@example.com","signal_types":["exact_fingerprint"]}]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`).
+			AddRow(12, "two@example.com", 0, "none", `[]`, nil, false, false, "", `[{"user_id":11,"email":"one@example.com","signal_types":["exact_fingerprint"]}]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`).
+			AddRow(13, "solo@example.com", 0, "none", `[]`, nil, false, false, "", `[]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`))
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/groups?limit=2", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var response struct {
+		Groups  []riskGroup `json:"groups"`
+		HasMore bool        `json:"has_more"`
+		Partial bool        `json:"partial"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Len(t, response.Groups, 2)
+	require.False(t, response.HasMore)
+	require.False(t, response.Partial)
+	var related riskGroup
+	for _, group := range response.Groups {
+		if group.MemberCount == 2 {
+			related = group
+			break
+		}
+	}
+	require.Len(t, related.Members, 2)
+	require.Equal(t, "exact", related.StrongestCategory)
+	require.NotContains(t, rec.Body.String(), strings.Repeat("a", 64))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskGroupActionRejectsMissingScopeWithoutWrites(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/groups/actions", strings.NewReader(
+		`{"group_id":"opaque","user_ids":[1],"actions":["lock"],"reason":"review"}`,
+	)))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskGroupsMarkSampledEvidenceIncomplete(t *testing.T) {
+	items := make([]riskListItem, 2)
+	items[0] = riskListItem{
+		UserID:          1,
+		RelatedAccounts: []riskRelatedAccount{{UserID: 3, SignalTypes: []string{"network_ua_cluster"}}},
+	}
+	items[1] = riskListItem{UserID: 2}
+	require.True(t, riskItemsPartial(items))
+
+	items[0].RelatedAccounts = nil
+	for i := 0; i < 50; i++ {
+		items[0].RelatedAccounts = append(items[0].RelatedAccounts, riskRelatedAccount{UserID: int64(i + 3)})
+	}
+	require.True(t, riskItemsPartial(items))
+}
+
 func TestRiskOverrideRequiresDurableAudit(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, action string

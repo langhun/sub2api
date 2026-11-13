@@ -1,13 +1,16 @@
 package registrationprotection
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -28,6 +31,8 @@ func (m *Module) RegisterRoutes(admin *gin.RouterGroup) {
 	}
 	group := admin.Group("/registration-risk")
 	group.GET("", m.list)
+	group.GET("/groups", m.listGroups)
+	group.POST("/groups/actions", m.groupActions)
 	group.GET("/search", m.searchUser)
 	group.POST("/manual-checkin-block", m.manualCheckinBlock)
 	group.POST("/:user_id/manual-checkin-unblock", m.removeManualCheckinBlock)
@@ -75,6 +80,186 @@ type riskEvidence struct {
 	Detail string `json:"detail"`
 }
 
+type riskGroupActionRequest struct {
+	GroupID   string   `json:"group_id"`
+	UserIDs   []int64  `json:"user_ids"`
+	Actions   []string `json:"actions"`
+	Reason    string   `json:"reason"`
+	RequestID string   `json:"request_id"`
+}
+
+type riskGroupActionResult struct {
+	UserID int64  `json:"user_id"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+}
+
+func (m *Module) groupActions(c *gin.Context) {
+	if m == nil || m.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "registration risk store unavailable"})
+		return
+	}
+	var request riskGroupActionRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	request.GroupID = strings.TrimSpace(request.GroupID)
+	request.Reason = strings.TrimSpace(request.Reason)
+	request.RequestID = strings.TrimSpace(request.RequestID)
+	if request.GroupID == "" || len(request.UserIDs) == 0 || len(request.UserIDs) > 100 || request.Reason == "" || utf8.RuneCountInString(request.Reason) > 500 || request.RequestID == "" || utf8.RuneCountInString(request.RequestID) > 120 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "group_id, user_ids, reason and request_id are required"})
+		return
+	}
+	allowed := map[string]bool{"lock": true, "checkin_block": true}
+	seenActions := make(map[string]bool, len(request.Actions))
+	for _, action := range request.Actions {
+		if !allowed[action] || seenActions[action] {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported or duplicate action"})
+			return
+		}
+		seenActions[action] = true
+	}
+	if len(seenActions) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one action is required"})
+		return
+	}
+	items, err := m.loadRiskItems(c, maxRiskGroupCandidates+1, 0)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to validate registration risk group"})
+		return
+	}
+	partial := riskItemsPartial(items)
+	if partial {
+		items = items[:maxRiskGroupCandidates]
+	}
+	var current *riskGroup
+	for _, group := range buildRiskGroups(items, partial) {
+		if group.GroupID == request.GroupID {
+			current = &group
+			break
+		}
+	}
+	if current == nil || current.Partial {
+		c.JSON(http.StatusConflict, gin.H{"error": "registration risk group is stale or incomplete"})
+		return
+	}
+	memberSet := make(map[int64]riskListItem, len(current.Members))
+	for _, member := range current.Members {
+		memberSet[member.UserID] = member
+	}
+	selected := make(map[int64]bool, len(request.UserIDs))
+	for _, userID := range request.UserIDs {
+		if userID <= 0 || selected[userID] || memberSet[userID].UserID == 0 {
+			c.JSON(http.StatusConflict, gin.H{"error": "selected user is not a current member of the group"})
+			return
+		}
+		selected[userID] = true
+	}
+	payload, _ := json.Marshal(struct {
+		GroupID string   `json:"group_id"`
+		UserIDs []int64  `json:"user_ids"`
+		Actions []string `json:"actions"`
+		Reason  string   `json:"reason"`
+	}{request.GroupID, request.UserIDs, request.Actions, request.Reason})
+	payloadHashBytes := sha256.Sum256(payload)
+	payloadHash := hex.EncodeToString(payloadHashBytes[:])
+	var previous []byte
+	var previousHash string
+	err = m.db.QueryRowContext(c.Request.Context(), `SELECT payload_hash, response FROM custom_registration_risk_group_requests WHERE request_id = $1`, request.RequestID).Scan(&previousHash, &previous)
+	if err == nil {
+		if previousHash != payloadHash {
+			c.JSON(http.StatusConflict, gin.H{"error": "request_id was already used for a different action"})
+			return
+		}
+		var results []riskGroupActionResult
+		if json.Unmarshal(previous, &results) == nil {
+			c.JSON(http.StatusOK, gin.H{"group_id": request.GroupID, "results": results, "idempotent": true})
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": "request is already being processed"})
+		return
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to check action idempotency"})
+		return
+	}
+	reservation, err := m.db.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_group_requests (request_id, group_id, payload_hash) VALUES ($1, $2, $3) ON CONFLICT (request_id) DO NOTHING`, request.RequestID, request.GroupID, payloadHash)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to reserve action request"})
+		return
+	}
+	reserved, err := reservation.RowsAffected()
+	if err != nil || reserved != 1 {
+		c.JSON(http.StatusConflict, gin.H{"error": "request is already being processed"})
+		return
+	}
+	results := make([]riskGroupActionResult, 0, len(request.UserIDs))
+	for _, userID := range request.UserIDs {
+		result := riskGroupActionResult{UserID: userID}
+		if err := m.applyGroupActions(c, memberSet[userID], request.Actions, request.Reason, request.GroupID, request.RequestID); err != nil {
+			result.Error = "action failed; refresh and retry"
+			_, _ = m.db.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, userID, "group_action_failed", request.Reason, request.GroupID, request.RequestID)
+		} else {
+			result.OK = true
+		}
+		results = append(results, result)
+	}
+	response, _ := json.Marshal(results)
+	if _, err := m.db.ExecContext(c.Request.Context(), `UPDATE custom_registration_risk_group_requests SET response = $2, updated_at = NOW() WHERE request_id = $1 AND payload_hash = $3`, request.RequestID, response, payloadHash); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to store action idempotency"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"group_id": request.GroupID, "results": results, "idempotent": false})
+}
+
+func (m *Module) applyGroupActions(c *gin.Context, item riskListItem, actions []string, reason, groupID, requestID string) error {
+	for _, action := range actions {
+		if action == "lock" && item.EventOnly {
+			return errors.New("event-only observation cannot be locked")
+		}
+	}
+	tx, err := m.db.BeginTx(c.Request.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, action := range actions {
+		switch action {
+		case "lock":
+			result, err := tx.ExecContext(c.Request.Context(), `UPDATE custom_registration_risk_profiles SET risk_action = $2, admin_override = $2, override_reason = $3, risk_expires_at = NULL, updated_at = NOW() WHERE user_id = $1`, item.UserID, RiskActionManualLock, reason)
+			if err != nil {
+				return err
+			}
+			count, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				return sql.ErrNoRows
+			}
+			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, RiskActionManualLock, reason, groupID, requestID); err != nil {
+				return err
+			}
+		case "checkin_block":
+			result, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_profiles (user_id, manual_checkin_blocked, manual_checkin_reason, updated_at) SELECT id, TRUE, $2, NOW() FROM users WHERE id = $1 AND deleted_at IS NULL ON CONFLICT (user_id) DO UPDATE SET manual_checkin_blocked = TRUE, manual_checkin_reason = EXCLUDED.manual_checkin_reason, updated_at = NOW()`, item.UserID, reason)
+			if err != nil {
+				return err
+			}
+			count, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				return sql.ErrNoRows
+			}
+			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, "manual_checkin_block", reason, groupID, requestID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
 func evidenceForSignals(signals []string) []riskEvidence {
 	evidence := make([]riskEvidence, 0, len(signals))
 	for _, signal := range signals {
@@ -116,67 +301,9 @@ func (m *Module) list(c *gin.Context) {
 		}
 		offset = parsed
 	}
-	rows, err := m.db.QueryContext(c.Request.Context(), riskListQuery, limit+1, offset)
+	items, err := m.loadRiskItems(c, limit+1, offset)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk profiles"})
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	items := make([]riskListItem, 0)
-	for rows.Next() {
-		var item riskListItem
-		var raw []byte
-		var relatedRaw []byte
-		var eventSourcesRaw []byte
-		var eventCountsRaw []byte
-		var checkinRaw []byte
-		if err := rows.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw, &item.ProfilePresent, &item.EventOnly, &eventSourcesRaw, &eventCountsRaw, &item.LastEventAt, &checkinRaw); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk profile"})
-			return
-		}
-		var signals []string
-		if err := json.Unmarshal(raw, &signals); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk signals"})
-			return
-		}
-		item.Signals = make([]string, 0, len(signals))
-		seen := make(map[string]bool, len(signals))
-		for _, signal := range signals {
-			if !seen[signal] {
-				item.Signals = append(item.Signals, signal)
-				seen[signal] = true
-			}
-		}
-		item.Evidence = evidenceForSignals(item.Signals)
-		if err := json.Unmarshal(relatedRaw, &item.RelatedAccounts); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode related registration accounts"})
-			return
-		}
-		if err := json.Unmarshal(eventSourcesRaw, &item.EventSources); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk event sources"})
-			return
-		}
-		if err := json.Unmarshal(eventCountsRaw, &item.EventCounts); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode registration risk event counts"})
-			return
-		}
-		if err := json.Unmarshal(checkinRaw, &item.CheckinCorrelations); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to decode check-in correlations"})
-			return
-		}
-		if item.EventSources == nil {
-			item.EventSources = make([]string, 0)
-		}
-		if item.CheckinCorrelations == nil {
-			item.CheckinCorrelations = make([]checkinCorrelation, 0)
-		}
-		if item.Action == RiskActionNone {
-			item.Action = "observe"
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to read registration risk profiles"})
 		return
 	}
 	hasMore := len(items) > limit
@@ -189,6 +316,134 @@ func (m *Module) list(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "has_more": hasMore})
+}
+
+func (m *Module) loadRiskItems(c *gin.Context, limit, offset int) ([]riskListItem, error) {
+	rows, err := m.db.QueryContext(c.Request.Context(), riskListQuery, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]riskListItem, 0)
+	for rows.Next() {
+		var item riskListItem
+		var raw, relatedRaw, eventSourcesRaw, eventCountsRaw, checkinRaw []byte
+		if err := rows.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw, &item.ProfilePresent, &item.EventOnly, &eventSourcesRaw, &eventCountsRaw, &item.LastEventAt, &checkinRaw); err != nil {
+			return nil, err
+		}
+		var signals []string
+		if err := json.Unmarshal(raw, &signals); err != nil {
+			return nil, err
+		}
+		seen := make(map[string]bool, len(signals))
+		for _, signal := range signals {
+			if !seen[signal] {
+				item.Signals = append(item.Signals, signal)
+				seen[signal] = true
+			}
+		}
+		item.Evidence = evidenceForSignals(item.Signals)
+		if err := json.Unmarshal(relatedRaw, &item.RelatedAccounts); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(eventSourcesRaw, &item.EventSources); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(eventCountsRaw, &item.EventCounts); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(checkinRaw, &item.CheckinCorrelations); err != nil {
+			return nil, err
+		}
+		if item.EventSources == nil {
+			item.EventSources = []string{}
+		}
+		if item.CheckinCorrelations == nil {
+			item.CheckinCorrelations = []checkinCorrelation{}
+		}
+		if item.RelatedAccounts == nil {
+			item.RelatedAccounts = []riskRelatedAccount{}
+		}
+		if item.Action == RiskActionNone {
+			item.Action = "observe"
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (m *Module) listGroups(c *gin.Context) {
+	if m == nil || m.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "registration risk store unavailable"})
+		return
+	}
+	limit := 25
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 100 {
+			limit = parsed
+		}
+	}
+	offset := 0
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid offset"})
+			return
+		}
+		offset = parsed
+	}
+	items, err := m.loadRiskItems(c, maxRiskGroupCandidates+1, 0)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk groups"})
+		return
+	}
+	partial := riskItemsPartial(items)
+	if len(items) > maxRiskGroupCandidates {
+		items = items[:maxRiskGroupCandidates]
+	}
+	groups := buildRiskGroups(items, partial)
+	if offset >= len(groups) {
+		groups = []riskGroup{}
+	} else {
+		groups = groups[offset:]
+	}
+	hasMore := len(groups) > limit
+	if hasMore {
+		groups = groups[:limit]
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"groups": groups, "has_more": hasMore, "partial": partial, "snapshot_at": time.Now().UTC(),
+	})
+}
+
+func riskItemsPartial(items []riskListItem) bool {
+	partial := len(items) > maxRiskGroupCandidates
+	if partial {
+		items = items[:maxRiskGroupCandidates]
+	}
+	known := make(map[int64]bool, len(items))
+	for _, item := range items {
+		known[item.UserID] = true
+	}
+	for _, item := range items {
+		if len(item.RelatedAccounts) >= 50 || len(item.CheckinCorrelations) >= 50 {
+			return true
+		}
+		for _, peer := range item.RelatedAccounts {
+			if !known[peer.UserID] {
+				return true
+			}
+		}
+		for _, peer := range item.CheckinCorrelations {
+			if !known[peer.UserID] {
+				return true
+			}
+		}
+	}
+	return partial
 }
 
 type manualRiskUser struct {
