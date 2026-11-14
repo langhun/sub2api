@@ -229,7 +229,7 @@ func TestFrontendServer_InjectSettings(t *testing.T) {
 		result := server.injectSettings(settingsJSON)
 
 		// Should contain the script with nonce placeholder
-		assert.Contains(t, string(result), `<script nonce="__CSP_NONCE_VALUE__">`)
+		assert.Contains(t, string(result), `<script nonce="__CSP_NONCE_VALUE__" data-cfasync="false">window.__APP_CONFIG__=`, "public settings must execute before the module entry, even with Rocket Loader enabled")
 		assert.Contains(t, string(result), `window.__APP_CONFIG__={"test":"data"};`)
 		assert.Contains(t, string(result), `</script></head>`)
 	})

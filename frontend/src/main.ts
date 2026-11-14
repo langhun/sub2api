@@ -4,7 +4,7 @@ import App from './App.vue'
 import router from './router'
 import i18n, { initI18n } from './i18n'
 import { useAppStore } from '@/stores/app'
-import { updateFavicon } from '@/utils/branding'
+import { updateFavicon } from '@/custom/branding'
 import { isIOSDevice } from '@/utils/device'
 import './style.css'
 

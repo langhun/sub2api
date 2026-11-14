@@ -22,4 +22,18 @@ $script:fixture = @($original[0], "+import UpstreamBillingRateCell from '@/custo
 if (Test-ApprovedOverlayImport -Path $path) { throw 'Unreviewed import accepted' }
 $script:fixture = $original
 if (Test-ApprovedOverlayImport -Path 'frontend/src/views/admin/UsersView.vue') { throw 'Unreviewed page accepted' }
-Write-Output 'PASS: exact Overlay import and four rejection cases'
+$script:fixture = @(
+    ('-' + [char]9 + 'script := []byte(`<script nonce="` + NonceHTMLPlaceholder + `">window.__APP_CONFIG__=` + string(settingsJSON) + `;</script>`)'),
+    ('+' + [char]9 + 'script := []byte(`<script nonce="` + NonceHTMLPlaceholder + `" data-cfasync="false">window.__APP_CONFIG__=` + string(settingsJSON) + `;</script>`)')
+)
+if (-not (Test-ApprovedOverlayImport -Path 'backend/internal/web/embed_on.go')) { throw 'Rocket Loader settings mount rejected' }
+$script:fixture += '+unreviewedSettingsBehavior()'
+if (Test-ApprovedOverlayImport -Path 'backend/internal/web/embed_on.go') { throw 'Extra settings behavior accepted' }
+$script:fixture = @(
+    "-import { updateFavicon } from '@/utils/branding'",
+    "+import { updateFavicon } from '@/custom/branding'"
+)
+if (-not (Test-ApprovedOverlayImport -Path 'frontend/src/App.vue')) { throw 'Brand favicon mount rejected' }
+$script:fixture += '+updateFavicon(newLogo)'
+if (Test-ApprovedOverlayImport -Path 'frontend/src/App.vue') { throw 'Extra App.vue behavior accepted' }
+Write-Output 'PASS: exact Overlay imports and Rocket Loader mount; extra behavior rejected'

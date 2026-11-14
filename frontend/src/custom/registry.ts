@@ -28,6 +28,7 @@ import { openAIAccountActions, type CustomAccountAction } from './modules/openai
 import SupportContactEntry from './modules/support-contacts/SupportContactEntry.vue'
 import { supportContactsSettingsPanels } from './modules/support-contacts/settings'
 import { registrationProtectionSettingsPanels } from './modules/registration-protection/settings'
+import { registrationProtectionRoutes } from './modules/registration-protection/routes'
 import { formatAuditAction } from './modules/audit-log-localization/actionLabels'
 import { appleThemeSettingsPanels } from './modules/apple-theme/settings'
 import { paymentDisplaySettingsPanels } from './modules/payment-display/settings'
@@ -172,6 +173,7 @@ export const customRoutes: readonly RouteRecordRaw[] = [
   ...activityRoutes,
   ...gameHallRoutes,
   ...supportTicketRoutes,
+  ...registrationProtectionRoutes,
 ]
 
 export const customNavigation: readonly CustomNavigationItem[] = [

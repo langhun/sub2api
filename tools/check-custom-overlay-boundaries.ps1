@@ -164,6 +164,25 @@ function Test-ApprovedCleanupTransformation {
 function Test-ApprovedOverlayImport {
     param([string[]]$Arguments, [string]$Path)
 
+    if ($Path -eq 'backend/internal/web/embed_on.go') {
+        $patch = Invoke-Git ($Arguments + @('--no-color', '--unified=0', '--', $Path))
+        $added = @($patch | Where-Object { $_.StartsWith('+') -and -not $_.StartsWith('+++') })
+        $removed = @($patch | Where-Object { $_.StartsWith('-') -and -not $_.StartsWith('---') })
+        $oldSettingsLine = '-' + [char]9 + 'script := []byte(`<script nonce="` + NonceHTMLPlaceholder + `">window.__APP_CONFIG__=` + string(settingsJSON) + `;</script>`)'
+        $newSettingsLine = '+' + [char]9 + 'script := []byte(`<script nonce="` + NonceHTMLPlaceholder + `" data-cfasync="false">window.__APP_CONFIG__=` + string(settingsJSON) + `;</script>`)'
+        return $added.Count -eq 1 -and $removed.Count -eq 1 -and
+            $removed[0] -ceq $oldSettingsLine -and $added[0] -ceq $newSettingsLine
+    }
+
+    if ($Path -eq 'frontend/src/App.vue') {
+        $patch = Invoke-Git ($Arguments + @('--no-color', '--unified=0', '--', $Path))
+        $added = @($patch | Where-Object { $_.StartsWith('+') -and -not $_.StartsWith('+++') })
+        $removed = @($patch | Where-Object { $_.StartsWith('-') -and -not $_.StartsWith('---') })
+        return $added.Count -eq 1 -and $removed.Count -eq 1 -and
+            $removed[0] -ceq "-import { updateFavicon } from '@/utils/branding'" -and
+            $added[0] -ceq "+import { updateFavicon } from '@/custom/branding'"
+    }
+
     # Permit only the reviewed component adapter import, never arbitrary edits
     # to the account page. All behavior remains inside the Overlay wrapper.
     if ($Path -ne 'frontend/src/views/admin/AccountsView.vue') { return $false }
@@ -373,6 +392,7 @@ $script:FixedMountAllowlist = [System.Collections.Generic.HashSet[string]]::new(
     'backend/internal/handler/admin/setting_handler.go',
     'backend/internal/handler/admin/setting_handler_update.go',
     'backend/internal/handler/dto/settings.go',
+    'backend/internal/web/embed_on.go',
     'frontend/src/components/layout/AppHeader.vue',
     'frontend/src/components/layout/AppSidebar.vue',
     'frontend/src/i18n/locales/en/admin/index.ts',
@@ -402,6 +422,7 @@ $script:FixedMountAllowlist = [System.Collections.Generic.HashSet[string]]::new(
     # Site identity display mounts: only consume the Overlay's name, title,
     # logo, or shared copyright year. No branding rules live in these files.
     'frontend/src/main.ts',
+    'frontend/src/App.vue',
     'frontend/src/router/title.ts',
     'frontend/src/components/layout/AuthLayout.vue',
     'frontend/src/components/modelPlaza/PlazaNavBar.vue',

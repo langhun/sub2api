@@ -25,6 +25,7 @@ import { brandHomeRoutes } from '../modules/brand-home/routes'
 import { gameHallNavigation } from '../modules/game-hall/navigation'
 import { gameHallRoutes } from '../modules/game-hall/routes'
 import { supportTicketNotificationCenterExtensions } from '../modules/support-tickets/notificationCenter'
+import { registrationProtectionRoutes } from '../modules/registration-protection/routes'
 
 const directory = dirname(fileURLToPath(import.meta.url))
 const routerSource = readFileSync(resolve(directory, '../../router/index.ts'), 'utf8')
@@ -52,11 +53,17 @@ describe('custom overlay registry', () => {
     expect(customNavigation).toEqual(expect.arrayContaining(gameHallNavigation))
     expect(customHeaderActions).toEqual(expect.arrayContaining(activityHeaderActions))
     expect(customNotificationCenterExtensions).toEqual(expect.arrayContaining(supportTicketNotificationCenterExtensions))
+    expect(customRoutes).toEqual(expect.arrayContaining(registrationProtectionRoutes))
   })
 
   it('mounts custom routes before the catch-all route', () => {
     expect(routerSource.indexOf('...customRoutes')).toBeGreaterThan(-1)
     expect(routerSource.indexOf('...customRoutes')).toBeLessThan(routerSource.indexOf("path: '/:pathMatch(.*)*'"))
+  })
+
+  it('keeps the registration risk page on a static Overlay route', () => {
+    expect(customRoutes.find((route) => route.path === '/admin/registration-risk')?.component).toBe(registrationProtectionRoutes[0].component)
+    expect(routerSource).not.toContain("import('@/custom/modules/registration-protection/RegistrationRiskAdminView.vue')")
   })
 
 	it('does not register removed transfer routes or navigation', () => {

@@ -8,3 +8,4 @@ export {
   formatSiteTitle,
   getCopyrightYear,
 } from './modules/brand-identity/identity'
+export { updateFavicon } from './modules/brand-identity/favicon'
