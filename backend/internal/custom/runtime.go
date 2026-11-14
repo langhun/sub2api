@@ -26,6 +26,7 @@ import (
 	smartrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/smart-routing"
 	supportcontacts "github.com/Wei-Shaw/sub2api/internal/custom/modules/support-contacts"
 	supporttickets "github.com/Wei-Shaw/sub2api/internal/custom/modules/support-tickets"
+	upstreamfinance "github.com/Wei-Shaw/sub2api/internal/custom/modules/upstream-finance"
 	xznoauthinvoice "github.com/Wei-Shaw/sub2api/internal/custom/modules/xznoauth-invoice"
 	"github.com/Wei-Shaw/sub2api/internal/custom/platform"
 	customsettings "github.com/Wei-Shaw/sub2api/internal/custom/settings"
@@ -60,6 +61,7 @@ type Runtime struct {
 	SmartRouting                 *smartrouting.Module
 	ChannelMonitorV2ActiveProbes *channelmonitorv2activeprobes.Module
 	XZNOAuthInvoice              *xznoauthinvoice.Module
+	UpstreamFinance              *upstreamfinance.Module
 	UsageQuerySettings           UsageQuerySettings
 }
 
@@ -216,6 +218,7 @@ func NewRuntime(
 		SmartRouting:                 smartRouting,
 		ChannelMonitorV2ActiveProbes: channelMonitorV2ActiveProbes,
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
+		UpstreamFinance:              upstreamfinance.NewModule(accountRepo),
 		UsageQuerySettings:           customSettingsRegistry,
 	}, nil
 }

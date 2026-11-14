@@ -53,6 +53,13 @@ func RegisterRoutes(
 		admin.Use(middleware.AdminComplianceGuard(settingService))
 		runtime.OpenAIRT.RegisterRoutes(admin)
 	}
+	if runtime.UpstreamFinance != nil {
+		v1 := r.Group("/api/v1/custom/admin")
+		v1.Use(gin.HandlerFunc(adminAuth))
+		v1.Use(gin.HandlerFunc(auditLog))
+		v1.Use(middleware.AdminComplianceGuard(settingService))
+		runtime.UpstreamFinance.RegisterRoutes(v1)
+	}
 	if runtime.RegistrationRisk != nil {
 		v1 := r.Group("/api/v1/custom/admin")
 		v1.Use(gin.HandlerFunc(adminAuth))
