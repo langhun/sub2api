@@ -24,19 +24,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { AccountListItem } from '@/types'
-import { getUpstreamBalance, type UpstreamBalanceResponse } from './api'
+import { useUpstreamFinance } from './useUpstreamFinance'
 
 const props = defineProps<{ account: AccountListItem }>()
 const { t } = useI18n()
-const loading = ref(false)
-const result = ref<UpstreamBalanceResponse | null>(null)
-
-const eligible = computed(() => props.account.type === 'apikey' && !props.account.parent_account_id)
+const { eligible, result, loading, failed, load } = useUpstreamFinance(() => props.account)
 const displayValue = computed(() => {
+  if (failed.value) return t('admin.accounts.upstreamFinance.failed')
   if (loading.value && !result.value) return t('admin.accounts.upstreamFinance.loading')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
   if (result.value.status !== 'ok' || result.value.amount == null) {
@@ -49,38 +47,16 @@ const displayValue = computed(() => {
   return `${symbol}${amount}`
 })
 const statusClass = computed(() => {
+  if (failed.value) return 'text-red-600 dark:text-red-400'
   if (!result.value) return 'text-gray-400 dark:text-gray-500'
   if (result.value.status === 'ok') return 'text-emerald-600 dark:text-emerald-400'
   if (result.value.status === 'unavailable') return 'text-amber-600 dark:text-amber-400'
   return 'text-red-600 dark:text-red-400'
 })
 const tooltip = computed(() => {
+  if (failed.value) return result.value?.message || t('admin.accounts.upstreamFinance.failed')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
   const source = result.value.source || result.value.upstream
-  const multiplier = result.value.multiplier_status === 'not_exposed'
-    ? t('admin.accounts.upstreamFinance.multiplierUnavailable')
-    : `${result.value.multiplier ?? '-'}x`
-  return `${t('admin.accounts.upstreamFinance.source')}: ${source}; ${t('admin.accounts.upstreamFinance.multiplier')}: ${multiplier}${result.value.message ? `; ${result.value.message}` : ''}`
+  return `${t('admin.accounts.upstreamFinance.source')}: ${source}${result.value.message ? `; ${result.value.message}` : ''}`
 })
-
-async function load(force = false) {
-  if (!eligible.value || (loading.value && !force)) return
-  loading.value = true
-  try {
-    result.value = await getUpstreamBalance(props.account.id, force)
-  } catch (error) {
-    result.value = {
-      account_id: props.account.id,
-      upstream: 'unknown',
-      status: 'failed',
-      updated_at: new Date().toISOString(),
-      multiplier_status: 'not_exposed',
-      message: error instanceof Error ? error.message : t('admin.accounts.upstreamFinance.failed')
-    }
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(() => { void load() })
 </script>

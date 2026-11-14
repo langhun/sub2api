@@ -161,6 +161,20 @@ function Test-ApprovedCleanupTransformation {
     return $false
 }
 
+function Test-ApprovedOverlayImport {
+    param([string[]]$Arguments, [string]$Path)
+
+    # Permit only the reviewed component adapter import, never arbitrary edits
+    # to the account page. All behavior remains inside the Overlay wrapper.
+    if ($Path -ne 'frontend/src/views/admin/AccountsView.vue') { return $false }
+    $patch = Invoke-Git ($Arguments + @('--no-color', '--unified=0', '--', $Path))
+    $added = @($patch | Where-Object { $_.StartsWith('+') -and -not $_.StartsWith('+++') })
+    $removed = @($patch | Where-Object { $_.StartsWith('-') -and -not $_.StartsWith('---') })
+    return $added.Count -eq 1 -and $removed.Count -eq 1 -and
+        $removed[0] -ceq "-import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'" -and
+        $added[0] -ceq "+import UpstreamBillingRateCell from '@/custom/modules/upstream-finance/UpstreamBillingRateCell.vue'"
+}
+
 function Test-ExactHistoricalUpstreamRevert {
     param(
         [string]$Path,
@@ -252,6 +266,8 @@ function Get-ChangedRows {
                 $bucket = 'shared-cleanup'
             } elseif (Test-ExactReviewedUpstreamHotfix -Path $path -AgainstWorktree ($Scope -eq 'worktree-tracked')) {
                 $bucket = 'reviewed-upstream-hotfix'
+            } elseif (Test-ApprovedOverlayImport -Arguments $DiffArguments -Path $path) {
+                $bucket = 'fixed-mount'
             } else {
                 $addedLines = Get-AddedLineCount -Arguments ($DiffArguments + @('--numstat', '--find-renames')) -Path $path
                 if (($null -ne $addedLines -and $addedLines -eq 0) -or (Test-ApprovedCleanupTransformation -Arguments $DiffArguments -Path $path)) {

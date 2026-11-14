@@ -42,24 +42,27 @@ type cachedBalance struct {
 }
 
 type BalanceResponse struct {
-	AccountID        int64     `json:"account_id"`
-	Upstream         string    `json:"upstream"`
-	Status           string    `json:"status"`
-	Source           string    `json:"source,omitempty"`
-	Amount           *float64  `json:"amount,omitempty"`
-	RawQuota         *float64  `json:"raw_quota,omitempty"`
-	QuotaPerUnit     *float64  `json:"quota_per_unit,omitempty"`
-	DisplayType      string    `json:"display_type,omitempty"`
-	CurrencySymbol   string    `json:"currency_symbol,omitempty"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	MultiplierStatus string    `json:"multiplier_status"`
-	Multiplier       *float64  `json:"multiplier,omitempty"`
-	Message          string    `json:"message,omitempty"`
+	AccountID        int64            `json:"account_id"`
+	Upstream         string           `json:"upstream"`
+	Status           string           `json:"status"`
+	Source           string           `json:"source,omitempty"`
+	Amount           *float64         `json:"amount,omitempty"`
+	RawQuota         *float64         `json:"raw_quota,omitempty"`
+	QuotaPerUnit     *float64         `json:"quota_per_unit,omitempty"`
+	DisplayType      string           `json:"display_type,omitempty"`
+	CurrencySymbol   string           `json:"currency_symbol,omitempty"`
+	UpdatedAt        time.Time        `json:"updated_at"`
+	MultiplierStatus string           `json:"multiplier_status"`
+	Multiplier       *float64         `json:"multiplier,omitempty"`
+	NewAPIRate       *RateObservation `json:"newapi_rate,omitempty"`
+	Message          string           `json:"message,omitempty"`
 }
 
 func NewModule(accounts AccountStore) *Module {
-	return &Module{accounts: accounts, client: &http.Client{Timeout: requestTimeout}, cache: make(map[string]cachedBalance)}
+	return &Module{accounts: accounts, client: &http.Client{Timeout: requestTimeout, CheckRedirect: noFinanceRedirect}, cache: make(map[string]cachedBalance)}
 }
+
+func noFinanceRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (m *Module) RegisterRoutes(admin *gin.RouterGroup) {
 	if m == nil || admin == nil {
@@ -152,6 +155,21 @@ func (m *Module) lookup(ctx context.Context, accountID int64, force bool) (Balan
 			return BalanceResponse{}, fetchErr
 		}
 		m.mu.Lock()
+		// Bound retained credential fingerprints, including accounts removed or
+		// rotated since their last lookup.
+		if len(m.cache) >= 512 {
+			for k, entry := range m.cache {
+				if time.Now().After(entry.expiresAt) {
+					delete(m.cache, k)
+				}
+			}
+			if len(m.cache) >= 512 {
+				for k := range m.cache {
+					delete(m.cache, k)
+					break
+				}
+			}
+		}
 		m.cache[key] = cachedBalance{value: value, expiresAt: time.Now().Add(cacheTTL)}
 		m.mu.Unlock()
 		return value, nil
@@ -159,12 +177,17 @@ func (m *Module) lookup(ctx context.Context, accountID int64, force bool) (Balan
 	if err != nil {
 		return BalanceResponse{}, err
 	}
-	value := result.(BalanceResponse)
+	value, ok := result.(BalanceResponse)
+	if !ok {
+		return BalanceResponse{}, fmt.Errorf("invalid upstream finance result")
+	}
 	value.AccountID = account.ID
 	return value, nil
 }
 
 func (m *Module) fetch(ctx context.Context, account *service.Account, base, apiKey string) (BalanceResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	root := strings.TrimRight(base, "/")
 	headers := map[string]string{"Authorization": "Bearer " + apiKey, "Accept": "application/json"}
 	if result, statusBody, ok, err := m.fetchNewAPI(ctx, root, headers, account); ok {
@@ -214,17 +237,41 @@ func (m *Module) fetchNewAPI(ctx context.Context, root string, headers map[strin
 		return BalanceResponse{}, nil, false, nil
 	}
 	if status < 200 || status >= 300 {
-		return BalanceResponse{AccountID: account.ID, Upstream: "newapi", Status: "failed", MultiplierStatus: "not_exposed", Message: fmt.Sprintf("upstream returned HTTP %d", status), UpdatedAt: time.Now()}, nil, true, nil
+		return BalanceResponse{AccountID: account.ID, Upstream: "unknown", Status: "failed", MultiplierStatus: "not_exposed", Message: fmt.Sprintf("upstream returned HTTP %d", status), UpdatedAt: time.Now()}, nil, true, nil
 	}
-	statusBody, _, _ := m.request(ctx, root+"/api/status", headers, account)
+	if !isNewAPITokenUsage(body) {
+		return BalanceResponse{}, nil, false, nil
+	}
+	var statusBody []byte
+	var rate RateObservation
+	var reads sync.WaitGroup
+	reads.Add(2)
+	go func() {
+		defer reads.Done()
+		body, code, requestErr := m.request(ctx, root+"/api/status", headers, account)
+		if requestErr == nil && code >= 200 && code < 300 {
+			statusBody = body
+		}
+	}()
+	go func() {
+		defer reads.Done()
+		rate = m.fetchNewAPIRate(ctx, root, headers, account)
+	}()
+	reads.Wait()
 	parsed, err := parseNewAPIBalance(body, statusBody)
 	if err != nil {
-		return BalanceResponse{}, nil, true, err
+		parsed = balanceResult{Status: balanceStatusFailed, Message: "unable to read NewAPI wallet balance"}
 	}
-	return balanceResponseFromResult(account.ID, "newapi", parsed), statusBody, true, nil
+	result := balanceResponseFromResult(account.ID, "newapi", parsed)
+	result.NewAPIRate = &rate
+	return result, statusBody, true, nil
 }
 
 func (m *Module) request(ctx context.Context, endpoint string, headers map[string]string, account *service.Account) ([]byte, int, error) {
+	return m.requestWithLimit(ctx, endpoint, headers, account, maxBodyBytes)
+}
+
+func (m *Module) requestWithLimit(ctx context.Context, endpoint string, headers map[string]string, account *service.Account, limit int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, 0, err
@@ -233,20 +280,33 @@ func (m *Module) request(ctx context.Context, endpoint string, headers map[strin
 		req.Header.Set(key, value)
 	}
 	client := m.client
+	if account != nil && account.ProxyID != nil && (account.Proxy == nil || account.Proxy.ID != *account.ProxyID) {
+		return nil, 0, fmt.Errorf("account proxy is unavailable")
+	}
 	if account != nil && account.Proxy != nil {
 		proxyURL, parseErr := url.Parse(account.Proxy.URL())
 		if parseErr == nil {
-			transport := http.DefaultTransport.(*http.Transport).Clone()
+			defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+			if !ok {
+				return nil, 0, fmt.Errorf("default HTTP transport is unavailable")
+			}
+			transport := defaultTransport.Clone()
 			transport.Proxy = http.ProxyURL(proxyURL)
-			client = &http.Client{Transport: transport, Timeout: requestTimeout}
+			defer transport.CloseIdleConnections()
+			client = &http.Client{Transport: transport, Timeout: requestTimeout, CheckRedirect: noFinanceRedirect}
+		} else {
+			return nil, 0, fmt.Errorf("account proxy is invalid")
 		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("upstream request failed")
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if int64(len(body)) > limit {
+		return nil, resp.StatusCode, fmt.Errorf("upstream response exceeds size limit")
+	}
 	if err != nil {
 		return nil, resp.StatusCode, err
 	}

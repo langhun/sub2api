@@ -14,6 +14,15 @@ export interface UpstreamBalanceResponse {
   multiplier_status: 'not_exposed' | 'ok'
   multiplier?: number
   message?: string
+  newapi_rate?: {
+    status: 'observed' | 'unavailable'
+    value?: number
+    source?: string
+    group?: string
+    model?: string
+    observed_at?: string
+    reason?: string
+  }
 }
 
 export async function getUpstreamBalance(accountID: number, force = false): Promise<UpstreamBalanceResponse> {

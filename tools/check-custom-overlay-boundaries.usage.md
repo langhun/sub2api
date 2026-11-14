@@ -96,3 +96,12 @@ allowlist change that documents why the generic host seam is necessary.
 When no commits exist after the selected baseline, the script prints that the
 committed audit is not applicable rather than claiming a full pass. The
 worktree is excluded unless `-IncludeWorktree` is supplied.
+
+The upstream-finance adapter has one exact import exception in
+`frontend/src/views/admin/AccountsView.vue`: `UpstreamBillingRateCell` may be
+imported from the custom wrapper instead of the upstream account component.
+The wrapper delegates Sub2API behavior unchanged and adds NewAPI observations.
+Only that single added line and single removed line qualify as `fixed-mount`;
+any other page change remains a shared violation. Run
+`tools/check-custom-overlay-boundaries.import-test.ps1` for acceptance and
+rejection cases. This is not a whole-page allowlist.
