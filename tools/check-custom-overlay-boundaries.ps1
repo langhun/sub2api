@@ -233,6 +233,8 @@ function Test-ExactReviewedUpstreamHotfix {
     $reviewedBlobs = $null
     if ($Mode -eq 'OverlayBoundary' -and $script:BaselineCommit -eq $script:ReviewedUpstreamHotfixBase) {
         $reviewedBlobs = $script:ReviewedUpstreamHotfixBlobs
+    } elseif ($Mode -eq 'OverlayBoundary' -and $script:ReviewedOverlayHotfixBlobsByBase.ContainsKey($script:BaselineCommit)) {
+        $reviewedBlobs = $script:ReviewedOverlayHotfixBlobsByBase[$script:BaselineCommit]
     } elseif ($Mode -eq 'IncrementalOverlay' -and $script:BaselineCommit -eq $script:ReviewedIncrementalHotfixBase) {
         $reviewedBlobs = $script:ReviewedIncrementalHotfixBlobs
     }
@@ -350,6 +352,13 @@ $script:ReviewedUpstreamHotfixBase = '396a9d1130c9a8ab977e6a959a4fdd2d9f95dd27'
 $script:ReviewedUpstreamHotfixBlobs = @{
     'backend/internal/repository/custom_group_usage_rollup_repo.go' = '1342478ab68e32dac4d1f8708a11decd6f31267a'
     'backend/internal/repository/dashboard_aggregation_repo.go' = '5266aef6f6fa4346619e882feb116d1284757105'
+}
+$script:ReviewedOverlayHotfixBlobsByBase = @{
+    # v0.2.22 merge compatibility: the upstream stream usage helper accepts a
+    # semantic output marker, not the returned error value.
+    '15871f904056f548dd874a1d069ffc6cdf777b78' = @{
+        'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
+    }
 }
 $script:ReviewedIncrementalHotfixBase = '54dcc7eacebe5075077ce6ab5bfed18321e05c67'
 $script:ReviewedIncrementalHotfixBlobs = @{
