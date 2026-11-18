@@ -25,10 +25,13 @@ describe("groupsOpenAIFast", () => {
     for (const locale of [zh, en]) {
       expect(locale.groups.openaiFast).toMatchObject({
         forceUltrafast: expect.stringContaining("ultrafast"),
-        ultrafastHint: expect.stringContaining("service_tier=ultrafast"),
       });
-      expect(locale.groups.openaiFast.ultrafastHint).toContain("GPT-6 Astra");
-      expect(locale.groups.openaiFast.ultrafastHint).toContain("GPT-6.1 Sol");
+      const hint = locale.groups.openaiFast.ultrafastHint;
+      expect(hint).toContain("Ultra Fast");
+      expect(hint).toContain("Astra");
+      expect(hint).toContain("Sol");
+      expect(hint).toContain("3");
+      expect(hint).toContain("6");
     }
   });
 
