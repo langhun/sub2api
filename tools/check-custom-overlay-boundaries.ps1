@@ -359,6 +359,11 @@ $script:ReviewedOverlayHotfixBlobsByBase = @{
     '15871f904056f548dd874a1d069ffc6cdf777b78' = @{
         'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
     }
+    # v0.2.23 keeps the same upstream Bedrock blob; carry forward the reviewed
+    # compatibility adapter without turning the path into a broad allowlist.
+    '2af3f1e15c98c893a89255a037f551046883b8c0' = @{
+        'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
+    }
 }
 $script:ReviewedIncrementalHotfixBase = '54dcc7eacebe5075077ce6ab5bfed18321e05c67'
 $script:ReviewedIncrementalHotfixBlobs = @{
