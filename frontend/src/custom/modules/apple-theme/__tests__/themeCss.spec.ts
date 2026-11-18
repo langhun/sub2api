@@ -97,6 +97,22 @@ function findMediaParams(rule: postcss.Rule) {
   return undefined
 }
 
+describe('sidebar action alignment', () => {
+  it.each([false, true])('aligns button labels with navigation links in dark=%s', (dark) => {
+    document.documentElement.dataset.theme = 'apple'
+    document.documentElement.classList.toggle('dark', dark)
+    document.body.innerHTML = '<aside class="sidebar"><a class="sidebar-link"><span class="sidebar-label">菜单</span></a><button class="sidebar-link"><span class="sidebar-label">深色模式</span></button></aside>'
+
+    for (const control of document.querySelectorAll('.sidebar-link')) {
+      const alignment = matchingRules(control)
+        .map(({ rule }) => declaration(rule, 'text-align')?.value)
+        .filter(Boolean)
+        .at(-1)
+      expect(alignment).toBe('start')
+    }
+  })
+})
+
 describe('dense glass content', () => {
   function matchingDeclarations(element: Element, property: string) {
     const values: string[] = []
