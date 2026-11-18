@@ -143,8 +143,8 @@
               </div>
               <div>
                 <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.registrationRisk.groupEvidence') }}</h3>
-                <ul v-if="group.evidence.length" class="mt-2 space-y-2">
-                  <li v-for="(edge, index) in group.evidence" :key="`${edge.source_user_id}-${edge.target_user_id}-${edge.type}-${index}`" class="border-l-2 border-gray-300 pl-3 text-sm dark:border-dark-600">
+                <ul v-if="group.evidence?.length" class="mt-2 space-y-2">
+                  <li v-for="(edge, index) in group.evidence || []" :key="`${edge.source_user_id}-${edge.target_user_id}-${edge.type}-${index}`" class="border-l-2 border-gray-300 pl-3 text-sm dark:border-dark-600">
                     <p class="font-medium text-gray-800 dark:text-gray-200">{{ t('admin.registrationRisk.accountPair', { first: edge.source_user_id, second: edge.target_user_id }) }} · {{ categoryLabel(edge.category) }}</p>
                     <p class="mt-1 text-gray-600 dark:text-gray-300">{{ groupEvidenceText(edge, 'observation') }}<template v-if="edge.shared_days"> ({{ edge.shared_days }} {{ t('admin.registrationRisk.sharedDays') }})</template></p>
                     <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">{{ groupEvidenceText(edge, 'caveat') }}</p>

@@ -232,6 +232,28 @@ describe('admin RegistrationRiskView', () => {
     expect(wrapper.text()).toContain('admin.registrationRisk.noEvidence')
   })
 
+  it('renders singleton groups when the API omits empty evidence arrays', async () => {
+    listGroups.mockResolvedValueOnce({
+      groups: [{
+        group_id: 'singleton-group',
+        member_count: 1,
+        partial: false,
+        strongest_category: 'none',
+        members: [observation(45)],
+        evidence: null,
+      }],
+      has_more: false,
+      partial: false,
+      snapshot_at: '',
+    } as any)
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-risk-group="singleton-group"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('admin.registrationRisk.singletonGroup')
+  })
+
   it('keeps the queue compact and offers lock and allow actions inside account evidence', async () => {
     list.mockResolvedValue({
       items: [{

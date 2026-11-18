@@ -1,6 +1,7 @@
 package registrationprotection
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -48,4 +49,18 @@ func TestBuildRiskGroupsAddsCheckinEvidenceWithCaveat(t *testing.T) {
 	require.Equal(t, "association", groups[0].Evidence[0].Category)
 	require.Equal(t, "shared_checkin_ip_ua", groups[0].Evidence[0].Type)
 	require.NotEmpty(t, groups[0].Evidence[0].Caveat)
+}
+
+func TestBuildRiskGroupsSerializesEmptyEvidenceAsArray(t *testing.T) {
+	groups := buildRiskGroups([]riskListItem{{UserID: 9, Email: "nine@example.com"}}, false)
+	require.Len(t, groups, 1)
+
+	payload, err := json.Marshal(groups)
+	require.NoError(t, err)
+	var result []struct {
+		Evidence json.RawMessage `json:"evidence"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &result))
+	require.Len(t, result, 1)
+	require.JSONEq(t, `[]`, string(result[0].Evidence))
 }

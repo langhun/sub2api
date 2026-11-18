@@ -118,7 +118,10 @@ func buildRiskGroups(items []riskListItem, partialSnapshot bool) []riskGroup {
 	for id, item := range byID {
 		root := find(id)
 		if builders[root] == nil {
-			builders[root] = &groupBuilder{}
+			builders[root] = &groupBuilder{
+				members: make([]riskListItem, 0),
+				edges:   make([]riskEvidenceEdge, 0),
+			}
 		}
 		item.RelatedAccounts = []riskRelatedAccount{}
 		item.CheckinCorrelations = []checkinCorrelation{}
