@@ -124,8 +124,8 @@ frontend/src/custom/modules/apple-theme/
 // 30fps 刷新率限制
 const step = 1000 / 30
 
-// 设备像素比上限
-const dprCap = Math.min(window.devicePixelRatio || 1, 1.5)
+// 桌面背景最多按 1× CSS 像素渲染
+const pixelRatio = Math.min(window.devicePixelRatio || 1, 1)
 
 // 流体模拟分辨率（主分辨率的 1/4）
 flowWidth = Math.round(width / 4)
@@ -134,6 +134,8 @@ flowHeight = Math.round(height / 4)
 // 低功耗模式
 powerPreference: 'low-power'
 ```
+
+窄屏（≤767px）或不能悬停、主指针为粗略指针的设备仅显示 CSS 静态渐变。桌面标签页隐藏时暂停绘制，重新可见时从暂停时的动画位置继续。
 
 **可访问性：**
 ```typescript

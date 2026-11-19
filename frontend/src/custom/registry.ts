@@ -53,6 +53,7 @@ export {
 } from './paymentExtensions'
 export { customPublicSettingsDefaults } from './publicSettings'
 export { settingsForLogin as customLoginSettings } from './modules/login-captcha/settings'
+export { useChannelStatusRefresh } from './modules/channel-monitor-v2-display/useChannelStatusRefresh'
 export { canonicalNavigation as customCanonicalNavigation } from './modules/http-surface/navigation'
 
 export interface CustomNavigationItem {

@@ -15,6 +15,8 @@ import {
 } from '../notifications'
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -207,7 +209,77 @@ describe('support ticket browser notification activity detection', () => {
     wrapper.unmount()
   })
 
-  it('plays an alert sound for a new reply even when browser notifications are off', async () => {
+  it('delivers an enabled browser notification on the background interval without polling on hide', async () => {
+    vi.useFakeTimers()
+    let visibility: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    const shown: string[] = []
+    vi.stubGlobal('Notification', class {
+      static permission: NotificationPermission = 'granted'
+
+      constructor(title: string) {
+        shown.push(title)
+      }
+    })
+    const replyAt = '2026-08-03T03:00:00Z'
+    const current = ticket({ last_reply_by: 'admin', last_activity_at: replyAt })
+    const detail = { ...current, messages: [message({ author_type: 'admin', created_at: replyAt })] }
+    let items = [ticket()]
+    const fetchTickets = vi.fn(async () => ({ items, total: items.length, page: 1, page_size: 20 }))
+    const wrapper = mount(notificationHarness({ fetchTickets, fetchTicket: async () => detail }))
+
+    try {
+      await flushPromises()
+      items = [current]
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(fetchTickets).toHaveBeenCalledOnce()
+      expect(shown).toEqual([])
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fetchTickets).toHaveBeenCalledTimes(2)
+      expect(shown).toEqual(['Ticket reply'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('pauses hidden polling without enabled alerts and catches up on return', async () => {
+    vi.useFakeTimers()
+    let visibility: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    vi.stubGlobal('Notification', class {
+      static permission: NotificationPermission = 'granted'
+    })
+    localStorage.setItem('support-ticket-browser-notifications:user', 'disabled')
+
+    let items: SupportTicket[] = []
+    const fetchTickets = vi.fn(async () => ({ items, total: items.length, page: 1, page_size: 20 }))
+    const wrapper = mount(notificationHarness({ fetchTickets, getAttentionCount: (tickets) => tickets.length }))
+
+    try {
+      await flushPromises()
+      items = [ticket()]
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchTickets).toHaveBeenCalledOnce()
+      expect(wrapper.vm.attentionCount).toBe(0)
+
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(fetchTickets).toHaveBeenCalledTimes(2)
+      expect(wrapper.vm.attentionCount).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['visible', 'hidden'] as const)('plays a reply sound with browser notifications off when %s', async (visibility) => {
+    vi.useFakeTimers()
+    const visibilityState = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     localStorage.setItem('support-ticket-browser-notifications:user', 'disabled')
     const playSound = vi.fn()
     class NotificationStub {
@@ -234,13 +306,17 @@ describe('support ticket browser notification activity detection', () => {
       fetchTicket: async () => detail,
       playSound,
     }))
-    await flushPromises()
-    items = [current]
+    try {
+      await flushPromises()
+      items = [current]
+      visibilityState.mockReturnValue(visibility)
+      if (visibility === 'visible') await wrapper.vm.pollNow()
+      else await vi.advanceTimersByTimeAsync(30_000)
 
-    await wrapper.vm.pollNow()
-
-    expect(playSound).toHaveBeenCalledOnce()
-    wrapper.unmount()
+      expect(playSound).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('retries a changed ticket when its detail request fails', async () => {

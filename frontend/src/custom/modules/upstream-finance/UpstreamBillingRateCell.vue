@@ -14,7 +14,7 @@
       :disabled="loading"
       :aria-label="t('admin.accounts.upstreamFinance.refreshRate')"
       :title="t('admin.accounts.upstreamFinance.refreshRate')"
-      @click="load(true)"
+      @click="loadRate"
     >
       <Icon name="refresh" size="xs" :class="{ 'animate-spin': loading }" />
     </button>
@@ -34,10 +34,9 @@ import { useUpstreamFinance } from './useUpstreamFinance'
 const props = defineProps<{ account: Account; now: number; probing?: boolean; globalProbeEnabled?: boolean }>()
 defineEmits<{ (event: 'probe'): void }>()
 const { t } = useI18n()
-const { result, loading, failed, provider, load } = useUpstreamFinance(() => props.account)
+const { rate, rateLoading: loading, provider, loadRate } = useUpstreamFinance(() => props.account)
 const isNewAPI = computed(() => provider.value === 'newapi')
-const rate = computed(() => result.value?.newapi_rate)
-const observed = computed(() => !failed.value && rate.value?.status === 'observed'
+const observed = computed(() => rate.value?.status === 'observed'
   && typeof rate.value.value === 'number' && Number.isFinite(rate.value.value) && rate.value.value >= 0)
 const reasonKeys: Record<string, string> = {
   no_consumption: 'rateNoConsumption', rate_not_exposed: 'rateNotExposed',
@@ -47,7 +46,6 @@ const reasonKeys: Record<string, string> = {
 }
 const details = computed(() => {
   const prefix = 'admin.accounts.upstreamFinance.'
-  if (failed.value) return t(prefix + 'rateRequestFailed')
   if (!observed.value) return t(prefix + (reasonKeys[rate.value?.reason ?? ''] ?? 'rateNotExposed'))
   const at = rate.value?.observed_at ? new Date(rate.value.observed_at).toLocaleString() : '—'
   return [

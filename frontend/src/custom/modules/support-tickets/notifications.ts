@@ -263,8 +263,13 @@ export function useSupportTicketBrowserNotifications(
   }
 
   async function pollNow(): Promise<void> {
-    if (polling) { pollAgain = true; return }
     if (options.shouldPoll?.() === false) return
+    if (document.visibilityState === 'hidden' && !options.playSound) {
+      const canSendBrowserAlert = enabled.value && notificationConstructor()?.permission === 'granted'
+      if (!canSendBrowserAlert) return
+    }
+    if (polling) { pollAgain = true; return }
+
     polling = true
     try {
       const [result, nextAttentionCount] = await Promise.all([
@@ -319,7 +324,7 @@ export function useSupportTicketBrowserNotifications(
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState === 'hidden') void pollNow()
+    if (document.visibilityState === 'visible') void pollNow()
   }
 
   function onPermissionChanged(event: Event) {

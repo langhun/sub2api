@@ -746,7 +746,8 @@ html[data-glass] .select-trigger:focus {
   background: #fff !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
+/* Keep the mobile conditions in sync with FluidCanvas.vue. */
+@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
   :is(html[data-theme="apple"], html[data-glass]) [data-glass-ambient] {
     animation: none !important;
   }

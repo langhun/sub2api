@@ -33,18 +33,29 @@ import { useUpstreamFinance } from './useUpstreamFinance'
 const props = defineProps<{ account: AccountListItem }>()
 const { t } = useI18n()
 const { eligible, result, loading, failed, load } = useUpstreamFinance(() => props.account)
+const prefix = 'admin.accounts.upstreamFinance.'
+function format(amount: number) {
+  const value = result.value
+  const number = amount.toLocaleString(undefined, { maximumFractionDigits: 8 })
+  if (value?.display_type === 'TOKENS') return `${number} ${t(prefix + 'quotaUnits')}`
+  return `${value?.currency_symbol || ''}${number}`
+}
+const keyLimit = computed(() => {
+  if (result.value?.key_unlimited) return t(prefix + 'keyUnlimited')
+  if (result.value?.key_quota != null) return t(prefix + 'keyQuota', { amount: format(result.value.key_quota) })
+  return ''
+})
 const displayValue = computed(() => {
   if (failed.value) return t('admin.accounts.upstreamFinance.failed')
   if (loading.value && !result.value) return t('admin.accounts.upstreamFinance.loading')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
   if (result.value.status !== 'ok' || result.value.amount == null) {
+    if (keyLimit.value) return keyLimit.value
     return result.value.status === 'unavailable'
       ? t('admin.accounts.upstreamFinance.unavailable')
       : t('admin.accounts.upstreamFinance.failed')
   }
-  const symbol = result.value.currency_symbol || ''
-  const amount = result.value.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })
-  return `${symbol}${amount}`
+  return format(result.value.amount)
 })
 const statusClass = computed(() => {
   if (failed.value) return 'text-red-600 dark:text-red-400'
@@ -56,7 +67,11 @@ const statusClass = computed(() => {
 const tooltip = computed(() => {
   if (failed.value) return result.value?.message || t('admin.accounts.upstreamFinance.failed')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
-  const source = result.value.source || result.value.upstream
-  return `${t('admin.accounts.upstreamFinance.source')}: ${source}${result.value.message ? `; ${result.value.message}` : ''}`
+  const value = result.value
+  return [
+    value.status === 'ok' ? t(prefix + 'wallet') : t(prefix + 'walletUnavailable'),
+    keyLimit.value,
+    value.upstream === 'newapi' && value.status === 'unavailable' ? t(prefix + 'walletPermission') : value.message
+  ].filter(Boolean).join('\n')
 })
 </script>

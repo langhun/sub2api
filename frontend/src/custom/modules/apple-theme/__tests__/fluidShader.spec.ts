@@ -37,6 +37,7 @@ describe('fluid shader lifecycle', () => {
   let motionListener: ((event: MediaQueryListEvent) => void) | undefined
   let resizeCallback: ResizeObserverCallback | undefined
   let reducedMotion: boolean
+  let hidden: boolean
   let disconnect: ReturnType<typeof vi.fn>
   let removeMotionListener: ReturnType<typeof vi.fn>
 
@@ -50,6 +51,8 @@ describe('fluid shader lifecycle', () => {
     vi.spyOn(canvas, 'getContext').mockReturnValue(gl as unknown as WebGL2RenderingContext)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal('devicePixelRatio', 1)
+    hidden = false
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
     frames = new Map()
     let id = 0
     vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
@@ -134,6 +137,66 @@ describe('fluid shader lifecycle', () => {
     expect(frames.size).toBe(1)
   })
 
+  it('pauses background-tab draws and resumes at the previous animation position', () => {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    reducedMotion = false
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+    const [id, callback] = [...frames.entries()][0]
+    frames.delete(id)
+    now = 50
+    callback(now)
+    expect(gl.uniform1f).toHaveBeenCalledWith('u_time', expect.closeTo(0.007))
+
+    hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(frames.size).toBe(0)
+
+    now = 60_050
+    gl.drawArrays.mockClear()
+    handle.setParams({ ...SITE_FLUID_PARAMS, color1: '#FF0000' })
+    window.dispatchEvent(new Event('resize'))
+    expect(gl.drawArrays).not.toHaveBeenCalled()
+
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(gl.drawArrays).toHaveBeenCalledTimes(2)
+    expect(gl.uniform4f).toHaveBeenCalledWith('u_color1', 1, 0, 0, 1)
+    expect(gl.uniform1f.mock.calls.filter(([name]) => name === 'u_time').at(-1)).toEqual([
+      'u_time', expect.closeTo(0.007),
+    ])
+    expect(frames.size).toBe(1)
+  })
+
+  it('waits for a visible tab at startup and honors reduced motion when returning', () => {
+    hidden = true
+    reducedMotion = false
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+    expect(gl.drawArrays).not.toHaveBeenCalled()
+    expect(frames.size).toBe(0)
+
+    motionListener?.({ matches: true } as MediaQueryListEvent)
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(gl.drawArrays).toHaveBeenCalledTimes(2)
+    expect(frames.size).toBe(0)
+  })
+
+  it('draws high-DPI desktop backgrounds at no more than CSS pixel resolution', () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+    expect(canvas.width).toBe(800)
+    expect(canvas.height).toBe(600)
+    expect(gl.uniform1f).toHaveBeenCalledWith('u_pixelRatio', 1)
+
+    vi.stubGlobal('devicePixelRatio', 3)
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 1200 })
+    window.dispatchEvent(new Event('resize'))
+    expect(canvas.width).toBe(1200)
+    expect(gl.viewport).toHaveBeenLastCalledWith(0, 0, 1200, 600)
+  })
+
   it('uses nonzero texture dimensions for a hidden or not yet sized canvas', () => {
     Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 0 })
     Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 0 })
@@ -147,6 +210,7 @@ describe('fluid shader lifecycle', () => {
     reducedMotion = false
     handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
     const removeListener = vi.spyOn(window, 'removeEventListener')
+    const removeVisibilityListener = vi.spyOn(document, 'removeEventListener')
     handle.dispose()
     handle.dispose()
     expect(gl.deleteShader).toHaveBeenCalledTimes(4)
@@ -158,6 +222,7 @@ describe('fluid shader lifecycle', () => {
     expect(removeMotionListener).toHaveBeenCalledWith('change', motionListener)
     expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function))
     expect(removeListener).toHaveBeenCalledWith('mousemove', expect.any(Function))
+    expect(removeVisibilityListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
     expect(frames.size).toBe(0)
 
     gl.drawArrays.mockClear()

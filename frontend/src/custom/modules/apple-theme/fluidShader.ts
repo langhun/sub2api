@@ -191,6 +191,11 @@ function hexToRgb(value: string): [number, number, number] {
   ]
 }
 
+function ambientPixelRatio(): number {
+  // Soft color fields do not need a Retina-sized framebuffer.
+  return Math.min(window.devicePixelRatio || 1, 1)
+}
+
 /** Handle returned by {@link attachFluidShader}. */
 export interface FluidShaderHandle {
   /** Update simulation parameters (e.g. a palette switch) without re-mounting. */
@@ -371,9 +376,9 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   let flip = false
   let current: FluidParams = { ...params }
   const pointer = { x: 0.5, y: 0.5, smoothX: 0.5, smoothY: 0.5, vx: 0, vy: 0, svx: 0, svy: 0 }
-  const dprCap = Math.min(window.devicePixelRatio || 1, 1.5)
-  width = Math.max(1, Math.round(canvas.clientWidth * dprCap))
-  height = Math.max(1, Math.round(canvas.clientHeight * dprCap))
+  let pixelRatio = ambientPixelRatio()
+  width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio))
+  height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio))
   canvas.width = width
   canvas.height = height
   flowWidth = Math.max(1, Math.round(width / 4))
@@ -394,12 +399,13 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   let disposed = false
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   let reducedMotion = motionQuery.matches
+  const canAnimate = (): boolean => !disposed && !document.hidden && !reducedMotion
 
   // Mouse input is disabled only for touch/coarse-pointer devices.
   // Windows desktop browsers still receive precise pointer interaction.
   const coarse = window.matchMedia('(hover: none), (pointer: coarse)').matches
   const onMouseMove = (event: MouseEvent): void => {
-    if (disposed || reducedMotion) return
+    if (!canAnimate()) return
     const rect = canvas.getBoundingClientRect()
     if (rect.width === 0 || rect.height === 0) return
     pointer.x = (event.clientX - rect.left) / rect.width
@@ -413,15 +419,15 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   let lastFrame = -Infinity
   const step = 1000 / 30
 
-  // FPS限制器：降低到30fps，减少50% GPU占用
+  // 将常规动画绘制限制到每秒最多 30 帧。
   let lastFrameTime = 0
   const TARGET_FPS = 30
   const FRAME_INTERVAL = 1000 / TARGET_FPS
 
   const resize = (): void => {
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5)
-    const nextWidth = Math.max(1, Math.round(canvas.clientWidth * ratio))
-    const nextHeight = Math.max(1, Math.round(canvas.clientHeight * ratio))
+    pixelRatio = ambientPixelRatio()
+    const nextWidth = Math.max(1, Math.round(canvas.clientWidth * pixelRatio))
+    const nextHeight = Math.max(1, Math.round(canvas.clientHeight * pixelRatio))
     if (nextWidth !== width || nextHeight !== height) {
       width = nextWidth
       height = nextHeight
@@ -442,7 +448,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   }
 
   const render = (now: number, force = false): void => {
-    if (disposed) return
+    if (disposed || document.hidden) return
 
     // FPS限制：只在达到帧间隔时渲染
     const delta = now - lastFrameTime
@@ -493,7 +499,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     gl.uniform1i(display.flowmap, 0)
     const time = animationTime * 0.001 * (p.speed / 100)
     gl.uniform1f(display.time, time)
-    gl.uniform1f(display.pixelRatio, window.devicePixelRatio || 1)
+    gl.uniform1f(display.pixelRatio, pixelRatio)
     gl.uniform2f(display.resolution, width, height)
     gl.uniform1f(display.scale, p.scale)
     gl.uniform1f(display.rotation, p.rotation / 90)
@@ -520,7 +526,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
 
   const frame = (now: number): void => {
     raf = undefined
-    if (disposed || reducedMotion) return
+    if (!canAnimate()) return
     if (now - lastFrame >= step) {
       lastFrame = now
       render(now)
@@ -528,17 +534,23 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     raf = requestAnimationFrame(frame)
   }
 
+  const syncPlayback = (): void => {
+    if (raf !== undefined) cancelAnimationFrame(raf)
+    raf = undefined
+    // Resume from the same shader time, excluding time spent hidden or static.
+    previous = performance.now()
+    render(previous, true)
+    if (canAnimate()) raf = requestAnimationFrame(frame)
+  }
+
   const onMotionChange = (event: MediaQueryListEvent): void => {
     if (disposed || reducedMotion === event.matches) return
     reducedMotion = event.matches
-    if (raf !== undefined) cancelAnimationFrame(raf)
-    raf = undefined
-    previous = performance.now()
-    render(previous, true)
-    if (!reducedMotion) raf = requestAnimationFrame(frame)
+    syncPlayback()
   }
   if (typeof motionQuery.addEventListener === 'function') motionQuery.addEventListener('change', onMotionChange)
   else motionQuery.addListener?.(onMotionChange)
+  document.addEventListener('visibilitychange', syncPlayback)
 
   const onResize = (): void => render(performance.now(), true)
   window.addEventListener('resize', onResize)
@@ -552,7 +564,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
       render(performance.now(), true)
     },
     stir: (x: number, y: number, vx: number, vy: number) => {
-      if (disposed || reducedMotion) return
+      if (!canAnimate()) return
       // Damped stir: the brush glides toward the event point and the
       // velocity ramps up through a soft approach, so feedback reads as
       // water settling rather than a teleported kick.
@@ -567,6 +579,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
       if (raf !== undefined) cancelAnimationFrame(raf)
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', syncPlayback)
       if (typeof motionQuery.removeEventListener === 'function') motionQuery.removeEventListener('change', onMotionChange)
       else motionQuery.removeListener?.(onMotionChange)
       resizeObserver?.disconnect()
@@ -578,7 +591,6 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     },
   }
 
-  render(performance.now(), true)
-  if (!reducedMotion) raf = requestAnimationFrame(frame)
+  syncPlayback()
   return handle
 }

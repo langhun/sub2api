@@ -1,5 +1,6 @@
 <template>
   <canvas
+    v-if="!staticAmbient"
     ref="canvasRef"
     data-glass-fluid-canvas
     aria-hidden="true"
@@ -8,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { attachFluidShader, type FluidParams } from './fluidShader'
 
 // 100% 呆瓜 (api.daigua.icu) 线上生产环境流体参数
@@ -64,10 +65,25 @@ function isDark(): boolean {
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-let cleanup: (() => void) | null = null
+// Keep in sync with the static ambient media query in theme.css.
+const staticQuery = window.matchMedia('(max-width: 767px), (hover: none) and (pointer: coarse)')
+const staticAmbient = ref(staticQuery.matches)
+
+function updateStaticAmbient() {
+  staticAmbient.value = staticQuery.matches
+}
 
 onMounted(() => {
-  const canvas = canvasRef.value
+  if (typeof staticQuery.addEventListener === 'function') staticQuery.addEventListener('change', updateStaticAmbient)
+  else staticQuery.addListener?.(updateStaticAmbient)
+})
+
+onBeforeUnmount(() => {
+  if (typeof staticQuery.removeEventListener === 'function') staticQuery.removeEventListener('change', updateStaticAmbient)
+  else staticQuery.removeListener?.(updateStaticAmbient)
+})
+
+watch(canvasRef, (canvas, _, onCleanup) => {
   if (!canvas) return
 
   const initial = isDark() ? DARK_PARAMS : LIGHT_PARAMS
@@ -85,17 +101,11 @@ onMounted(() => {
   if (typeof media.addEventListener === 'function') media.addEventListener('change', onMediaChange)
   else media.addListener?.(onMediaChange)
 
-  cleanup = () => {
+  onCleanup(() => {
     observer.disconnect()
     if (typeof media.removeEventListener === 'function') media.removeEventListener('change', onMediaChange)
     else media.removeListener?.(onMediaChange)
     handle.dispose()
-  }
-})
-
-onBeforeUnmount(() => {
-  if (cleanup) {
-    cleanup()
-  }
-})
+  })
+}, { flush: 'post' })
 </script>

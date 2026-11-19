@@ -6,6 +6,9 @@ export const upstreamFinanceLocaleMessages = {
         upstreamFinance: {
           refresh: 'Refresh upstream balance', loading: 'Loading…', notLoaded: 'Not loaded',
           unavailable: 'Unavailable', failed: 'Read failed', source: 'Source', multiplier: 'Multiplier',
+          wallet: 'Upstream wallet balance', walletUnavailable: 'Wallet balance unavailable',
+          walletPermission: 'If supported, enable Allow querying user quota in the upstream key settings.',
+          keyQuota: 'Key quota {amount}', keyUnlimited: 'Key unlimited', quotaUnits: 'quota units',
           multiplierUnavailable: 'Not exposed by upstream',
           refreshRate: 'Refresh NewAPI billing observation', rateUnknown: 'Cannot confirm',
           rateObserved: 'Last billed', rateHistoricalWarning: 'Historical group multiplier only; the current rate cannot be confirmed. Account cost settings are not changed.',
@@ -28,6 +31,9 @@ export const upstreamFinanceLocaleMessages = {
         upstreamFinance: {
           refresh: '刷新上游余额', loading: '读取中…', notLoaded: '未读取',
           unavailable: '无法读取', failed: '读取失败', source: '余额来源', multiplier: '上游倍率',
+          wallet: '上游钱包余额', walletUnavailable: '未能读取上游钱包余额',
+          walletPermission: '若上游版本支持，请在上游 Key 设置中开启「允许查询用户额度」。',
+          keyQuota: 'Key 额度 {amount}', keyUnlimited: 'Key 不限额', quotaUnits: '额度单位',
           multiplierUnavailable: '上游未提供 Key 级倍率',
           refreshRate: '刷新 NewAPI 实扣倍率记录', rateUnknown: '无法确认',
           rateObserved: '最近实扣', rateHistoricalWarning: '仅为历史消费的分组倍率，不能确认当前倍率，不会修改账号成本设置。',

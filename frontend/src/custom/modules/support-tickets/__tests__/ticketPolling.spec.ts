@@ -55,15 +55,18 @@ describe('support ticket detail polling', () => {
     vi.restoreAllMocks()
   })
 
-  it('refreshes a changed ticket every five seconds without reapplying unchanged data', async () => {
+  it('refreshes a changed ticket every fifteen seconds without reapplying unchanged data', async () => {
     const changed = ticket({ updated_at: '2026-08-03T02:00:05Z', last_activity_at: '2026-08-03T02:00:05Z' })
     const fetchTicket = vi.fn().mockResolvedValueOnce(ticket()).mockResolvedValueOnce(changed)
     const onTicket = vi.fn()
     const wrapper = mount(pollingHarness(fetchTicket, onTicket))
 
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(fetchTicket).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchTicket).toHaveBeenCalledOnce()
     expect(onTicket).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(onTicket).toHaveBeenCalledOnce()
     expect(onTicket).toHaveBeenCalledWith(changed)
     wrapper.unmount()
@@ -74,7 +77,7 @@ describe('support ticket detail polling', () => {
     const wrapper = mount(pollingHarness(fetchTicket))
     visibility = 'hidden'
 
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(fetchTicket).not.toHaveBeenCalled()
 
     visibility = 'visible'
@@ -91,13 +94,29 @@ describe('support ticket detail polling', () => {
     const onTicket = vi.fn()
     const wrapper = mount(pollingHarness(fetchTicket, onTicket))
 
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(fetchTicket).toHaveBeenCalledOnce()
     resolveRequest?.(ticket())
     await flushPromises()
     expect(fetchTicket).toHaveBeenCalledTimes(2)
     expect(onTicket).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('ignores a manual refresh response received after unmount', async () => {
+    let resolveRequest: ((value: SupportTicket) => void) | undefined
+    const pending = new Promise<SupportTicket>((resolve) => { resolveRequest = resolve })
+    const fetchTicket = vi.fn().mockReturnValueOnce(pending)
+    const onTicket = vi.fn()
+    const wrapper = mount(pollingHarness(fetchTicket, onTicket))
+
+    const refresh = wrapper.vm.refresh()
+    expect(fetchTicket).toHaveBeenCalledWith('SUP-0123456789ABCDEF')
+    wrapper.unmount()
+    resolveRequest?.(ticket({ status: 'waiting_user' }))
+    await refresh
+
+    expect(onTicket).not.toHaveBeenCalled()
   })
 
   it('detects message-only changes even when timestamps are unchanged', () => {

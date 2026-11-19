@@ -218,9 +218,16 @@ func NewRuntime(
 		SmartRouting:                 smartRouting,
 		ChannelMonitorV2ActiveProbes: channelMonitorV2ActiveProbes,
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
-		UpstreamFinance:              upstreamfinance.NewModule(accountRepo),
+		UpstreamFinance:              upstreamfinance.NewModule(accountRepo, financeURLPolicy(cfg)),
 		UsageQuerySettings:           customSettingsRegistry,
 	}, nil
+}
+
+func financeURLPolicy(cfg *config.Config) config.URLAllowlistConfig {
+	if cfg == nil {
+		return config.URLAllowlistConfig{}
+	}
+	return cfg.Security.URLAllowlist
 }
 
 func invoiceConfig(cfg *config.Config) config.XZNOAuthInvoiceConfig {

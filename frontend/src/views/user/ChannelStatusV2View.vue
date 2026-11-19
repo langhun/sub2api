@@ -469,7 +469,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -489,6 +489,7 @@ import {
   customChannelMonitorV2MetricDisplay,
   customChannelMonitorV2RowOrdering,
   customChannelMonitorV2SourceExtensions,
+  useChannelStatusRefresh,
 } from '@/custom/registry'
 import type {
   HealthState,
@@ -585,13 +586,7 @@ const matrix = ref<MonitorMatrixResponse | null>(null)
 const modelRows = ref<MonitorModelRow[]>([])
 const errorRows = ref<MonitorErrorRow[]>([])
 const userRows = ref<MonitorUserRow[]>([])
-const loading = ref(false)
-const tabLoading = ref(false)
-const refreshing = ref(false)
 const expandedErrors = ref(new Set<string>())
-let controller: AbortController | null = null
-let sequence = 0
-let autoRefreshTimer: number | null = null
 
 const hasDimensionFilter = computed(
   () => filter.value.platforms.length + filter.value.groupIds.length + filter.value.models.length > 0
@@ -729,7 +724,7 @@ function syncQuery() {
   })
 }
 /** Dimensions catalog: range only — never re-filtered by platform/group/model selection. */
-async function loadDimensions(signal?: AbortSignal, id = sequence) {
+async function loadDimensions(signal: AbortSignal, isCurrent: () => boolean) {
   const rangeOnly: MonitorFilter = {
     range: filter.value.range,
     platforms: [],
@@ -737,90 +732,47 @@ async function loadDimensions(signal?: AbortSignal, id = sequence) {
     models: [],
   }
   const next = await api.getDimensions(rangeOnly, isAdmin.value, signal)
-  if (id !== sequence) return
-  dimensions.value = next
+  if (isCurrent()) dimensions.value = next
 }
 
-async function loadMetrics(signal?: AbortSignal, id = sequence) {
+async function loadMetrics(signal: AbortSignal, isCurrent: () => boolean) {
   const [nextSnapshot, nextMatrix] = await Promise.all([
     api.getSnapshot(filter.value, isAdmin.value, signal),
     api.getMatrix(filter.value, matrixGroupBy.value, isAdmin.value, signal),
   ])
-  if (id !== sequence) return
+  if (!isCurrent()) return
   snapshot.value = nextSnapshot
   matrix.value = nextMatrix
-  scheduleAutoRefresh()
-  await loadTab(signal, id)
 }
 
-async function reload(silent = true) {
-  controller?.abort()
-  const request = new AbortController()
-  controller = request
-  const id = ++sequence
-  refreshing.value = true
-  if (!silent) loading.value = true
-  try {
-    // Catalog + metrics in parallel; catalog ignores dimension filters so options never shrink.
-    await Promise.all([
-      loadDimensions(request.signal, id),
-      loadMetrics(request.signal, id),
-    ])
-  } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
-      appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
-    }
-  } finally {
-    if (id === sequence) {
-      loading.value = false
-      tabLoading.value = false
-      refreshing.value = false
-    }
+async function loadTabData(tab: Tab, signal: AbortSignal, isCurrent: () => boolean) {
+  if (tab === 'models') {
+    const next = await api.getModels(filter.value, isAdmin.value, signal)
+    if (isCurrent()) modelRows.value = next.items || []
+  } else if (tab === 'errors') {
+    const next = await api.getErrors(filter.value, isAdmin.value, signal)
+    if (isCurrent()) errorRows.value = next.items || []
+  } else if (showUserRanking.value) {
+    const next = await api.getUsers(filter.value, isAdmin.value, signal)
+    if (isCurrent() && showUserRanking.value) userRows.value = next.items || []
+  } else {
+    userRows.value = []
   }
 }
 
-/** When only range changes, still refresh dimensions; dimension filters only re-load metrics. */
-async function reloadMetricsOnly(silent = true) {
-  controller?.abort()
-  const request = new AbortController()
-  controller = request
-  const id = ++sequence
-  refreshing.value = true
-  if (!silent) loading.value = true
-  try {
-    await loadMetrics(request.signal, id)
-  } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
-      appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
-    }
-  } finally {
-    if (id === sequence) {
-      loading.value = false
-      tabLoading.value = false
-      refreshing.value = false
-    }
-  }
-}
-async function loadTab(signal?: AbortSignal, id = sequence) {
-  tabLoading.value = true
-  try {
-    if (activeTab.value === 'models') {
-      modelRows.value = (await api.getModels(filter.value, isAdmin.value, signal)).items || []
-    } else if (activeTab.value === 'errors') {
-      errorRows.value = (await api.getErrors(filter.value, isAdmin.value, signal)).items || []
-    } else if (showUserRanking.value) {
-      userRows.value = (await api.getUsers(filter.value, isAdmin.value, signal)).items || []
-    } else {
-      userRows.value = []
-    }
-  } catch (error) {
-    const e = error as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
-    appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.detailLoadFailed')))
-  } finally {
-    if (id === sequence) tabLoading.value = false
-  }
-}
+const { loading, refreshing, tabLoading, reload, loadTab } = useChannelStatusRefresh({
+  activeTab: () => activeTab.value,
+  loadDimensions,
+  loadMetrics,
+  loadTab: loadTabData,
+  refreshIntervalMs: () => bootstrapActive.value
+    ? 10_000
+    : Math.max(60, snapshot.value?.config?.refresh_interval_seconds || 300) * 1000,
+  onError: (error, detail) => appStore.showError(extractApiErrorMessage(
+    error, t(detail ? 'channelMonitorV2.detailLoadFailed' : 'channelMonitorV2.loadFailed'),
+  )),
+})
+
 function setRange(value: MonitorRange) {
   filter.value.range = value
 }
@@ -832,21 +784,6 @@ function clearDimensions() {
     groupIds: [],
     models: [],
   }
-}
-function scheduleAutoRefresh() {
-  if (autoRefreshTimer) {
-    window.clearInterval(autoRefreshTimer)
-    autoRefreshTimer = null
-  }
-  // Poll faster while first-upgrade bootstrap is filling 90m→30d so the progress bar moves.
-  const seconds = bootstrapActive.value
-    ? 10
-    : snapshot.value?.config?.refresh_interval_seconds || 300
-  autoRefreshTimer = window.setInterval(() => {
-    if (!loading.value && !refreshing.value) {
-      void reload(true)
-    }
-  }, Math.max(bootstrapActive.value ? 10 : 60, seconds) * 1000)
 }
 function drillModel(row: MonitorModelRow) {
   filter.value.platforms = [row.platform]
@@ -964,14 +901,13 @@ watch(
     syncQuery()
     const rangeChanged = filter.value.range !== lastRange
     lastRange = filter.value.range
-    if (rangeChanged) void reload(true)
-    else void reloadMetricsOnly(true)
+    void reload(true, rangeChanged)
   },
   { deep: true }
 )
 watch(matrixGroupBy, () => {
   syncQuery()
-  void reloadMetricsOnly(true)
+  void reload(true, false)
 })
 watch(healthMode, syncQuery)
 watch(trendView, syncQuery)
@@ -983,11 +919,6 @@ watch(showUserRanking, (allowed) => {
   if (!allowed && activeTab.value === 'users') {
     activeTab.value = 'models'
   }
-})
-onMounted(() => void reload(false))
-onBeforeUnmount(() => {
-  controller?.abort()
-  if (autoRefreshTimer) window.clearInterval(autoRefreshTimer)
 })
 </script>
 

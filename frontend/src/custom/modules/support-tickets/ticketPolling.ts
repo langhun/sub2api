@@ -65,7 +65,7 @@ export function useSupportTicketDetailPolling(options: SupportTicketDetailPollin
     const requestGeneration = generation
     try {
       const next = await options.fetchTicket(publicID)
-      if (requestGeneration !== generation || publicID !== options.ticketID()) return
+      if (disposed || requestGeneration !== generation || publicID !== options.ticketID()) return
       if (supportTicketChanged(options.currentTicket.value, next)) options.onTicket(next)
     } catch {
       // Background refresh is best-effort and must not replace the current conversation.
@@ -88,7 +88,7 @@ export function useSupportTicketDetailPolling(options: SupportTicketDetailPollin
   })
 
   onMounted(() => {
-    timer = setInterval(() => void refresh(), options.intervalMs ?? 5_000)
+    timer = setInterval(() => void refresh(), options.intervalMs ?? 15_000)
     document.addEventListener('visibilitychange', onVisibilityChange)
   })
 
