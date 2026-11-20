@@ -252,7 +252,9 @@ func TestOpenAIDiagnoseModelAvailabilityForPlatform_MessagesChannelAlias(t *test
 	require.True(t, unmapped.HasAccountsInPool)
 	require.False(t, unmapped.HasModelSupport)
 
-	messages := svc.DiagnoseModelAvailabilityForPlatform(WithOpenAIMessagesDispatch(ctx, true), &groupID, requestedModel, PlatformOpenAI)
+	messagesCtx := WithOpenAIMessagesDispatch(ctx, true)
+	scheduledModel := svc.selectedMessagesDispatchModel(messagesCtx, requestedModel)
+	messages := svc.DiagnoseModelAvailabilityForPlatform(messagesCtx, &groupID, scheduledModel, PlatformOpenAI)
 	require.True(t, messages.HasAccountsInPool)
 	require.True(t, messages.HasModelSupport, "a temporarily rate-limited account still supports the mapped model")
 }

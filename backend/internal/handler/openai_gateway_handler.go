@@ -1513,7 +1513,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 					continue
 				}
 				if err != nil {
-					cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel)
+					cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, scheduleDecision.MessagesRoutingModel, reqModel)
 					if !cls.ModelNotFound {
 						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 					}
@@ -1544,7 +1544,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				resetSmartRoutingAccountFailover()
 				continue
 			}
-			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel)
+			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, scheduleDecision.MessagesRoutingModel, reqModel)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
 			}
@@ -1581,7 +1581,6 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		service.CompleteSmartRoutingRetrySelection(c.Request.Context(), account.ID)
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_messages.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
-		_ = scheduleDecision
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
 		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, service.OpenAIAccountRecheckOptions{Platform: requestPlatform, RequiredCapability: service.OpenAIEndpointCapabilityChatCompletions}, forwardModel)

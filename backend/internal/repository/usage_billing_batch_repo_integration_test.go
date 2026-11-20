@@ -123,7 +123,7 @@ func readBatchBillingState(t *testing.T, ctx context.Context, f batchBillingFixt
 	q := func(dst any, query string, args ...any) {
 		require.NoError(t, integrationDB.QueryRowContext(ctx, query, args...).Scan(dst))
 	}
-	q(&s.balance, "SELECT balance::text FROM users WHERE id = $1", f.userID)
+	q(&s.balance, "SELECT trim_scale(balance)::text FROM users WHERE id = $1", f.userID)
 	q(&s.keyAUsed, "SELECT quota_used::text FROM api_keys WHERE id = $1", f.keyA)
 	q(&s.keyAStatus, "SELECT status FROM api_keys WHERE id = $1", f.keyA)
 	q(&s.keyAUsage5h, "SELECT usage_5h::text FROM api_keys WHERE id = $1", f.keyA)
@@ -229,7 +229,7 @@ func TestUsageBillingRepositoryApplyBatch_DuplicateAndConflictingRequests(t *tes
 	require.InDelta(t, 6.5, *outcomes[2].Result.NewBalance, 1e-9)
 
 	state := readBatchBillingState(t, ctx, f)
-	require.Equal(t, "6.50000000", state.balance)
+	require.Equal(t, "6.5", state.balance)
 	require.Equal(t, 3, state.dedupRows)
 }
 
@@ -261,7 +261,7 @@ func TestUsageBillingRepositoryApplyBatch_ArchivedRequestsAreNotReapplied(t *tes
 	require.True(t, outcomes[2].Result.Applied)
 
 	state := readBatchBillingState(t, ctx, f)
-	require.Equal(t, "7.00000000", state.balance)
+	require.Equal(t, "7", state.balance)
 	require.Equal(t, 1, state.dedupRows, "claims of archived requests must not remain")
 }
 
@@ -297,7 +297,7 @@ func TestUsageBillingRepositoryApplyBatch_RollsBackWholeBatchOnError(t *testing.
 		require.ErrorIs(t, err, service.ErrSubscriptionNotFound)
 		state := readBatchBillingState(t, ctx, f)
 		require.Zero(t, state.dedupRows)
-		require.Equal(t, "10.00000000", state.balance)
+		require.Equal(t, "10", state.balance)
 	})
 
 	t.Run("invalid batches", func(t *testing.T) {

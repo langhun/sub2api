@@ -86,6 +86,16 @@ type preContentFailoverScenario struct {
 	requestBody string
 }
 
+type messagesScenarioAccountRepo struct {
+	*grokCredentialHandlerRepo
+}
+
+func (r messagesScenarioAccountRepo) ListModelAvailabilityCandidates(_ context.Context, _ *int64, _ []string, _ bool) ([]service.Account, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]service.Account(nil), r.accounts...), nil
+}
+
 func preContentAccounts(count int) []service.Account {
 	accounts := make([]service.Account, 0, count)
 	for i := 0; i < count; i++ {
@@ -115,7 +125,7 @@ func serveMessagesScenario(t *testing.T, sc preContentFailoverScenario) (*httpte
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	groupID := int64(9101)
-	repo := &grokCredentialHandlerRepo{accounts: sc.accounts, missingOnGet: map[int64]bool{}}
+	repo := messagesScenarioAccountRepo{&grokCredentialHandlerRepo{accounts: sc.accounts, missingOnGet: map[int64]bool{}}}
 	upstream := &preContentFailoverUpstream{respond: sc.respond}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 3
@@ -142,6 +152,7 @@ func serveMessagesScenario(t *testing.T, sc preContentFailoverScenario) (*httpte
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), apiKey)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: apiKey.User.ID, Concurrency: 1})
+		c.Request = c.Request.WithContext(service.WithAPIKeyContext(c.Request.Context(), apiKey))
 		service.BindErrorPassthroughService(c, sc.passthrough)
 		c.Next()
 	})
@@ -156,6 +167,34 @@ func serveMessagesScenario(t *testing.T, sc preContentFailoverScenario) (*httpte
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(rec, req)
 	return rec, upstream
+}
+
+func TestOpenAIMessagesDiagnosesScheduledModelWhenNoAccountAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		name, allowedModel, errorType string
+		status                        int
+	}{
+		{"mapped account in cooldown", "gpt-5.3-codex", "api_error", http.StatusServiceUnavailable},
+		{"unsupported model", "gpt-5.4-mini", "model_not_found", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := preContentAccounts(1)
+			until := time.Now().Add(time.Hour)
+			accounts[0].RateLimitResetAt = &until
+			accounts[0].Credentials["model_mapping"] = map[string]any{tc.allowedModel: tc.allowedModel}
+			rec, upstream := serveMessagesScenario(t, preContentFailoverScenario{
+				accounts:    accounts,
+				requestBody: `{"model":"claude-sonnet-4-5","max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`,
+			})
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			require.Equal(t, tc.errorType, gjson.GetBytes(rec.Body.Bytes(), "error.type").String())
+			require.Zero(t, upstream.calls())
+			if tc.status == http.StatusNotFound {
+				require.Contains(t, rec.Body.String(), "claude-sonnet-4-5")
+				require.NotContains(t, rec.Body.String(), "gpt-5.3-codex")
+			}
+		})
+	}
 }
 
 // requireEndsWithSSEError checks that a response already committed as SSE ends

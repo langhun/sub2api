@@ -100,15 +100,16 @@ type OpenAIAccountScheduleRequest struct {
 }
 
 type OpenAIAccountScheduleDecision struct {
-	Layer               string
-	StickyPreviousHit   bool
-	StickySessionHit    bool
-	CandidateCount      int
-	TopK                int
-	LatencyMs           int64
-	LoadSkew            float64
-	SelectedAccountID   int64
-	SelectedAccountType string
+	MessagesRoutingModel string
+	Layer                string
+	StickyPreviousHit    bool
+	StickySessionHit     bool
+	CandidateCount       int
+	TopK                 int
+	LatencyMs            int64
+	LoadSkew             float64
+	SelectedAccountID    int64
+	SelectedAccountType  string
 }
 
 type OpenAIAccountSchedulerMetricsSnapshot struct {
@@ -2201,14 +2202,19 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	// after smart routing has mutated the request-local API key; otherwise a
 	// candidate group is filtered using the primary group's mapped model.
 	requestedModel = s.selectedMessagesDispatchModel(ctx, requestedModel)
-	if isOpenAIMessagesDispatch(ctx) {
+	messagesDispatch := isOpenAIMessagesDispatch(ctx)
+	if messagesDispatch {
 		ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
 	}
 	platform := PlatformOpenAI
 	if len(platformOverride) > 0 {
 		platform = platformOverride[0]
 	}
-	return s.selectAccountWithScheduler(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, "", requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	selection, decision, err = s.selectAccountWithScheduler(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, "", requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	if messagesDispatch {
+		decision.MessagesRoutingModel = requestedModel
+	}
+	return
 }
 
 func (s *OpenAIGatewayService) resolveSmartRoutingGroup(ctx context.Context, groupID *int64, sessionHash, requestedModel string, excludedIDs map[int64]struct{}) *int64 {

@@ -30,13 +30,6 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	if requestedModel == "" {
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
-	if isOpenAIMessagesDispatch(ctx) {
-		// Messages scheduling applies the selected group's channel/dispatch
-		// mapping before checking account compatibility. Mirror that exact
-		// model here so an explicit account mapping is not misreported as
-		// model_not_found when the account is only temporarily unavailable.
-		requestedModel = s.selectedMessagesDispatchModel(ctx, requestedModel)
-	}
 	if s.accountRepo == nil {
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
