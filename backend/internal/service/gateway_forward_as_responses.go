@@ -425,16 +425,6 @@ func normalizeAnthropicEventUsageForResponses(event *apicompat.AnthropicStreamEv
 	}
 }
 
-func responsesStreamEventHasTerminal(event *apicompat.AnthropicStreamEvent) bool {
-	if event == nil {
-		return false
-	}
-	if event.Type == "message_stop" {
-		return true
-	}
-	return false
-}
-
 func responsesStreamErrorFromPayload(payload string) *UpstreamFailoverError {
 	status := http.StatusBadGateway
 	if strings.EqualFold(strings.TrimSpace(gjson.Get(payload, "error.type").String()), "overloaded_error") {
@@ -468,37 +458,6 @@ func responsesStreamIncompleteError(message string) *UpstreamFailoverError {
 		RequestScopedTransient: true,
 		detail:                 strings.TrimSpace(message),
 	}
-}
-
-func responsesStreamPostOutputError(base *UpstreamFailoverError, cause error, detail string) *UpstreamFailoverError {
-	if base == nil {
-		base = responsesStreamIncompleteError(detail)
-	}
-	err := newPostOutputUpstreamFailoverErrorWithCause(
-		base.StatusCode,
-		base.ResponseBody,
-		base.Reason,
-		cause,
-		detail,
-	)
-	// Preserve the original classification. Responses stream truncation and
-	// provider event:error are request/provider-scoped signals; converting them
-	// to an account-scoped error would quarantine a healthy upstream account.
-	err.ResponseHeaders = base.ResponseHeaders
-	err.ForceCacheBilling = base.ForceCacheBilling
-	err.RetryableOnSameAccount = base.RetryableOnSameAccount
-	err.SameAccountRetryDelay = base.SameAccountRetryDelay
-	err.SameAccountRetryDeadline = base.SameAccountRetryDeadline
-	err.SameAccountRetryMax = base.SameAccountRetryMax
-	err.RequestScopedTransient = base.RequestScopedTransient
-	err.SafeToFailoverAfterWrite = base.SafeToFailoverAfterWrite
-	err.BoundUpstreamPassthrough = base.BoundUpstreamPassthrough
-	err.Stage = base.Stage
-	err.Scope = base.Scope
-	err.NextAccountAction = base.NextAccountAction
-	err.ClientStatusCode = base.ClientStatusCode
-	err.ClientMessage = base.ClientMessage
-	return err
 }
 
 // parseAnthropicSSEField parses an SSE field line in the form "field:value" or "field: value".
@@ -538,8 +497,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	// Accumulate the final Anthropic response from streaming events
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage
-	terminalObserved := false
-	streamStatus := &anthropicCompatStream{body: resp.Body}
+	streamStatus := &anthropicCompatStream{body: resp.Body, maxLineSize: maxLineSize}
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -574,10 +532,6 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 			)
 			continue
 		}
-		if responsesStreamEventHasTerminal(&event) {
-			terminalObserved = true
-		}
-
 		observer.ObserveAnthropic([]byte(payload))
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
@@ -631,7 +585,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		}
 	}
 
-	streamStatus.readErr = scanner.Err()
+	streamStatus.readErr = scanErr
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		writeResponsesError(c, http.StatusBadGateway, "server_error", failure.message)
@@ -648,7 +602,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	if finalResp == nil {
 		return nil, responsesStreamIncompleteError("upstream stream ended without a response")
 	}
-	if !terminalObserved {
+	if !streamStatus.sawTerminal {
 		return nil, responsesStreamIncompleteError("upstream stream ended before a terminal event")
 	}
 
@@ -818,6 +772,9 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 		if stream.clientDisconnected {
 			return resultWithUsage(), nil
+		}
+		if !stream.sawTerminal {
+			return nil, responsesStreamIncompleteError("upstream stream ended before a terminal event")
 		}
 		if finalEvents := apicompat.FinalizeAnthropicResponsesStream(state); len(finalEvents) > 0 {
 			for _, evt := range finalEvents {

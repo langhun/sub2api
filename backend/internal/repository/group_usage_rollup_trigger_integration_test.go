@@ -68,13 +68,14 @@ func TestGroupUsageRollupTriggerSerializesLateHistoricalInsertWithPublish(t *tes
 	require.NoError(t, err)
 	require.NoError(t, seedTx.Commit())
 
+	buildTx, plan := beginGroupUsageRollupTriggerTestBuild(t, ctx, schema, todayStart)
+	require.NoError(t, buildTx.Commit())
+
 	syncTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
 	defer func() { _ = syncTx.Rollback() }()
-	_, err = syncTx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Shanghai'")
+	dirty, err := publishGroupUsageRollups(ctx, syncTx, plan)
 	require.NoError(t, err)
-	done, err := newDashboardAggregationRepositoryWithSQL(syncTx).syncNextGroupUsageRollupInTx(ctx, todayStart)
-	require.NoError(t, err)
-	require.False(t, done)
+	require.False(t, dirty)
 
 	var publishedBefore string
 	require.NoError(t, syncTx.QueryRowContext(ctx, `
@@ -82,7 +83,7 @@ func TestGroupUsageRollupTriggerSerializesLateHistoricalInsertWithPublish(t *tes
 		FROM usage_group_rollup_state
 		WHERE id = 1
 	`).Scan(&publishedBefore))
-	require.Equal(t, "2020-01-03", publishedBefore)
+	require.Equal(t, "2020-01-04", publishedBefore)
 
 	lateTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
 	defer func() { _ = lateTx.Rollback() }()
@@ -128,11 +129,7 @@ func TestGroupUsageRollupTriggerSerializesLateHistoricalInsertWithPublish(t *tes
 
 	repairTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
 	defer func() { _ = repairTx.Rollback() }()
-	_, err = repairTx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Shanghai'")
-	require.NoError(t, err)
-	done, err = newDashboardAggregationRepositoryWithSQL(repairTx).syncNextGroupUsageRollupInTx(ctx, todayStart)
-	require.NoError(t, err)
-	require.False(t, done)
+	require.NoError(t, newDashboardAggregationRepositoryWithSQL(repairTx).SyncGroupUsageRollups(ctx, todayStart))
 	require.NoError(t, repairTx.Commit())
 
 	var repairedCost float64
@@ -145,7 +142,7 @@ func TestGroupUsageRollupTriggerSerializesLateHistoricalInsertWithPublish(t *tes
 	require.InDelta(t, 2.25, repairedCost, 0.0000001)
 }
 
-func TestGroupUsageRollupSyncReleasesWritersBetweenDailyBuckets(t *testing.T) {
+func TestGroupUsageRollupBuildAllowsHistoricalWritersAndRepairsDirtyRange(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	useGroupUsageRepositoryTestTimezone(t, "Asia/Shanghai")
@@ -165,79 +162,63 @@ func TestGroupUsageRollupSyncReleasesWritersBetweenDailyBuckets(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, seedTx.Commit())
 
-	firstBucketTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
-	defer func() { _ = firstBucketTx.Rollback() }()
-	_, err = firstBucketTx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Shanghai'")
-	require.NoError(t, err)
-	done, err := newDashboardAggregationRepositoryWithSQL(firstBucketTx).syncNextGroupUsageRollupInTx(ctx, todayStart)
-	require.NoError(t, err)
-	require.False(t, done)
+	buildTx, plan := beginGroupUsageRollupTriggerTestBuild(t, ctx, schema, todayStart)
+	defer func() { _ = buildTx.Rollback() }()
 
-	writerTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+	writerCtx, cancelWriter := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelWriter()
+	writerTx := beginGroupUsageRollupTriggerTestTx(t, writerCtx, schema)
 	defer func() { _ = writerTx.Rollback() }()
-	_, err = writerTx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Shanghai'")
-	require.NoError(t, err)
-	var writerBackendPID int
-	require.NoError(t, writerTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&writerBackendPID))
-
-	insertResult := make(chan error, 1)
-	go func() {
-		_, insertErr := writerTx.ExecContext(ctx, `
-			INSERT INTO usage_logs (id, user_id, group_id, actual_cost, created_at)
-			VALUES (4, 1, 10, 4.00, TIMESTAMPTZ '2026-08-15 12:00:00+08')
-		`)
-		insertResult <- insertErr
-	}()
-
-	blocked, err := waitForGroupUsageRollupStateLock(ctx, writerBackendPID, insertResult)
-	if err != nil || !blocked {
-		_ = firstBucketTx.Rollback()
-		_ = writerTx.Rollback()
-		require.NoError(t, err)
-		require.True(t, blocked, "写入必须等待当前日桶事务")
-	}
-	require.NoError(t, firstBucketTx.Commit())
-
-	select {
-	case err = <-insertResult:
-		require.NoError(t, err)
-	case <-ctx.Done():
-		t.Fatal("写入等待首个日桶事务完成后仍未恢复")
-	}
+	require.NoError(t, setGroupUsageRollupTriggerTimeZone(writerCtx, writerTx, "Asia/Shanghai"))
+	_, err = writerTx.ExecContext(writerCtx, `
+		INSERT INTO usage_logs (id, user_id, group_id, actual_cost, created_at)
+		VALUES (4, 1, 10, 4.00, TIMESTAMPTZ '2026-08-11 13:00:00+08')
+	`)
+	require.NoError(t, err, "write must finish while the build transaction is open")
 	require.NoError(t, writerTx.Commit())
+	require.NoError(t, buildTx.Commit())
 
-	quotedSchema := pq.QuoteIdentifier(schema)
+	publishTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+	defer func() { _ = publishTx.Rollback() }()
+	dirty, err := publishGroupUsageRollups(ctx, publishTx, plan)
+	require.NoError(t, err)
+	require.True(t, dirty)
 	var closedBefore string
-	err = integrationDB.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT closed_before::text FROM %s.usage_group_rollup_state WHERE id = 1",
-		quotedSchema,
-	)).Scan(&closedBefore)
-	require.NoError(t, err)
-	require.Equal(t, "2026-08-11", closedBefore, "写入放行时后续日桶应仍待回填")
+	require.NoError(t, publishTx.QueryRowContext(ctx,
+		"SELECT closed_before::text FROM usage_group_rollup_state WHERE id = 1",
+	).Scan(&closedBefore))
+	require.Equal(t, "2026-08-11", closedBefore)
+	require.NoError(t, publishTx.Commit())
 
-	var rollupCount int
-	err = integrationDB.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT COUNT(*) FROM %s.usage_group_daily_rollups",
-		quotedSchema,
-	)).Scan(&rollupCount)
-	require.NoError(t, err)
-	require.Equal(t, 1, rollupCount)
+	repairTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+	defer func() { _ = repairTx.Rollback() }()
+	require.NoError(t, newDashboardAggregationRepositoryWithSQL(repairTx).SyncGroupUsageRollups(ctx, todayStart))
+	var repairedCost float64
+	require.NoError(t, repairTx.QueryRowContext(ctx, `
+		SELECT actual_cost FROM usage_group_daily_rollups
+		WHERE bucket_date = DATE '2026-08-11' AND group_id = 10
+	`).Scan(&repairedCost))
+	require.InDelta(t, 6, repairedCost, 0.0000001)
+	require.NoError(t, repairTx.QueryRowContext(ctx,
+		"SELECT closed_before::text FROM usage_group_rollup_state WHERE id = 1",
+	).Scan(&closedBefore))
+	require.Equal(t, "2026-08-15", closedBefore)
+	require.NoError(t, repairTx.Commit())
+}
 
-	secondBucketTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
-	defer func() { _ = secondBucketTx.Rollback() }()
-	_, err = secondBucketTx.ExecContext(ctx, "SET LOCAL TIME ZONE 'Asia/Shanghai'")
+func beginGroupUsageRollupTriggerTestBuild(t *testing.T, ctx context.Context, schema string, todayStart time.Time) (*sql.Tx, *groupUsageRollupBuildPlan) {
+	t.Helper()
+	registerTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+	defer func() { _ = registerTx.Rollback() }()
+	plan, err := beginGroupUsageRollupBuild(ctx, registerTx, todayStart)
 	require.NoError(t, err)
-	done, err = newDashboardAggregationRepositoryWithSQL(secondBucketTx).syncNextGroupUsageRollupInTx(ctx, todayStart)
-	require.NoError(t, err)
-	require.False(t, done)
-	require.NoError(t, secondBucketTx.Commit())
+	require.NotNil(t, plan)
+	require.NoError(t, registerTx.Commit())
 
-	err = integrationDB.QueryRowContext(ctx, fmt.Sprintf(
-		"SELECT closed_before::text FROM %s.usage_group_rollup_state WHERE id = 1",
-		quotedSchema,
-	)).Scan(&closedBefore)
-	require.NoError(t, err)
-	require.Equal(t, "2026-08-12", closedBefore)
+	buildTx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+	t.Cleanup(func() { _ = buildTx.Rollback() })
+	require.NoError(t, buildGroupUsageRollups(ctx, buildTx, plan))
+	return buildTx, plan
 }
 
 func TestGroupUsageRollupTriggerSerializesInsertTransactionAcrossMidnight(t *testing.T) {

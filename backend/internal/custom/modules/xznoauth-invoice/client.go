@@ -91,7 +91,7 @@ func (c *Client) tokenFor(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invoice token request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", &RemoteError{Status: resp.StatusCode, Code: "OAUTH_INVALID_CLIENT", Message: "invoice service authentication failed"}

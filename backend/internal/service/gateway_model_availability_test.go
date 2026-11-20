@@ -223,6 +223,40 @@ func TestOpenAIDiagnoseModelAvailabilityForPlatform_RateLimitedSupportingAccount
 	require.True(t, diag.HasModelSupport, "OpenAI-compatible diagnosis must keep transiently limited supporting accounts in the configured pool")
 }
 
+func TestOpenAIDiagnoseModelAvailabilityForPlatform_MessagesChannelAlias(t *testing.T) {
+	groupID := int64(44)
+	const requestedModel = "gpt-5.4-high"
+	require.NotEqual(t, requestedModel, NormalizeOpenAICompatRequestedModel(requestedModel))
+	cooldownUntil := time.Now().Add(time.Hour)
+	repo := &mockAccountRepoForPlatform{accounts: []Account{{
+		ID:               2,
+		Platform:         PlatformOpenAI,
+		Status:           StatusActive,
+		Schedulable:      true,
+		RateLimitResetAt: &cooldownUntil,
+		AccountGroups:    []AccountGroup{{GroupID: groupID}},
+		Credentials:      map[string]any{"model_mapping": map[string]any{"gpt-5.4-mini": "gpt-5.4-mini"}},
+	}}}
+	cache := newEmptyChannelCache()
+	cache.channelByGroupID[groupID] = &Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{groupID}}
+	cache.groupPlatform[groupID] = PlatformOpenAI
+	cache.mappingByGroupModel[channelModelKey{groupID: groupID, platform: PlatformOpenAI, model: requestedModel}] = "gpt-5.4-mini"
+	cache.loadedAt = time.Now()
+	channels := &ChannelService{}
+	channels.cache.Store(cache)
+	svc := &OpenAIGatewayService{accountRepo: repo, channelService: channels, cfg: testConfig()}
+	apiKey := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI}}
+	ctx := WithAPIKeyContext(context.Background(), apiKey)
+
+	unmapped := svc.DiagnoseModelAvailabilityForPlatform(ctx, &groupID, requestedModel, PlatformOpenAI)
+	require.True(t, unmapped.HasAccountsInPool)
+	require.False(t, unmapped.HasModelSupport)
+
+	messages := svc.DiagnoseModelAvailabilityForPlatform(WithOpenAIMessagesDispatch(ctx, true), &groupID, requestedModel, PlatformOpenAI)
+	require.True(t, messages.HasAccountsInPool)
+	require.True(t, messages.HasModelSupport, "a temporarily rate-limited account still supports the mapped model")
+}
+
 func TestDiagnoseModelAvailabilityForPlatform_WrongPlatformFiltersOut(t *testing.T) {
 	// Group has only Anthropic accounts; user routes to OpenAI gateway.
 	// Diagnosis must NOT see Anthropic accounts (listSchedulableAccounts filters

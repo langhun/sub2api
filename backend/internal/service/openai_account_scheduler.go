@@ -2190,13 +2190,20 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 		state.RequiredOpenAITransport = requiredTransport
 		state.RequireCompact = requireCompact
 	}
-	groupID = s.resolveSmartRoutingGroup(ctx, groupID, sessionHash, requestedModel, excludedIDs)
+	routingModel := requestedModel
+	if isOpenAIMessagesDispatch(ctx) {
+		routingModel = NormalizeOpenAICompatRequestedModel(requestedModel)
+	}
+	groupID = s.resolveSmartRoutingGroup(ctx, groupID, sessionHash, routingModel, excludedIDs)
 	LoadSmartRoutingAccountMetrics(ctx, s.smartRoutingResolver, groupID)
 	excludedIDs = SmartRoutingExcludedAccountsForGroup(ctx, derefGroupID(groupID), excludedIDs)
 	// Messages dispatch aliases belong to the selected group. Resolve this only
 	// after smart routing has mutated the request-local API key; otherwise a
 	// candidate group is filtered using the primary group's mapped model.
 	requestedModel = s.selectedMessagesDispatchModel(ctx, requestedModel)
+	if isOpenAIMessagesDispatch(ctx) {
+		ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
+	}
 	platform := PlatformOpenAI
 	if len(platformOverride) > 0 {
 		platform = platformOverride[0]

@@ -395,8 +395,7 @@ func (s *OpenAIGatewayService) RecheckAccountSchedulableLatest(
 		}
 		return latest, true, nil
 	}
-	var contract OpenAIAccountRecheckOptions
-	contract = options[0]
+	contract := options[0]
 	if contract.GroupID == nil {
 		if state := SmartRoutingStateFromContext(ctx); state != nil && state.CurrentGroupID > 0 {
 			groupID := state.CurrentGroupID

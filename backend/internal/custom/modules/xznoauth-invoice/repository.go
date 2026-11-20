@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/lib/pq"
 )
@@ -50,7 +49,7 @@ WHERE user_id=$1 AND status='COMPLETED' AND out_trade_no = ANY($2)`, userID, pq.
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make(map[string]struct{}, len(orderNos))
 	for rows.Next() {
 		var orderNo string
@@ -70,7 +69,7 @@ func (r *Repository) ListOwnedIDs(ctx context.Context, userID int64) (map[int64]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make(map[int64]struct{})
 	for rows.Next() {
 		var id int64
@@ -96,7 +95,7 @@ WHERE local_user_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	ids := make([]int64, 0, pageSize)
 	for rows.Next() {
 		var id int64
@@ -166,11 +165,4 @@ func (r *Repository) UpdateStatus(ctx context.Context, userID, remoteID int64, s
 		return fmt.Errorf("invoice ownership not found")
 	}
 	return err
-}
-
-type ownershipRecord struct {
-	UserID    int64
-	RemoteID  int64
-	Status    string
-	CreatedAt time.Time
 }

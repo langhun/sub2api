@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHandleResponsesStreamingResponse_UpstreamErrorEventBeforeOutputFailsOver(t *testing.T) {
+func TestHandleResponsesStreamingResponse_UpstreamErrorEventBeforeOutputDoesNotCommit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -37,10 +37,9 @@ func TestHandleResponsesStreamingResponse_UpstreamErrorEventBeforeOutputFailsOve
 		resp, c, "gpt-5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{},
 	)
 	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.True(t, errors.As(err, &failoverErr))
-	require.Equal(t, 529, failoverErr.StatusCode)
-	require.Contains(t, string(failoverErr.ResponseBody), "upstream overloaded")
+	var streamErr *sseStreamErrorEventError
+	require.ErrorAs(t, err, &streamErr)
+	require.Contains(t, streamErr.RawData, "upstream overloaded")
 	require.Nil(t, result, "a pre-output failover must not submit partial usage")
 	require.Empty(t, rec.Body.String())
 }
@@ -476,12 +475,6 @@ func TestHandleResponsesStreamingResponse_NormalizesTerminalUsage(t *testing.T) 
 				resp := &http.Response{Body: io.NopCloser(strings.NewReader(strings.Join(lines, "\n")))}
 
 				result, err := (&GatewayService{}).handleResponsesStreamingResponse(resp, c, "k3", "k3", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
-				if terminal == "eof" {
-					require.ErrorContains(t, err, "missing terminal event")
-					require.NotNil(t, result)
-					require.NotContains(t, rec.Body.String(), "event: response.completed")
-					return
-				}
 				require.NoError(t, err)
 				require.Equal(t, tt.wantInput, result.Usage.InputTokens)
 				require.Equal(t, tt.wantCached, result.Usage.CacheReadInputTokens)
@@ -672,7 +665,7 @@ func TestHandleResponsesBufferedStreamingResponse_MissingTerminalReturnsPartialU
 			`data: {"type":"message_start","message":{"id":"msg_missing_terminal_buffered","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":12}}}`,
 			``,
 			`event: message_delta`,
-			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
+			`data: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":7}}`,
 			``,
 		}, "\n"))),
 	}
@@ -686,11 +679,11 @@ func TestHandleResponsesBufferedStreamingResponse_MissingTerminalReturnsPartialU
 		time.Now(),
 		apicompat.ResponsesClientToolMapping{},
 	)
-	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Nil(t, result, "buffered failover must not submit partial usage")
-	require.Empty(t, rec.Body.String(), "buffered conversion must not emit a success response for an incomplete stream")
+	require.ErrorContains(t, err, "missing terminal event")
+	require.NotNil(t, result)
+	require.Equal(t, 12, result.Usage.InputTokens)
+	require.Equal(t, 7, result.Usage.OutputTokens)
+	require.Equal(t, http.StatusBadGateway, rec.Code)
 }
 
 func TestHandleResponsesBufferedStreamingResponse_ReadErrorReturnsPartialUsageError(t *testing.T) {
@@ -722,11 +715,11 @@ func TestHandleResponsesBufferedStreamingResponse_ReadErrorReturnsPartialUsageEr
 		time.Now(),
 		apicompat.ResponsesClientToolMapping{},
 	)
-	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Nil(t, result, "buffered failover must not submit partial usage")
-	require.Empty(t, rec.Body.String(), "buffered conversion must not emit a success response after a read error")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.NotNil(t, result)
+	require.Equal(t, 13, result.Usage.InputTokens)
+	require.Equal(t, 8, result.Usage.OutputTokens)
+	require.Equal(t, http.StatusBadGateway, rec.Code)
 }
 
 func TestHandleResponsesStreamingResponse_MissingTerminalDoesNotSynthesizeCompleted(t *testing.T) {
@@ -741,7 +734,7 @@ func TestHandleResponsesStreamingResponse_MissingTerminalDoesNotSynthesizeComple
 			`data: {"type":"message_start","message":{"id":"msg_missing_terminal_stream","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":14}}}`,
 			``,
 			`event: message_delta`,
-			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}`,
+			`data: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":9}}`,
 			``,
 		}, "\n"))),
 	}
@@ -757,17 +750,12 @@ func TestHandleResponsesStreamingResponse_MissingTerminalDoesNotSynthesizeComple
 	)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing terminal event")
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.Equal(t, GatewayFailureReason("anthropic_stream_incomplete"), failoverErr.Reason)
-	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
-	require.True(t, failoverErr.RequestScopedTransient)
 	require.NotNil(t, result)
 	require.Equal(t, 14, result.Usage.InputTokens)
 	require.Equal(t, 9, result.Usage.OutputTokens)
 	require.NotContains(t, rec.Body.String(), "event: response.completed")
 	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
+	require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed"))
 }
 
 func TestHandleResponsesStreamingResponse_HeartbeatOnlyMissingTerminalCanFailover(t *testing.T) {
@@ -832,21 +820,16 @@ func TestHandleResponsesStreamingResponse_ReadErrorDoesNotSynthesizeCompleted(t 
 		apicompat.ResponsesClientToolMapping{},
 	)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "stream read error")
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.Equal(t, GatewayFailureReason("anthropic_stream_incomplete"), failoverErr.Reason)
-	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
-	require.True(t, failoverErr.RequestScopedTransient)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.NotNil(t, result)
 	require.Equal(t, 15, result.Usage.InputTokens)
 	require.Equal(t, 10, result.Usage.OutputTokens)
 	require.NotContains(t, rec.Body.String(), "event: response.completed")
 	require.NotContains(t, rec.Body.String(), "event: response.incomplete")
+	require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed"))
 }
 
-func TestHandleResponsesStreamingResponse_PostOutputProviderErrorIsFailoverAware(t *testing.T) {
+func TestHandleResponsesStreamingResponse_PostOutputProviderErrorWritesFailureWithoutBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	rec := httptest.NewRecorder()
@@ -867,16 +850,12 @@ func TestHandleResponsesStreamingResponse_PostOutputProviderErrorIsFailoverAware
 		resp, c, "gpt-5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{},
 	)
 	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, 529, failoverErr.StatusCode)
-	require.Equal(t, GatewayFailureReason("anthropic_stream_error"), failoverErr.Reason)
-	require.Equal(t, GatewayFailureScopeProvider, failoverErr.Scope)
-	require.True(t, failoverErr.RequestScopedTransient)
-	require.NotNil(t, result)
-	require.Equal(t, 16, result.Usage.InputTokens)
+	var streamErr *sseStreamErrorEventError
+	require.ErrorAs(t, err, &streamErr)
+	require.Contains(t, streamErr.RawData, "upstream overloaded")
+	require.Nil(t, result)
 	require.NotContains(t, rec.Body.String(), "event: response.completed")
-	require.NotContains(t, rec.Body.String(), "event: response.failed")
+	require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed"))
 }
 
 func TestClaude55ResponsesSignedThinkingBufferedAndStreamed(t *testing.T) {

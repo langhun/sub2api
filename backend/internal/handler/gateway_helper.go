@@ -16,8 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const gatewayStreamHeartbeatBytesKey = service.GatewayStreamHeartbeatBytesKey
-
 func recordGatewayStreamHeartbeat(c *gin.Context, written int) {
 	service.RecordGatewayStreamHeartbeat(c, written)
 }

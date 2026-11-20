@@ -90,10 +90,6 @@ func setRateLimitedWithCooldownGeneration(ctx context.Context, repo AccountRepos
 	return false, fmt.Errorf("account repository does not support cooldown generation CAS for rate limits")
 }
 
-func (s *RateLimitService) setRateLimitedIfLater(ctx context.Context, account *Account, resetAt time.Time) (bool, error) {
-	return setRateLimitedIfLaterWithCooldownGeneration(ctx, s.accountRepo, account, resetAt)
-}
-
 func setRateLimitedIfLaterWithCooldownGeneration(ctx context.Context, repo AccountRepository, account *Account, resetAt time.Time) (bool, error) {
 	if repo == nil || account == nil {
 		return false, fmt.Errorf("missing account repository or account")

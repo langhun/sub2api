@@ -29,18 +29,22 @@ func isOpenAIMessagesDispatch(ctx context.Context) bool {
 }
 
 func (s *OpenAIGatewayService) selectedMessagesDispatchModel(ctx context.Context, requestedModel string) string {
-	requestedModel = NormalizeOpenAICompatRequestedModel(strings.TrimSpace(requestedModel))
+	normalizedModel := NormalizeOpenAICompatRequestedModel(requestedModel)
 	if !isOpenAIMessagesDispatch(ctx) {
-		return requestedModel
+		return normalizedModel
 	}
 	apiKey, ok := APIKeyFromContext(ctx)
 	if !ok || apiKey == nil || apiKey.Group == nil {
-		return requestedModel
+		return normalizedModel
 	}
-	if mapped := strings.TrimSpace(apiKey.Group.ResolveMessagesDispatchModel(requestedModel)); mapped != "" {
+	if mapped := strings.TrimSpace(apiKey.Group.ResolveMessagesDispatchModel(normalizedModel)); mapped != "" {
 		return mapped
 	}
-	return requestedModel
+	mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, apiKey.GroupID, requestedModel)
+	if mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
+		return NormalizeOpenAICompatRequestedModel(mapping.MappedModel)
+	}
+	return normalizedModel
 }
 
 const (

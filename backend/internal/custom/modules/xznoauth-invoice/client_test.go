@@ -57,7 +57,8 @@ func TestClientInvoiceEndpointContracts(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if body["needPayTax"] != true || body["createTaxPayments"] != false || len(body["orderNos"].([]any)) != 1 {
+			orderNos, _ := body["orderNos"].([]any)
+			if body["needPayTax"] != true || body["createTaxPayments"] != false || len(orderNos) != 1 {
 				t.Fatalf("unexpected validation request: %#v", body)
 			}
 			_, _ = w.Write([]byte(`{"code":0,"data":{"orders":[{"orderNo":"ORDER-1","amount":"10.00","currency":"CNY"}],"totalAmount":"10.00","taxAmount":"0.60","taxPaidAmount":"0.00","taxDueAmount":"0.60","currency":"CNY"}}`))

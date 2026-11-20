@@ -28,12 +28,6 @@ type ollamaCloudUsageProbeScheduler interface {
 	ScheduleOllamaCloudUsageRateLimitProbe(accountID int64, onExhausted OllamaCloudUsageRateLimitProbeCallback) bool
 }
 
-// ollamaCloudUsageRateLimitExtender extends (never shrinks) an account-level
-// rate limit via the concrete repository (SetRateLimitedIfLater).
-type ollamaCloudUsageRateLimitExtender interface {
-	SetRateLimitedIfLater(ctx context.Context, id int64, resetAt time.Time) error
-}
-
 // ollamaCloudUsageRateLimitSetterIfGeneration atomically writes a new reset only
 // while the account still carries the exact generation the caller observed
 // (UpdatedAt == expectedUpdatedAt AND RateLimitedAt == expectedLimitedAt AND

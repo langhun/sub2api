@@ -349,7 +349,7 @@ func TestAnthropicCompatStreaming_EOFWithoutTerminalEventFails(t *testing.T) {
 	}
 }
 
-func TestAnthropicCompatStreaming_EOFBeforeMessageStartKeepsExistingEnding(t *testing.T) {
+func TestAnthropicCompatStreaming_EOFBeforeMessageStart(t *testing.T) {
 	for name, handle := range compatStreamHandlers() {
 		t.Run(name, func(t *testing.T) {
 			gin.SetMode(gin.TestMode)
@@ -358,6 +358,14 @@ func TestAnthropicCompatStreaming_EOFBeforeMessageStartKeepsExistingEnding(t *te
 
 			result, err := handle(&GatewayService{}, &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader("event: ping\ndata: {\"type\":\"ping\"}\n\n"))}, c)
 
+			if name == "responses" {
+				var failoverErr *UpstreamFailoverError
+				require.ErrorAs(t, err, &failoverErr)
+				require.True(t, failoverErr.ShouldRetryNextAccount())
+				require.Nil(t, result)
+				require.Empty(t, rec.Body.String())
+				return
+			}
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.NotContains(t, rec.Body.String(), compatStreamFailureMarkers[name])

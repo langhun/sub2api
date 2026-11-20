@@ -13,7 +13,7 @@ import (
 func TestOwnedCompletedOrderNos(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	orderNos := []string{"OLD-ORDER", "NEW-ORDER"}
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT out_trade_no FROM payment_orders

@@ -353,7 +353,7 @@ func (h *Handler) TaxStatus(c *gin.Context) {
 		}
 		ownsTaxOrder, err = h.store.OwnsTaxOrder(c.Request.Context(), userID, applicationID, taxOrderNo)
 	} else {
-		applicationID, ownsTaxOrder, err = h.store.OwnedTaxOrderApplication(c.Request.Context(), userID, taxOrderNo)
+		_, ownsTaxOrder, err = h.store.OwnedTaxOrderApplication(c.Request.Context(), userID, taxOrderNo)
 	}
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "failed to verify invoice tax payment ownership")

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/stretchr/testify/require"
@@ -36,6 +37,29 @@ func TestSelectedMessagesDispatchModelUsesCurrentRoutedGroup(t *testing.T) {
 
 	// Normal Chat/Responses scheduling must not inherit Messages-only aliases.
 	require.Equal(t, "claude-sonnet-4-5", svc.selectedMessagesDispatchModel(context.Background(), "claude-sonnet-4-5"))
+}
+
+func TestSelectedMessagesDispatchModelUsesCurrentChannelMapping(t *testing.T) {
+	t.Parallel()
+
+	groupID := int64(10)
+	cache := newEmptyChannelCache()
+	cache.channelByGroupID[groupID] = &Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{groupID}}
+	cache.groupPlatform[groupID] = PlatformOpenAI
+	cache.mappingByGroupModel[channelModelKey{groupID: groupID, platform: PlatformOpenAI, model: "custom-alias"}] = "gpt-5.4"
+	cache.loadedAt = time.Now()
+	channels := &ChannelService{}
+	channels.cache.Store(cache)
+	svc := &OpenAIGatewayService{channelService: channels}
+	key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI}}
+	ctx := WithAPIKeyContext(WithOpenAIMessagesDispatch(context.Background(), true), key)
+
+	require.Equal(t, "gpt-5.4", svc.selectedMessagesDispatchModel(ctx, "custom-alias"))
+
+	otherGroupID := int64(20)
+	key.GroupID = &otherGroupID
+	key.Group = &Group{ID: otherGroupID, Platform: PlatformOpenAI}
+	require.Equal(t, "custom-alias", svc.selectedMessagesDispatchModel(ctx, "custom-alias"))
 }
 
 func TestNormalizeOpenAIMessagesDispatchModelConfig(t *testing.T) {

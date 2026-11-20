@@ -65,11 +65,7 @@ func buildRiskGroups(items []riskListItem, partialSnapshot bool) []riskGroup {
 		}
 	}
 
-	type edgeKey struct {
-		a, b int64
-		t    string
-	}
-	edges := make(map[edgeKey]riskEvidenceEdge)
+	edges := make(map[riskEdgeKey]riskEvidenceEdge)
 	for _, item := range items {
 		for _, peer := range item.RelatedAccounts {
 			if peer.UserID == item.UserID {
@@ -210,17 +206,16 @@ func buildRiskGroups(items []riskListItem, partialSnapshot bool) []riskGroup {
 	return groups
 }
 
-func normalizedEdgeKey(a, b int64, signal string) struct {
+type riskEdgeKey struct {
 	a, b int64
 	t    string
-} {
+}
+
+func normalizedEdgeKey(a, b int64, signal string) riskEdgeKey {
 	if a > b {
 		a, b = b, a
 	}
-	return struct {
-		a, b int64
-		t    string
-	}{a, b, signal}
+	return riskEdgeKey{a, b, signal}
 }
 
 func describeRiskEvidence(a, b int64, signal string) riskEvidenceEdge {

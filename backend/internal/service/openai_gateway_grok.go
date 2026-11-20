@@ -1822,10 +1822,6 @@ func normalizeGrokRateLimitResetAt(account *Account, resetAt, now time.Time) tim
 	return resetAt
 }
 
-type grokRateLimitExtendingRepository interface {
-	SetRateLimitedIfLater(ctx context.Context, id int64, resetAt time.Time) error
-}
-
 type grokRateLimitRecoveryRepository interface {
 	ClearRateLimitIfObserved(ctx context.Context, id int64, observedLimitedAt, observedResetAt time.Time) (bool, error)
 }
