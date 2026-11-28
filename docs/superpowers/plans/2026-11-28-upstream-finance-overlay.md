@@ -102,6 +102,8 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 - Modify: `backend/cmd/server/wire.go`
 - Modify: `backend/cmd/server/wire_gen.go`
 - Modify: `backend/internal/service/upstream_billing_probe.go`
+- Modify: `backend/internal/service/account_test_service.go`
+- Modify: `backend/internal/service/leader_lock.go`
 - Modify: `backend/internal/service/wire.go`
 - Modify: `backend/internal/handler/admin/account_handler.go`
 - Modify: `backend/internal/handler/admin/account_upstream_billing_probe.go`
@@ -113,6 +115,7 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 **Interfaces:**
 - Overlay `Module` 对外提供 `RegisterRoutes(admin *gin.RouterGroup)`, `Start()`, `Stop()` 和现有 settings/probe 请求所需的公开方法。
 - 探测核心消费 Overlay 定义的窄 ports：账号读取、到期账号列表、快照/倍率条件更新、全局设置读写、Leader 锁、HTTP 探测器和审计记录器。
+- 若现有测试传输层缺少调用能力，可在共享 `AccountTestService` 仅暴露通用 URL policy 校验、TLS profile 解析和代理/TLS HTTP dispatch；不得把探测 URL、协议、认证头或响应解析放进 service。Leader 锁 seam 只提供通用 singleton lock 能力。
 - 核心 handler 不再持有探测业务 Service；旧 API 由 Overlay 直接注册到相同管理员路由路径。
 - Overlay 提供原有批量倍率快照读取与 ETag 响应；路由地址、`If-None-Match` / `304` 行为保持不变。
 
