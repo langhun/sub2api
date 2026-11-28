@@ -11,6 +11,7 @@ const {
   getUpstreamBillingRatesWithEtag,
   getBatchTodayStats,
   getUpstreamBillingProbeSettings,
+  getUpstreamBillingRates,
   getAllProxies,
   getAllGroups,
   probeUpstreamBilling,
@@ -23,12 +24,20 @@ const {
   getUpstreamBillingRatesWithEtag: vi.fn(),
   getBatchTodayStats: vi.fn(),
   getUpstreamBillingProbeSettings: vi.fn(),
+  getUpstreamBillingRates: vi.fn(),
   getAllProxies: vi.fn(),
   getAllGroups: vi.fn(),
   probeUpstreamBilling: vi.fn(),
   probeUpstreamBillingBatch: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn()
+}))
+
+vi.mock('@/custom/modules/upstream-billing-probe/api', () => ({
+  getUpstreamBillingProbeSettings,
+  getUpstreamBillingRates,
+  probeUpstreamBilling,
+  probeUpstreamBillingBatch
 }))
 
 vi.mock('@/api/admin', () => ({
@@ -38,12 +47,9 @@ vi.mock('@/api/admin', () => ({
       listWithEtag,
       getUpstreamBillingRatesWithEtag,
       getBatchTodayStats,
-      getUpstreamBillingProbeSettings,
       delete: vi.fn(),
       batchClearError: vi.fn(),
       batchRefresh: vi.fn(),
-      probeUpstreamBilling,
-      probeUpstreamBillingBatch,
       toggleSchedulable: vi.fn()
     },
     proxies: {
@@ -106,12 +112,18 @@ const ProbeDataTableStub = {
 }
 
 const AccountBulkActionsBarStub = {
-  props: ['selectedIds'],
-  emits: ['edit-filtered', 'probe-upstream-billing'],
+  props: ['selectedIds', 'customActions'],
+  emits: ['edit-filtered', 'custom-action'],
   template: `
     <div>
       <button data-test="edit-filtered" @click="$emit('edit-filtered')">edit filtered</button>
-      <button data-test="probe-upstream-billing" @click="$emit('probe-upstream-billing')">probe</button>
+      <button
+        v-for="action in customActions"
+        :key="action.id"
+        data-test="custom-action"
+        :data-action-id="action.id"
+        @click="$emit('custom-action', action.id)"
+      >{{ action.labelKey }}</button>
     </div>
   `
 }
@@ -135,6 +147,7 @@ describe('admin AccountsView bulk edit scope', () => {
     getUpstreamBillingRatesWithEtag.mockReset()
     getBatchTodayStats.mockReset()
     getUpstreamBillingProbeSettings.mockReset()
+    getUpstreamBillingRates.mockReset()
     getAllProxies.mockReset()
     getAllGroups.mockReset()
     probeUpstreamBilling.mockReset()
@@ -161,6 +174,7 @@ describe('admin AccountsView bulk edit scope', () => {
     })
     getBatchTodayStats.mockResolvedValue({ stats: {} })
     getUpstreamBillingProbeSettings.mockResolvedValue({ enabled: true, interval_minutes: 30 })
+    getUpstreamBillingRates.mockResolvedValue({ notModified: true, etag: null, data: null })
     getAllProxies.mockResolvedValue([])
     getAllGroups.mockResolvedValue([])
     probeUpstreamBilling.mockResolvedValue({})
@@ -409,7 +423,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[data-test="next-page"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="select-row"] input').trigger('change')
-    await wrapper.get('[data-test="probe-upstream-billing"]').trigger('click')
+    await wrapper.get('[data-action-id="upstream-billing-probe"]').trigger('click')
     await flushPromises()
 
     expect(probeUpstreamBillingBatch).toHaveBeenCalledWith([7, 11])
@@ -484,7 +498,7 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[data-test="next-page"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="select-row"] input').trigger('change')
-    await wrapper.get('[data-test="probe-upstream-billing"]').trigger('click')
+    await wrapper.get('[data-action-id="upstream-billing-probe"]').trigger('click')
     await flushPromises()
 
     expect(probeUpstreamBillingBatch).toHaveBeenCalledWith([11])
@@ -557,7 +571,7 @@ describe('admin AccountsView bulk edit scope', () => {
 
     await flushPromises()
     await wrapper.get('[data-test="select-row"] input').trigger('change')
-    await wrapper.get('[data-test="probe-upstream-billing"]').trigger('click')
+    await wrapper.get('[data-action-id="upstream-billing-probe"]').trigger('click')
     await flushPromises()
 
     expect(showError).not.toHaveBeenCalled()

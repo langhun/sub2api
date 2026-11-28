@@ -115,6 +115,7 @@ describe('custom overlay registry', () => {
       'payment-display',
       'registration-protection',
       'support-contacts',
+      'upstream-billing-probe',
     ])
     expect(settingsSource).toContain("customSettingsPanelsFor('site')")
     expect(settingsSource).toContain("customSettingsPanelsFor('entry-switches')")

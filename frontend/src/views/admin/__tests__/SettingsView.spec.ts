@@ -130,6 +130,20 @@ vi.mock("@/stores", () => ({
   }),
 }));
 
+vi.mock("@/stores/app", () => ({
+  useAppStore: () => ({
+    showError,
+    showSuccess,
+    showWarning: vi.fn(),
+    showInfo: vi.fn(),
+  }),
+}));
+
+vi.mock("@/custom/modules/upstream-billing-probe/api", () => ({
+  getUpstreamBillingProbeSettings,
+  updateUpstreamBillingProbeSettings,
+}));
+
 vi.mock("@/stores/adminSettings", () => ({
   useAdminSettingsStore: () => ({
     fetch: adminSettingsFetch,
@@ -1428,7 +1442,7 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(summary.text()).not.toContain("透传");
   });
 
-  it("loads and saves upstream billing probe settings from the gateway tab", async () => {
+  it("loads and saves upstream billing probe settings from the features tab", async () => {
     getUpstreamBillingProbeSettings.mockResolvedValueOnce({
       enabled: false,
       interval_minutes: 45,
@@ -1437,7 +1451,12 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    const featuresTabButton = wrapper
+      .findAll("button")
+      .find((node) => node.text().includes("admin.settings.tabs.features"));
+    expect(featuresTabButton).toBeDefined();
+    await featuresTabButton?.trigger("click");
+    await flushPromises();
 
     const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
     expect(card.isVisible()).toBe(true);

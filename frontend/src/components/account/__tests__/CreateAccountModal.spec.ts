@@ -65,6 +65,11 @@ vi.mock('@/api/admin/accounts', () => ({
   getAntigravityDefaultModelMapping: vi.fn().mockResolvedValue([]),
 }))
 
+vi.mock('@/custom/modules/upstream-billing-probe/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/custom/modules/upstream-billing-probe/api')>()
+  return { ...actual, probeUpstreamBilling: probeUpstreamBillingMock }
+})
+
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {

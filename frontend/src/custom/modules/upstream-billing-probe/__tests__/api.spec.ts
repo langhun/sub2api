@@ -11,12 +11,13 @@ vi.mock('@/api/client', () => ({
 }))
 
 import {
+  getUpstreamBillingRates,
   getUpstreamBillingProbeSettings,
   probeUpstreamBilling,
   probeUpstreamBillingBatch,
   setUpstreamBillingProbeEnabled,
   updateUpstreamBillingProbeSettings
-} from '@/api/admin/accounts'
+} from '../api'
 
 describe('admin account upstream billing probe API', () => {
   beforeEach(() => {
@@ -49,5 +50,23 @@ describe('admin account upstream billing probe API', () => {
     expect(put).toHaveBeenCalledWith('/admin/accounts/7/upstream-billing-probe', { enabled: true })
     expect(post).toHaveBeenNthCalledWith(1, '/admin/accounts/7/upstream-billing-probe')
     expect(post).toHaveBeenNthCalledWith(2, '/admin/accounts/upstream-billing-probe/batch', { account_ids: [7] })
+  })
+
+  it('uses the historical rate endpoint and does not duplicate a pending manual probe', async () => {
+    get.mockResolvedValueOnce({ data: { items: [], total: 0 }, status: 200, headers: { etag: 'rate-tag' } })
+    let resolveProbe!: (value: { data: { account_id: number } }) => void
+    post.mockReturnValueOnce(new Promise(resolve => { resolveProbe = resolve }))
+
+    const first = probeUpstreamBilling(91)
+    const second = probeUpstreamBilling(91)
+    expect(post).toHaveBeenCalledTimes(1)
+    resolveProbe({ data: { account_id: 91 } })
+    await expect(Promise.all([first, second])).resolves.toEqual([{ account_id: 91 }, { account_id: 91 }])
+
+    await getUpstreamBillingRates(2, 25, { platform: 'openai' }, { etag: 'old-tag' })
+    expect(get).toHaveBeenCalledWith('/admin/accounts/upstream-billing-rates', expect.objectContaining({
+      params: { page: 2, page_size: 25, platform: 'openai' },
+      headers: { 'If-None-Match': 'old-tag' }
+    }))
   })
 })

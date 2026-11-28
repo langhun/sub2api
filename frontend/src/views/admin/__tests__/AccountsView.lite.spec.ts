@@ -51,6 +51,13 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 
+vi.mock('@/custom/modules/upstream-billing-probe/api', () => ({
+  getUpstreamBillingProbeSettings,
+  getUpstreamBillingRates: vi.fn().mockResolvedValue({ data: null, etag: null, notModified: true }),
+  probeUpstreamBilling: vi.fn(),
+  probeUpstreamBillingBatch: vi.fn().mockResolvedValue([])
+}))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ showError, showWarning, showSuccess: vi.fn(), showInfo: vi.fn() })
 }))

@@ -19,13 +19,13 @@
       <Icon name="refresh" size="xs" :class="{ 'animate-spin': loading }" />
     </button>
   </div>
-  <OriginalRateCell v-else v-bind="props" @probe="$emit('probe')" />
+  <AccountRateCell v-else v-bind="props" @probe="$emit('probe')" />
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import OriginalRateCell from '@/components/account/UpstreamBillingRateCell.vue'
+import AccountRateCell from '@/custom/modules/upstream-billing-probe/AccountRateCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatMultiplier } from '@/utils/formatters'
 import type { Account } from '@/types'

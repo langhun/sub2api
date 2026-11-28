@@ -20,6 +20,26 @@ describe('custom locale overlay', () => {
 })
 
 describe('custom admin locale overlay', () => {
+  it.each(['en', 'zh'] as const)('provides the billing probe copy for %s while preserving upstream siblings', (locale) => {
+    const merged = mergeCustomAdminLocale({
+      accounts: { columns: { name: 'account' }, bulkEdit: { submit: 'submit' } },
+      settings: { tabs: { general: 'general' } },
+    }, locale)
+    expect(merged).toMatchObject({
+      accounts: {
+        columns: { name: 'account', upstreamBillingRate: expect.any(String) },
+        upstreamBilling: { manualProbe: expect.any(String) },
+        bulkEdit: { submit: 'submit', rateSyncConflict: expect.stringContaining('{count}') },
+      },
+      settings: {
+        tabs: { general: 'general' },
+        upstreamBillingProbe: {
+          title: locale === 'zh' ? '上游倍率自动探测' : 'Upstream Rate Auto Detection',
+        },
+      },
+    })
+  })
+
   it('deeply merges custom fragments without replacing upstream siblings', () => {
     const base = {
       settings: {

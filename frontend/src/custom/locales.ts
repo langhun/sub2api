@@ -13,6 +13,7 @@ import { registrationProtectionLocaleMessages } from './modules/registration-pro
 import { checkinUserAccessAdminLocaleMessages, checkinUserAccessLocaleMessages } from './modules/checkin-user-access/locales'
 import { channelMonitorV2ActiveProbeLocaleMessages } from './modules/channel-monitor-v2-active-probes/locales'
 import { upstreamFinanceLocaleMessages } from './modules/upstream-finance/locales'
+import { upstreamBillingProbeAdminLocaleMessages } from './modules/upstream-billing-probe/locales'
 import appleThemeLocalesEn from './modules/apple-theme/locales/en'
 import appleThemeLocalesZh from './modules/apple-theme/locales/zh'
 import { xznoauthInvoiceLocaleMessages } from './modules/xznoauth-invoice/locales'
@@ -65,8 +66,8 @@ function mergeLocaleTrees(base: LocaleTree, extension: LocaleTree): LocaleTree {
 }
 
 export const customAdminLocaleMessages = {
-	en: [activityAdminLocaleMessages.en, bepusdtAdminLocaleMessages.en, gmpayEdgeAdminLocaleMessages.en, gameHallAdminLocaleMessages.en, openAIRTAdminLocaleMessages.en, rechargePromotionAdminLocaleMessages.en, supportTicketAdminLocaleMessages.en, checkinUserAccessAdminLocaleMessages.en],
-	zh: [activityAdminLocaleMessages.zh, bepusdtAdminLocaleMessages.zh, gmpayEdgeAdminLocaleMessages.zh, gameHallAdminLocaleMessages.zh, openAIRTAdminLocaleMessages.zh, rechargePromotionAdminLocaleMessages.zh, supportTicketAdminLocaleMessages.zh, checkinUserAccessAdminLocaleMessages.zh],
+	en: [activityAdminLocaleMessages.en, bepusdtAdminLocaleMessages.en, gmpayEdgeAdminLocaleMessages.en, gameHallAdminLocaleMessages.en, openAIRTAdminLocaleMessages.en, rechargePromotionAdminLocaleMessages.en, supportTicketAdminLocaleMessages.en, checkinUserAccessAdminLocaleMessages.en, upstreamBillingProbeAdminLocaleMessages.en],
+	zh: [activityAdminLocaleMessages.zh, bepusdtAdminLocaleMessages.zh, gmpayEdgeAdminLocaleMessages.zh, gameHallAdminLocaleMessages.zh, openAIRTAdminLocaleMessages.zh, rechargePromotionAdminLocaleMessages.zh, supportTicketAdminLocaleMessages.zh, checkinUserAccessAdminLocaleMessages.zh, upstreamBillingProbeAdminLocaleMessages.zh],
 } as const
 
 export const customLocaleMessages = {

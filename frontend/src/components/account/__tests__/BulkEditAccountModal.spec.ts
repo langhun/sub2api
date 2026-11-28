@@ -776,7 +776,7 @@ describe('BulkEditAccountModal', () => {
       selectedTypes: ['apikey']
     })
 
-    await wrapper.get('#bulk-edit-upstream-billing-auto-probe-enabled').setValue(true)
+    await wrapper.get('[data-testid="upstream-billing-auto-probe-bulk-enabled"]').setValue(true)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 
@@ -793,7 +793,7 @@ describe('BulkEditAccountModal', () => {
       selectedTypes: ['apikey']
     })
 
-    await wrapper.get('#bulk-edit-upstream-billing-auto-probe-enabled').setValue(true)
+    await wrapper.get('[data-testid="upstream-billing-auto-probe-bulk-enabled"]').setValue(true)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 
@@ -809,8 +809,8 @@ describe('BulkEditAccountModal', () => {
       selectedTypes: ['apikey']
     })
 
-    await wrapper.get('#bulk-edit-upstream-billing-auto-probe-enabled').setValue(true)
-    await wrapper.get('[data-testid="bulk-edit-upstream-billing-auto-probe-select"]').setValue('disabled')
+    await wrapper.get('[data-testid="upstream-billing-auto-probe-bulk-enabled"]').setValue(true)
+    await wrapper.get('[data-testid="upstream-billing-auto-probe-select"]').setValue('disabled')
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 
@@ -826,7 +826,7 @@ describe('BulkEditAccountModal', () => {
       selectedTypes: ['oauth']
     })
 
-    expect(wrapper.find('#bulk-edit-upstream-billing-auto-probe-enabled').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="upstream-billing-auto-probe-bulk-enabled"]').exists()).toBe(false)
   })
 
   it('筛选结果批量编辑可统一开启上游倍率自动探测', async () => {
@@ -843,7 +843,7 @@ describe('BulkEditAccountModal', () => {
       }
     })
 
-    await wrapper.get('#bulk-edit-upstream-billing-auto-probe-enabled').setValue(true)
+    await wrapper.get('[data-testid="upstream-billing-auto-probe-bulk-enabled"]').setValue(true)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import UpstreamBillingRateCell from '../UpstreamBillingRateCell.vue'
+import UpstreamBillingRateCell from '@/custom/modules/upstream-billing-probe/AccountRateCell.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import type { Account } from '@/types'
 
