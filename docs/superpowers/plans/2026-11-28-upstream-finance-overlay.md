@@ -221,6 +221,7 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 - `customAccountSortExtensions` keeps the upstream-rate sort option without embedding billing rules in the core account table.
 - `AccountsView.vue` currently owns the account table; use its generic extension mount rather than adding a new table component.
 - Core views retain generic extension mount points only; all billing-specific Vue, API, labels, and state move under `src/custom/modules/upstream-billing-probe/`.
+- Move the existing `admin.settings.upstreamBillingProbe` and bulk-account `rateSyncWarning` / `rateSyncConflict` locale entries out of upstream locale files into the Overlay module's locale fragments, and register them through `frontend/src/custom/locales.ts`.
 
 - [ ] **Step 1: Add failing Overlay behavior tests**
   - Cover extension registration, account payload normalization and disabling synchronization when probing is disabled.
@@ -232,6 +233,7 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 
 - [ ] **Step 3: Move feature API, cell, state, and locales under custom module**
   - Retain existing layout and copy while moving business state and translation entries to Overlay.
+  - Remove the moved billing-probe translation entries from `frontend/src/i18n/locales/{zh,en}/admin/{settings,accounts}.ts`; add a regression test proving `mergeCustomAdminLocale` supplies those keys in both languages without replacing upstream sibling settings or account labels.
   - Register extension descriptors through `frontend/src/custom/registry.ts`.
   - Replace all feature-specific logic in core account view/modals with calls to generic extension interfaces.
 
