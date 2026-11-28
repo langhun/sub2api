@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"regexp"
 	"testing"
@@ -38,8 +39,14 @@ func TestUpdateExtraCodexDisplaySnapshotsAvoidSchedulerOutbox(t *testing.T) {
 				}
 				payload, err := json.Marshal(updates)
 				require.NoError(t, err)
-				mock.ExpectExec(regexp.QuoteMeta("UPDATE accounts SET extra = COALESCE(extra, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL")).
-					WithArgs(string(payload), int64(27)).WillReturnResult(sqlmock.NewResult(0, 1))
+				query := "UPDATE accounts SET extra = COALESCE(extra, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL"
+				args := []driver.Value{string(payload), int64(27)}
+				if tc.value == nil {
+					query = "UPDATE accounts SET extra = (COALESCE(extra, '{}'::jsonb) || $1::jsonb) - $2::text, updated_at = NOW() WHERE id = $3 AND deleted_at IS NULL"
+					args = []driver.Value{string(payload), key, int64(27)}
+				}
+				mock.ExpectExec(regexp.QuoteMeta(query)).
+					WithArgs(args...).WillReturnResult(sqlmock.NewResult(0, 1))
 				if tc.schedulingChange {
 					mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
 						WithArgs(service.SchedulerOutboxEventAccountChanged, int64(27), nil, nil, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))

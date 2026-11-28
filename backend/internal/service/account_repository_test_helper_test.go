@@ -105,7 +105,9 @@ func (r *upstreamBillingProbeAccountRepo) UpdateUpstreamBillingProbeSnapshot(
 		account.Extra = make(map[string]any)
 	}
 	account.Extra[UpstreamBillingProbeExtraKey] = snapshot
-	if snapshot.Status == UpstreamBillingProbeStatusOK && rateMultiplier != nil && upstreamBillingRateSyncEnabled(account) {
+	probeEnabled, _ := account.Extra[UpstreamBillingProbeEnabledExtraKey].(bool)
+	rateSyncEnabled, _ := account.Extra[UpstreamBillingRateSyncEnabledExtraKey].(bool)
+	if snapshot.Status == UpstreamBillingProbeStatusOK && rateMultiplier != nil && probeEnabled && rateSyncEnabled {
 		value := *rateMultiplier
 		account.RateMultiplier = &value
 	}

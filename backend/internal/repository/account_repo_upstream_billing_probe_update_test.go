@@ -280,21 +280,16 @@ func TestLockAndMergeAccountProbeExtraProtectsOllamaManagedFields(t *testing.T) 
 	}
 }
 
-func TestUpdateExtraExplicitProbeDisableRemovesSnapshot(t *testing.T) {
+func TestUpdateExtraExplicitProbeDisablePreservesOtherExtraKeys(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { _ = client.Close() })
 
-	mock.ExpectBegin()
-	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* - 'upstream_billing_probe'`).
+	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* WHERE id = \$2`).
 		WithArgs(`{"upstream_billing_probe_enabled":false}`, int64(27)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
-		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(27), nil, nil, sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 
 	err = repo.UpdateExtra(context.Background(), 27, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false})
@@ -303,7 +298,7 @@ func TestUpdateExtraExplicitProbeDisableRemovesSnapshot(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestUpdateExtraNilProbeRemovesKeyInsteadOfWritingJSONNull(t *testing.T) {
+func TestUpdateExtraNilValueRemovesArbitraryKeyInsteadOfWritingJSONNull(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
@@ -311,8 +306,8 @@ func TestUpdateExtraNilProbeRemovesKeyInsteadOfWritingJSONNull(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* - 'upstream_billing_probe'`).
-		WithArgs(`{"upstream_billing_probe":null}`, int64(27)).
+	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* - \$2::text.*WHERE id = \$3`).
+		WithArgs(`{"custom_snapshot":null}`, "custom_snapshot", int64(27)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
 		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(27), nil, nil, sqlmock.AnyArg()).
@@ -320,7 +315,7 @@ func TestUpdateExtraNilProbeRemovesKeyInsteadOfWritingJSONNull(t *testing.T) {
 	mock.ExpectCommit()
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 
-	err = repo.UpdateExtra(context.Background(), 27, map[string]any{service.UpstreamBillingProbeExtraKey: nil})
+	err = repo.UpdateExtra(context.Background(), 27, map[string]any{"custom_snapshot": nil})
 
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -336,7 +331,8 @@ func TestBulkUpdateNilProbeRemovesKeyInsteadOfWritingJSONNull(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotEmpty(t, exec.execQueries)
-	require.Contains(t, normalizeSQLWhitespace(exec.execQueries[0]), "- 'upstream_billing_probe'")
+	require.Contains(t, normalizeSQLWhitespace(exec.execQueries[0]), "- $2::text")
+	require.Contains(t, exec.execArgs[0], "upstream_billing_probe")
 }
 
 func TestBulkUpdateDisablingProbeRemovesSnapshot(t *testing.T) {
@@ -344,39 +340,18 @@ func TestBulkUpdateDisablingProbeRemovesSnapshot(t *testing.T) {
 	repo := newAccountRepositoryWithSQL(nil, exec, nil)
 
 	_, err := repo.BulkUpdate(context.Background(), []int64{27}, service.AccountBulkUpdate{
-		Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false},
+		Extra: map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey: false,
+			service.UpstreamBillingProbeExtraKey:        nil,
+		},
 	})
 
 	require.NoError(t, err)
 	require.NotEmpty(t, exec.execQueries)
-	require.Contains(t, normalizeSQLWhitespace(exec.execQueries[0]), "- 'upstream_billing_probe'")
+	require.Contains(t, normalizeSQLWhitespace(exec.execQueries[0]), "- $2::text")
 	payload, ok := exec.execArgs[0][0].([]byte)
 	require.True(t, ok)
-	require.Equal(t, `{"upstream_billing_probe_enabled":false}`, string(payload))
-}
-
-func TestBulkUpdateProbeEligibilityMismatchRollsBack(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
-	t.Cleanup(func() { _ = client.Close() })
-
-	enabled := true
-	mock.ExpectBegin()
-	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* WHERE id = ANY\(\$2\) AND deleted_at IS NULL AND type = \$3`).
-		WithArgs(sqlmock.AnyArg(), `{27,28}`, service.AccountTypeAPIKey).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectRollback()
-
-	repo := newAccountRepositoryWithSQL(client, db, nil)
-	rows, err := repo.BulkUpdate(context.Background(), []int64{27, 28}, service.AccountBulkUpdate{
-		ProbeEnabled: &enabled,
-	})
-
-	require.ErrorIs(t, err, service.ErrUpstreamBillingProbeAccountInvalid)
-	require.Zero(t, rows)
-	require.NoError(t, mock.ExpectationsWereMet())
+	require.Equal(t, `{"upstream_billing_probe":null,"upstream_billing_probe_enabled":false}`, string(payload))
 }
 
 func TestUpdateCredentialsAtomicallyClearsProbeForOpenAIAPIKeyIdentityChange(t *testing.T) {
@@ -459,14 +434,14 @@ func TestUpdateExtraRollsBackWhenOutboxFails(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* - 'upstream_billing_probe'`).
-		WithArgs(`{"upstream_billing_probe_enabled":false}`, int64(27)).
+	mock.ExpectExec(`(?s)UPDATE accounts SET extra = .* WHERE id = \$2`).
+		WithArgs(`{"openai_compact_enabled":true}`, int64(27)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).WillReturnError(errors.New("outbox failed"))
 	mock.ExpectRollback()
 
 	repo := newAccountRepositoryWithSQL(client, db, nil)
-	err = repo.UpdateExtra(context.Background(), 27, map[string]any{service.UpstreamBillingProbeEnabledExtraKey: false})
+	err = repo.UpdateExtra(context.Background(), 27, map[string]any{"openai_compact_enabled": true})
 
 	require.EqualError(t, err, "outbox failed")
 	require.NoError(t, mock.ExpectationsWereMet())

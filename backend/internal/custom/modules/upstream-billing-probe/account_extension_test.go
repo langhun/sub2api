@@ -27,6 +27,14 @@ func TestUpstreamBillingProbeAccountExtensionCreateCleansManagedExtraAndEnablesO
 	require.NotContains(t, account.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
 	require.NotContains(t, account.Extra, service.UpstreamBillingProbeExtraKey)
 
+	typeSafe := &service.Account{
+		Platform: service.PlatformTypeSafe,
+		Type:     service.AccountTypeAPIKey,
+	}
+	err = extension.Create(&service.CreateAccountInput{ProbeEnabled: &enabled}, typeSafe)
+	require.NoError(t, err)
+	require.True(t, typeSafe.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
+
 	invalid := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 	err = extension.Create(&service.CreateAccountInput{ProbeEnabled: &enabled}, invalid)
 	require.ErrorIs(t, err, service.ErrUpstreamBillingProbeAccountInvalid)
@@ -119,8 +127,6 @@ func TestUpstreamBillingProbeAccountExtensionBulkEnableDisableAndIdentityInvalid
 		&service.BulkUpdateAccountsInput{ProbeEnabled: &enabled},
 		enableUpdates,
 	))
-	require.NotNil(t, enableUpdates.ProbeEnabled)
-	require.True(t, *enableUpdates.ProbeEnabled)
 	require.Equal(t, true, enableUpdates.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 
 	disableUpdates := &service.AccountBulkUpdate{}
@@ -131,6 +137,7 @@ func TestUpstreamBillingProbeAccountExtensionBulkEnableDisableAndIdentityInvalid
 	))
 	require.Equal(t, false, disableUpdates.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 	require.Equal(t, false, disableUpdates.Extra[service.UpstreamBillingRateSyncEnabledExtraKey])
+	require.Nil(t, disableUpdates.Extra[service.UpstreamBillingProbeExtraKey])
 
 	changedIdentity := &service.AccountBulkUpdate{}
 	require.NoError(t, extension.BulkUpdate(

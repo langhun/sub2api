@@ -1,14 +1,11 @@
 package service
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -49,49 +46,6 @@ type UpstreamBillingProbeSnapshot struct {
 	SyncedRateMultiplier *float64       `json:"synced_rate_multiplier,omitempty"`
 }
 
-func IsUpstreamBillingProbeIdentity(platform, accountType string) bool {
-	return accountType == AccountTypeAPIKey && domain.IsConcretePlatform(platform)
-}
-
-func isUpstreamBillingProbeAccount(account *Account) bool {
-	return account != nil && IsUpstreamBillingProbeIdentity(account.Platform, account.Type)
-}
-
-func upstreamBillingProbeEnabled(account *Account) bool {
-	if account == nil || account.Extra == nil {
-		return false
-	}
-	value, ok := account.Extra[UpstreamBillingProbeEnabledExtraKey].(bool)
-	return ok && value
-}
-
-func upstreamBillingRateSyncEnabled(account *Account) bool {
-	if account == nil || account.Extra == nil {
-		return false
-	}
-	value, ok := account.Extra[UpstreamBillingRateSyncEnabledExtraKey].(bool)
-	return ok && value && upstreamBillingProbeEnabled(account)
-}
-
-func decodeUpstreamBillingProbeSnapshot(extra map[string]any) *UpstreamBillingProbeSnapshot {
-	if extra == nil {
-		return nil
-	}
-	raw, exists := extra[UpstreamBillingProbeExtraKey]
-	if !exists {
-		return nil
-	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-	var snapshot UpstreamBillingProbeSnapshot
-	if err := json.Unmarshal(encoded, &snapshot); err != nil || (snapshot.Status != UpstreamBillingProbeStatusOK && snapshot.Status != UpstreamBillingProbeStatusFailed && snapshot.Status != UpstreamBillingProbeStatusUnsupported) {
-		return nil
-	}
-	return &snapshot
-}
-
 // retryAfter remains shared by existing usage refreshers; the Overlay probe
 // has its own copy for its runner state machine.
 func retryAfter(header http.Header, now time.Time) time.Duration {
@@ -106,11 +60,4 @@ func retryAfter(header http.Header, now time.Time) time.Duration {
 		return at.Sub(now)
 	}
 	return 0
-}
-
-func safeProbeError(err error) string {
-	if errors.Is(err, ErrUpstreamBillingProbeAccountInvalid) {
-		return ErrUpstreamBillingProbeAccountInvalid.Error()
-	}
-	return "probe_failed"
 }

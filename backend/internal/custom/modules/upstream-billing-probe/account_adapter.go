@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
@@ -15,7 +16,17 @@ import (
 
 // AccountAdapter is the restricted Overlay port for probe reads and atomic
 // result commits.
-type AccountAdapter struct{ repository service.AccountRepository }
+const (
+	upstreamBillingProbeListDuePageSize   = 256
+	upstreamBillingProbeListDueMaxPages   = 4
+	upstreamBillingProbeListDueScanBudget = upstreamBillingProbeListDuePageSize * upstreamBillingProbeListDueMaxPages
+)
+
+type AccountAdapter struct {
+	repository service.AccountRepository
+	listDueMu  sync.Mutex
+	afterID    int64
+}
 
 func NewAccountAdapter(repository service.AccountRepository) *AccountAdapter {
 	return &AccountAdapter{repository: repository}
@@ -50,10 +61,20 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 	if !ok {
 		return nil, ErrUpstreamBillingProbeUnavailable
 	}
-	const pageSize = 256
-	afterID := int64(0)
+	a.listDueMu.Lock()
+	defer a.listDueMu.Unlock()
+
+	startAfterID := a.afterID
+	afterID := startAfterID
+	wrapped := false
+	scanned := 0
+	lastScannedID := startAfterID
 	due := make([]Account, 0, limit)
-	for {
+	for scanned < upstreamBillingProbeListDueScanBudget {
+		pageSize := upstreamBillingProbeListDuePageSize
+		if remaining := upstreamBillingProbeListDueScanBudget - scanned; remaining < pageSize {
+			pageSize = remaining
+		}
 		page, err := pager.ListByExtraFieldPage(ctx, UpstreamBillingProbeEnabledExtraKey, true, afterID, pageSize)
 		if err != nil {
 			return nil, err
@@ -61,9 +82,22 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 		if page == nil {
 			return nil, ErrUpstreamBillingProbeUnavailable
 		}
+		if len(page.Accounts) > pageSize {
+			return nil, fmt.Errorf("account extra page exceeded requested limit")
+		}
+		pageEndedAtStart := false
 		for i := range page.Accounts {
 			account := page.Accounts[i]
-			if !service.IsUpstreamBillingProbeIdentity(account.Platform, account.Type) || !account.IsActive() ||
+			if wrapped && account.ID >= startAfterID {
+				pageEndedAtStart = true
+				break
+			}
+			if account.ID <= afterID {
+				return nil, fmt.Errorf("account extra page returned a non-advancing account ID")
+			}
+			scanned++
+			lastScannedID = account.ID
+			if !IsUpstreamBillingProbeIdentity(account.Platform, account.Type) || !account.IsActive() ||
 				!upstreamBillingProbeEnabled(&account) {
 				continue
 			}
@@ -77,13 +111,34 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 				due = due[:limit]
 			}
 		}
-		if !page.HasMore {
+		if pageEndedAtStart || scanned >= upstreamBillingProbeListDueScanBudget {
 			break
 		}
-		if page.NextAfterID <= afterID {
+		if len(page.Accounts) == 0 || page.NextAfterID <= afterID {
+			if !page.HasMore && !wrapped && startAfterID > 0 {
+				wrapped = true
+				afterID = 0
+				continue
+			}
+			if !page.HasMore {
+				break
+			}
 			return nil, fmt.Errorf("account extra page cursor did not advance")
 		}
 		afterID = page.NextAfterID
+		if !page.HasMore {
+			if !wrapped && startAfterID > 0 {
+				wrapped = true
+				afterID = 0
+				continue
+			}
+			break
+		}
+	}
+	if lastScannedID > 0 {
+		a.afterID = lastScannedID
+	} else if wrapped {
+		a.afterID = 0
 	}
 	sortDueProbeAccounts(due)
 	return due, nil

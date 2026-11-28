@@ -2,6 +2,7 @@ package upstreambillingprobe
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,14 +18,15 @@ var _ interface {
 
 type accountAdapterRepositoryStub struct {
 	service.AccountRepository
-	t        *testing.T
-	pages    map[int64]*service.AccountExtraFieldPage
-	pageSize int
-	extraKey string
-	extraVal any
-	expected *service.Account
-	snapshot *service.UpstreamBillingProbeSnapshot
-	rate     *float64
+	t         *testing.T
+	pages     map[int64]*service.AccountExtraFieldPage
+	pageSize  int
+	extraKey  string
+	extraVal  any
+	expected  *service.Account
+	snapshot  *service.UpstreamBillingProbeSnapshot
+	rate      *float64
+	pageCalls []int64
 }
 
 func (r *accountAdapterRepositoryStub) GetByID(context.Context, int64) (*service.Account, error) {
@@ -38,10 +40,80 @@ func (r *accountAdapterRepositoryStub) ListByExtraFieldPage(
 	afterID int64,
 	limit int,
 ) (*service.AccountExtraFieldPage, error) {
+	r.pageCalls = append(r.pageCalls, afterID)
 	require.Equal(r.t, r.extraKey, key)
 	require.Equal(r.t, r.extraVal, value)
 	require.Equal(r.t, r.pageSize, limit)
 	return r.pages[afterID], nil
+}
+
+type rotatingAccountAdapterRepositoryStub struct {
+	service.AccountRepository
+	t        *testing.T
+	total    int64
+	pageSize int
+	mu       sync.Mutex
+	calls    []int64
+}
+
+func (r *rotatingAccountAdapterRepositoryStub) ListByExtraFieldPage(
+	_ context.Context,
+	key string,
+	value any,
+	afterID int64,
+	limit int,
+) (*service.AccountExtraFieldPage, error) {
+	require.Equal(r.t, UpstreamBillingProbeEnabledExtraKey, key)
+	require.Equal(r.t, true, value)
+	require.Equal(r.t, r.pageSize, limit)
+	r.mu.Lock()
+	r.calls = append(r.calls, afterID)
+	r.mu.Unlock()
+
+	page := &service.AccountExtraFieldPage{}
+	end := afterID + int64(limit)
+	if end > r.total {
+		end = r.total
+	}
+	for id := afterID + 1; id <= end; id++ {
+		page.Accounts = append(page.Accounts, service.Account{
+			ID: id, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+			Status: service.StatusActive, Extra: map[string]any{UpstreamBillingProbeEnabledExtraKey: true},
+		})
+	}
+	page.NextAfterID = end
+	page.HasMore = end < r.total
+	return page, nil
+}
+
+func TestAccountAdapterListDueBoundsScanAndRotatesFairly(t *testing.T) {
+	total := int64(upstreamBillingProbeListDueScanBudget*3 + 17)
+	repository := &rotatingAccountAdapterRepositoryStub{t: t, total: total, pageSize: upstreamBillingProbeListDuePageSize}
+	adapter := NewAccountAdapter(repository)
+
+	for cycle := 0; cycle < 2; cycle++ {
+		due, err := adapter.ListDue(context.Background(), time.Now(), UpstreamBillingProbeMaxBatchSize)
+		require.NoError(t, err)
+		require.Len(t, due, UpstreamBillingProbeMaxBatchSize)
+		require.Equal(t, int64(cycle*upstreamBillingProbeListDueScanBudget+1), due[0].ID)
+		repository.mu.Lock()
+		calls := append([]int64(nil), repository.calls...)
+		repository.mu.Unlock()
+		require.Len(t, calls, (cycle+1)*(upstreamBillingProbeListDueScanBudget/upstreamBillingProbeListDuePageSize))
+	}
+
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Equal(t, []int64{
+		0,
+		int64(upstreamBillingProbeListDuePageSize),
+		int64(upstreamBillingProbeListDuePageSize * 2),
+		int64(upstreamBillingProbeListDuePageSize * 3),
+		int64(upstreamBillingProbeListDueScanBudget),
+		int64(upstreamBillingProbeListDueScanBudget + upstreamBillingProbeListDuePageSize),
+		int64(upstreamBillingProbeListDueScanBudget + upstreamBillingProbeListDuePageSize*2),
+		int64(upstreamBillingProbeListDueScanBudget + upstreamBillingProbeListDuePageSize*3),
+	}, repository.calls)
 }
 
 func (r *accountAdapterRepositoryStub) UpdateUpstreamBillingProbeSnapshot(

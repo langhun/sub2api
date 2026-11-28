@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -2952,8 +2953,7 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		return err
 	}
 
-	clearProbeSnapshot := upstreamBillingProbeExplicitlyDisabled(updates) || upstreamBillingProbeSnapshotClearRequested(updates)
-	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates) || clearProbeSnapshot
+	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates)
 	baseCtx := ctx
 	contextTx := dbent.TxFromContext(ctx)
 	client := clientFromContext(ctx, r.client)
@@ -2971,16 +2971,24 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		}
 	}
 	extraExpression := "COALESCE(extra, '{}'::jsonb) || $1::jsonb"
-	if clearProbeSnapshot {
-		extraExpression = "(" + extraExpression + ") - 'upstream_billing_probe'"
+	nextArg := 2
+	removeKeys := nilExtraUpdateKeys(updates)
+	for range removeKeys {
+		extraExpression = "(" + extraExpression + ") - $" + itoa(nextArg) + "::text"
+		nextArg++
 	}
 	if service.ShouldEnsureCodexFingerprintSeedForExtraUpdates(updates) {
 		extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)
 	}
+	args := []any{string(payload)}
+	for _, key := range removeKeys {
+		args = append(args, key)
+	}
+	args = append(args, id)
 	result, err := client.ExecContext(
 		ctx,
-		"UPDATE accounts SET extra = "+extraExpression+", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
-		string(payload), id,
+		"UPDATE accounts SET extra = "+extraExpression+", updated_at = NOW() WHERE id = $"+itoa(nextArg)+" AND deleted_at IS NULL",
+		args...,
 	)
 
 	if err != nil {
@@ -3049,9 +3057,6 @@ func (r *accountRepository) commitAccountObservation(
 ) error {
 	if account == nil || snapshot == nil {
 		return service.ErrAccountNilInput
-	}
-	if snapshot.Status != service.UpstreamBillingProbeStatusOK {
-		rateMultiplier = nil
 	}
 	if dbent.TxFromContext(ctx) == nil {
 		tx, err := r.client.Tx(ctx)
@@ -3215,6 +3220,17 @@ func shouldEnqueueSchedulerOutboxForExtraUpdates(updates map[string]any) bool {
 	return false
 }
 
+func nilExtraUpdateKeys(updates map[string]any) []string {
+	keys := make([]string, 0)
+	for key, value := range updates {
+		if value == nil {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func isSchedulerNeutralExtraKey(key string) bool {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -3229,21 +3245,6 @@ func isSchedulerNeutralExtraKey(key string) bool {
 		}
 	}
 	return false
-}
-
-func upstreamBillingProbeExplicitlyDisabled(extra map[string]any) bool {
-	enabled, ok := extra[service.UpstreamBillingProbeEnabledExtraKey].(bool)
-	return ok && !enabled
-}
-
-func upstreamBillingProbeSnapshotClearRequested(extra map[string]any) bool {
-	value, ok := extra[service.UpstreamBillingProbeExtraKey]
-	return ok && value == nil
-}
-
-func ollamaCloudUsageSnapshotClearRequested(extra map[string]any) bool {
-	value, ok := extra[service.OllamaCloudUsageSnapshotExtraKey]
-	return ok && value == nil
 }
 
 func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates service.AccountBulkUpdate) (int64, error) {
@@ -3308,12 +3309,6 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		setClauses = append(setClauses, "schedulable = $"+itoa(idx))
 		args = append(args, *updates.Schedulable)
 		idx++
-	}
-	if updates.ProbeEnabled != nil {
-		if updates.Extra == nil {
-			updates.Extra = make(map[string]any)
-		}
-		updates.Extra[service.UpstreamBillingProbeEnabledExtraKey] = *updates.ProbeEnabled
 	}
 	// JSONB 需要合并而非覆盖，使用 raw SQL 保持旧行为。
 	credentialPlaceholder := ""
@@ -3380,11 +3375,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 			extraExpression += " || $" + itoa(idx) + "::jsonb"
 			args = append(args, payload)
 			idx++
-			if upstreamBillingProbeExplicitlyDisabled(updates.Extra) || upstreamBillingProbeSnapshotClearRequested(updates.Extra) {
-				extraExpression = "(" + extraExpression + ") - 'upstream_billing_probe'"
-			}
-			if ollamaCloudUsageSnapshotClearRequested(updates.Extra) {
-				extraExpression = "(" + extraExpression + ") - 'ollama_cloud_usage_snapshot'"
+			for _, key := range nilExtraUpdateKeys(updates.Extra) {
+				extraExpression = "(" + extraExpression + ") - $" + itoa(idx) + "::text"
+				args = append(args, key)
+				idx++
 			}
 		}
 		eligibleAccount := "platform IN (" + ollamaCloudUsagePlatformsSQL + ") AND type = 'apikey'"
@@ -3465,10 +3459,6 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	whereClause := " WHERE id = ANY($" + itoa(idx) + ") AND deleted_at IS NULL"
 	args = append(args, pq.Array(ids))
 	idx++
-	if updates.ProbeEnabled != nil {
-		whereClause += " AND type = $" + itoa(idx)
-		args = append(args, service.AccountTypeAPIKey)
-	}
 	query := "UPDATE accounts SET " + joinClauses(setClauses, ", ") + whereClause
 
 	baseCtx := ctx
@@ -3497,20 +3487,6 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	rows, err := result.RowsAffected()
 	if err != nil {
 		return 0, err
-	}
-	if updates.ProbeEnabled != nil {
-		expectedRows := int64(0)
-		seenIDs := make(map[int64]struct{}, len(ids))
-		for _, id := range ids {
-			if _, seen := seenIDs[id]; seen {
-				continue
-			}
-			seenIDs[id] = struct{}{}
-			expectedRows++
-		}
-		if rows != expectedRows {
-			return 0, service.ErrUpstreamBillingProbeAccountInvalid
-		}
 	}
 	if rows > 0 {
 		payload := map[string]any{"account_ids": ids}
