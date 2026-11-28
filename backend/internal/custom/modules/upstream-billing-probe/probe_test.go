@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -798,6 +800,68 @@ func TestUpstreamBillingRateAtHandlesDST(t *testing.T) {
 	require.Equal(t, 2.0, rate)
 }
 
+func TestRateObservationEvaluatorUsesTokenBaseAndCurrentPeak(t *testing.T) {
+	now := time.Date(2026, time.July, 13, 12, 0, 0, 0, time.UTC)
+	receivedAt := now.Add(-time.Minute)
+	baseData := map[string]any{
+		"billing_scope":             "token",
+		"resolved_rate_multiplier":  0.5,
+		"effective_rate_multiplier": 0.75,
+		"peak_rate_enabled":         true,
+		"peak_start":                "11:00",
+		"peak_end":                  "13:00",
+		"peak_rate_multiplier":      2.0,
+		"timezone":                  "UTC",
+	}
+	tests := []struct {
+		name string
+		data map[string]any
+		want float64
+		ok   bool
+	}{
+		{name: "token base times current peak", data: baseData, want: 1, ok: true},
+		{name: "non-token billing scope", data: map[string]any{
+			"billing_scope":             "subscription",
+			"resolved_rate_multiplier":  0.5,
+			"effective_rate_multiplier": 0.75,
+		}, ok: false},
+		{name: "invalid peak schedule", data: map[string]any{
+			"billing_scope":             "token",
+			"resolved_rate_multiplier":  0.5,
+			"effective_rate_multiplier": 0.75,
+			"peak_rate_enabled":         true,
+			"peak_start":                "13:00",
+			"peak_end":                  "11:00",
+			"peak_rate_multiplier":      2.0,
+			"timezone":                  "UTC",
+		}, ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			account := &Account{
+				ID:       18,
+				Platform: PlatformOpenAI,
+				Type:     AccountTypeAPIKey,
+				Extra: map[string]any{
+					UpstreamBillingProbeEnabledExtraKey:    true,
+					UpstreamBillingRateSyncEnabledExtraKey: true,
+					UpstreamBillingProbeExtraKey: &UpstreamBillingProbeSnapshot{
+						Status:     UpstreamBillingProbeStatusOK,
+						Data:       tt.data,
+						ReceivedAt: &receivedAt,
+						FreshUntil: probeTimePtr(now.Add(time.Hour)),
+					},
+				},
+			}
+			observation := evaluateUpstreamBillingRateObservation(account, now)
+			require.Equal(t, tt.ok, observation.Available)
+			if tt.ok {
+				require.InDelta(t, tt.want, observation.Rate, 1e-12)
+			}
+		})
+	}
+}
+
 func TestUpstreamBillingProbeFailurePreservesLastSuccessAndRetryAfter(t *testing.T) {
 	receivedAt := time.Date(2026, time.July, 12, 12, 0, 0, 0, time.UTC)
 	initialRate := 0.35
@@ -1126,15 +1190,33 @@ func TestUpstreamBillingProbeRunnerOnlyScansOnLeader(t *testing.T) {
 	require.Equal(t, int64(1), upstream.calls.Load())
 }
 
-func TestUpstreamBillingProbeLeaderLockFailsClosedOnCacheError(t *testing.T) {
+func TestUpstreamBillingProbeLeaderLockRunsUngatedWhenCacheFailsWithoutDB(t *testing.T) {
 	svc := newUpstreamBillingProbeTestService(&upstreamBillingProbeAccountRepo{}, &upstreamBillingProbeHTTPStub{}, &upstreamBillingProbeSettingRepo{})
 	svc.SetLeaderLock(NewLeaderLockAdapter(&fakeLeaderLockCache{acquireErr: context.DeadlineExceeded}, nil))
 
 	release, acquired, err := svc.tryAcquireLeaderLock(context.Background(), upstreamBillingProbeLeaderLockKeyAt(time.Now()))
 
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.False(t, acquired)
-	require.Nil(t, release)
+	require.NoError(t, err)
+	require.True(t, acquired, "generic lock semantics run without gating if no backend remains available")
+	require.NotNil(t, release)
+}
+
+func TestLeaderLockAdapterFallsBackToDBWhenCacheErrors(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")).WithArgs(sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"pg_try_advisory_lock"}).AddRow(true))
+	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_unlock($1)")).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+
+	adapter := NewLeaderLockAdapter(&fakeLeaderLockCache{acquireErr: context.DeadlineExceeded}, db)
+	release, acquired, err := adapter.Acquire(context.Background(), "probe:lock", "instance-1", time.Minute)
+
+	require.NoError(t, err)
+	require.True(t, acquired, "DB advisory-lock fallback should acquire after a cache error")
+	require.NotNil(t, release)
+	release()
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestUpstreamBillingProbeLeaderLockUsesCadenceBuckets(t *testing.T) {

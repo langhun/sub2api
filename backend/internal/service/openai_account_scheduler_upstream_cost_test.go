@@ -68,6 +68,30 @@ type upstreamCostCountingAccountRepo struct {
 	getCalls int
 }
 
+const testRateObservationExtraKey = "_test_rate_observation"
+
+func init() {
+	RegisterRateObservationEvaluator(func(account *Account, at time.Time) RateObservation {
+		if account == nil || account.Extra == nil {
+			return RateObservation{}
+		}
+		marker, ok := account.Extra[testRateObservationExtraKey].(map[string]any)
+		if !ok {
+			return RateObservation{}
+		}
+		status, _ := marker["status"].(string)
+		receivedAt, receivedAtOK := marker["received_at"].(time.Time)
+		freshUntil, freshUntilOK := marker["fresh_until"].(time.Time)
+		rate, rateOK := marker["rate"].(float64)
+		if !receivedAtOK || !freshUntilOK || !rateOK ||
+			(status != UpstreamBillingProbeStatusOK && status != UpstreamBillingProbeStatusFailed) ||
+			at.Before(receivedAt) || at.After(freshUntil) {
+			return RateObservation{}
+		}
+		return RateObservation{Rate: rate, Available: true}
+	})
+}
+
 func (r *upstreamCostCountingAccountRepo) GetByID(_ context.Context, accountID int64) (*Account, error) {
 	r.getCalls++
 	account := r.accounts[accountID]
@@ -88,6 +112,12 @@ func upstreamCostTestAccount(id int64, status string, rate float64, receivedAt t
 		Platform: PlatformOpenAI,
 		Type:     AccountTypeAPIKey,
 		Extra: map[string]any{
+			testRateObservationExtraKey: map[string]any{
+				"status":      status,
+				"rate":        rate,
+				"received_at": receivedAt,
+				"fresh_until": receivedAt.Add(2 * interval),
+			},
 			UpstreamBillingProbeExtraKey: map[string]any{
 				"status": status,
 				"data": map[string]any{
@@ -384,7 +414,7 @@ func TestAdvancedSchedulerKnownFullPoolsDoNotRecheckDB(t *testing.T) {
 	}
 }
 
-func TestOpenAIFreshUpstreamBillingRateRecomputesPeakAtSelectionTime(t *testing.T) {
+func TestOpenAISchedulingRateUsesObservationAtSelectionTime(t *testing.T) {
 	receivedAt := time.Date(2026, 7, 13, 17, 30, 0, 0, time.UTC)
 	account := upstreamCostTestAccount(1, UpstreamBillingProbeStatusOK, 0.4, receivedAt, time.Hour)
 	snapshot, ok := account.Extra[UpstreamBillingProbeExtraKey].(map[string]any)
@@ -402,6 +432,18 @@ func TestOpenAIFreshUpstreamBillingRateRecomputesPeakAtSelectionTime(t *testing.
 	}
 
 	account.RateMultiplier = floatPtr(0.1)
+	restoreEvaluator := RegisterRateObservationEvaluator(func(candidate *Account, at time.Time) RateObservation {
+		if candidate.ID != account.ID || at.Before(receivedAt) || at.After(receivedAt.Add(2*time.Hour)) {
+			return RateObservation{}
+		}
+		rate := 0.4
+		if at.Hour() >= 9 && at.Hour() < 18 {
+			rate *= 2
+		}
+		return RateObservation{Rate: rate, Available: true}
+	})
+	defer restoreEvaluator()
+
 	duringPeak, ok := openAISchedulingRate(account, time.Date(2026, 7, 13, 17, 59, 0, 0, time.UTC), nil)
 	require.True(t, ok)
 	require.Equal(t, 0.8, duringPeak)
@@ -736,29 +778,6 @@ func TestOpenAIGatewayServiceLegacyLowRatePrioritySkipsCooledDownAccount(t *test
 	require.Equal(t, int64(2), selection.Account.ID)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
-	}
-}
-
-func TestOpenAIFreshUpstreamBillingRateUsesFreshCachedSuccessOnly(t *testing.T) {
-	now := time.Date(2026, 7, 13, 12, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name    string
-		account *Account
-		wantOK  bool
-	}{
-		{name: "fresh", account: upstreamCostTestAccount(1, UpstreamBillingProbeStatusOK, 0.3, now.Add(-time.Minute), 30*time.Minute), wantOK: true},
-		{name: "zero rate", account: upstreamCostTestAccount(2, UpstreamBillingProbeStatusOK, 0, now.Add(-time.Minute), 30*time.Minute), wantOK: true},
-		{name: "transient failure with fresh cache", account: upstreamCostTestAccount(3, UpstreamBillingProbeStatusFailed, 0.3, now.Add(-time.Minute), 30*time.Minute), wantOK: true},
-		{name: "stale", account: upstreamCostTestAccount(4, UpstreamBillingProbeStatusOK, 0.3, now.Add(-61*time.Minute), 30*time.Minute)},
-		{name: "future", account: upstreamCostTestAccount(5, UpstreamBillingProbeStatusOK, 0.3, now.Add(time.Minute), 30*time.Minute)},
-		{name: "unsupported", account: upstreamCostTestAccount(6, UpstreamBillingProbeStatusUnsupported, 0.3, now.Add(-time.Minute), 30*time.Minute)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, ok := openAIFreshUpstreamBillingRate(tt.account, now)
-			require.Equal(t, tt.wantOK, ok)
-		})
 	}
 }
 

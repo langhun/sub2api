@@ -3,7 +3,6 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -92,36 +91,6 @@ func decodeUpstreamBillingProbeSnapshot(extra map[string]any) *UpstreamBillingPr
 	}
 	return &snapshot
 }
-
-func upstreamBillingRateAt(data map[string]any, now time.Time) (float64, bool) {
-	if data == nil {
-		return 0, false
-	}
-	if peakEnabled, ok := data["peak_rate_enabled"].(bool); ok && peakEnabled {
-		if timezoneName, ok := data["timezone"].(string); ok {
-			if location, err := time.LoadLocation(timezoneName); err == nil {
-				if start, ok1 := data["peak_start"].(string); ok1 {
-					if end, ok2 := data["peak_end"].(string); ok2 {
-						if multiplier, ok3 := data["peak_rate_multiplier"].(float64); ok3 && multiplier >= 0 && !math.IsNaN(multiplier) && !math.IsInf(multiplier, 0) {
-							if startAt, e1 := time.Parse("15:04", start); e1 == nil {
-								if endAt, e2 := time.Parse("15:04", end); e2 == nil {
-									minute := now.In(location).Hour()*60 + now.In(location).Minute()
-									if minute >= startAt.Hour()*60+startAt.Minute() && minute < endAt.Hour()*60+endAt.Minute() {
-										return multiplier, true
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	value, ok := data["effective_rate_multiplier"].(float64)
-	return value, ok && value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
-}
-
-func probeTimePtr(value time.Time) *time.Time { return &value }
 
 // retryAfter remains shared by existing usage refreshers; the Overlay probe
 // has its own copy for its runner state machine.

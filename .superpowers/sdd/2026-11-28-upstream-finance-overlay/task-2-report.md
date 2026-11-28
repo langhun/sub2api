@@ -35,3 +35,12 @@ ok internal/service
 - `backend/internal/service/upstream_billing_probe_contract.go` 是 Task 3 清理前的临时兼容 DTO/常量/错误契约，供现有账号创建、倍率保护与仓储 CAS 接口继续使用；`AccountAdapter` 只负责在 Overlay 与现有仓储之间转换快照类型。该生产契约尚未泛化或改名，应由 Task 3 按其 brief 收尾。
 - `backend/internal/service/account_repository_test_helper_test.go` 保留旧 service 测试文件中被账号生命周期、admin account 和 Ollama usage 测试复用的 in-memory repository/settings fixture；探测行为测试本身已在 Overlay。
 - 工作区的 `artifacts/overlay-pre.json`、`artifacts/overlay-post.json` 及前端 locale regression test 属于其他任务/用户数据，本任务未纳入暂存。
+
+## Review 修复（Task 2 follow-up）
+
+- 核心 service 移除了按探测快照解码/计算当前倍率的逻辑，改为通用 `RateObservationEvaluator` 注册与调用接口。`OpenAI` 调度和利润预演共用该接口；Overlay runtime 与 `profit-preview` 命令注册模块实现。快照 freshness、状态告警、`billing_scope=token` 校验以及 `resolved_rate_multiplier × 当前 peak factor` 计算留在 Overlay。
+- 锁适配器改用通用 `service.AcquireSingletonLeaderLock`，cache 报错时按既有通用策略回退 PostgreSQL advisory lock；没有可用后端时维持通用的 ungated 行为。
+- TDD RED 证据：修复前 service 回归用例在 `effective_rate_multiplier=0.75`、当前 base `0.5`、peak `2` 时得到 `0.75`（预期 `1.0`）；adapter 锁回归用例在 cache 返回 deadline error 后收到 `context deadline exceeded`，且 DB 期望未满足。修复后对应 Overlay evaluator 与 sqlmock fallback 用例通过。
+- 修复后验证通过：`go -C backend test ./internal/custom/modules/upstream-billing-probe -count=1`；针对 service rate-observation、OpenAI scheduler rate/cost、profit-preview 的定向测试；`go -C backend test ./cmd/profit-preview -count=1`；`go -C backend test ./internal/service -run '^$' -count=1`；`go -C backend test ./internal/custom ./cmd/server -run '^$' -count=1`；`git diff --check`。
+- `-race` 未运行：当前 Windows Go 环境未启用 CGO，Go 返回 `-race requires cgo; enable cgo by setting CGO_ENABLED=1`。
+- identity/switch helper 与临时 DTO/key/error contract 保持原状，按 Task 3 brief 后续清理；未纳入本修复。

@@ -9,6 +9,14 @@ import (
 
 func TestPreviewProfitAdmissionUsesAccountRatesAndPreinitializesModels(t *testing.T) {
 	now := time.Now()
+	cheapID := int64(1)
+	resetEvaluator := RegisterRateObservationEvaluator(func(account *Account, _ time.Time) RateObservation {
+		if account.ID == cheapID {
+			return RateObservation{Source: "upstream_probe_sync", Warnings: []string{"probe_snapshot_stale"}}
+		}
+		return RateObservation{}
+	})
+	defer resetEvaluator()
 	group := profitControlTestGroup(50, 0.2, 0)
 	group.Name = "VIP-preview"
 
@@ -59,8 +67,8 @@ func TestPreviewProfitAdmissionUsesAccountRatesAndPreinitializesModels(t *testin
 		byID[verdict.AccountID] = verdict
 	}
 	require.Equal(t, ProfitPreviewClassAdmitted, byID[cheap.ID].Class)
-	require.Equal(t, ProfitPreviewRateSourceUpstreamProbe, byID[cheap.ID].RateSource)
-	require.Contains(t, byID[cheap.ID].Warnings, ProfitPreviewWarningProbeStale)
+	require.Equal(t, "upstream_probe_sync", byID[cheap.ID].RateSource)
+	require.Contains(t, byID[cheap.ID].Warnings, "probe_snapshot_stale")
 	require.True(t, byID[cheap.ID].RejectedUnderMinD)
 
 	require.Equal(t, ProfitPreviewClassAdmitted, byID[boundary.ID].Class, "U == 阈值按 epsilon 语义准入")

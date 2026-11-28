@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	upstreambillingprobe "github.com/Wei-Shaw/sub2api/internal/custom/modules/upstream-billing-probe"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -75,6 +76,7 @@ func main() {
 	}
 
 	evalAt := time.Now()
+	service.RegisterRateObservationEvaluator(upstreambillingprobe.NewRateObservationEvaluator())
 	reports := service.PreviewProfitAdmission(inputs, evalAt)
 	if len(reports) == 0 {
 		fmt.Fprintln(os.Stderr, "input produced no preview reports")

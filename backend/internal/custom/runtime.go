@@ -203,6 +203,7 @@ func NewRuntime(
 		upstreambillingprobe.NewAccountTestTransport(accountTestService),
 		upstreambillingprobe.NewSettingsAdapter(settingService),
 	)
+	service.RegisterRateObservationEvaluator(upstreambillingprobe.NewRateObservationEvaluator())
 	probeService.SetLeaderLock(upstreambillingprobe.NewLeaderLockAdapter(leaderLocks, db))
 	if channelMonitorService != nil {
 		channelMonitorService.SetCheckExtension(channelMonitorV2ActiveProbes)

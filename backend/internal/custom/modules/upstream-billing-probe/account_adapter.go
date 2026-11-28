@@ -124,22 +124,6 @@ func NewLeaderLockAdapter(cache service.LeaderLockCache, db *sql.DB) LeaderLock 
 	return leaderLockAdapter{cache: cache, db: db}
 }
 func (a leaderLockAdapter) Acquire(ctx context.Context, key, owner string, ttl time.Duration) (func(), bool, error) {
-	if a.cache != nil {
-		acquired, err := a.cache.TryAcquireLeaderLock(ctx, key, owner, ttl)
-		if err != nil {
-			return nil, false, err
-		}
-		if !acquired {
-			return nil, false, nil
-		}
-		return func() {
-			releaseCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = a.cache.ReleaseLeaderLock(releaseCtx, key, owner)
-		}, true, nil
-	}
-	if a.db != nil {
-		return service.AcquireDBAdvisoryLock(ctx, a.db, key)
-	}
-	return func() {}, true, nil
+	release, acquired := service.AcquireSingletonLeaderLock(ctx, a.cache, a.db, key, owner, ttl)
+	return release, acquired, nil
 }
