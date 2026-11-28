@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -109,11 +108,17 @@ func TestModelsSlashRedirectPreservesAuthenticationErrorContract(t *testing.T) {
 
 func TestDiscoveryResourcesNeverReturnSPAFallback(t *testing.T) {
 	h := surfaceHandler()
-	icon := request(t, h, http.MethodGet, "/favicon.ico")
-	require.Equal(t, 200, icon.Code)
-	require.Equal(t, "image/x-icon", icon.Header().Get("Content-Type"))
-	require.True(t, strings.HasPrefix(icon.Body.String(), "\x00\x00\x01\x00"))
-	require.Equal(t, "nosniff", icon.Header().Get("X-Content-Type-Options"))
+	for _, path := range []string{"/logo.svg", "/favicon.ico"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			w := request(t, h, method, path)
+			require.Equal(t, http.StatusFound, w.Code, method+" "+path)
+			require.Equal(t, "/custom/brand-identity/logo.svg", w.Header().Get("Location"), method+" "+path)
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"), method+" "+path)
+			if method == http.MethodHead {
+				require.Empty(t, w.Body.String(), method+" "+path)
+			}
+		}
+	}
 
 	sitemap := request(t, h, http.MethodGet, "/sitemap.xml")
 	require.Equal(t, 404, sitemap.Code)
@@ -128,7 +133,9 @@ func TestDiscoveryResourcesNeverReturnSPAFallback(t *testing.T) {
 	for _, path := range []string{"/favicon.ico", "/sitemap.xml", "/robots.txt"} {
 		head := request(t, h, http.MethodHead, path)
 		want := 200
-		if path == "/sitemap.xml" {
+		if path == "/favicon.ico" {
+			want = http.StatusFound
+		} else if path == "/sitemap.xml" {
 			want = 404
 		}
 		require.Equal(t, want, head.Code)

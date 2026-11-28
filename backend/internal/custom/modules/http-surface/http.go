@@ -3,13 +3,11 @@
 package httpsurface
 
 import (
-	_ "embed"
 	"net/http"
 	"strings"
 )
 
-//go:embed favicon.ico
-var favicon []byte
+const daiGuaLogoPath = "/custom/brand-identity/logo.svg"
 
 // Only known UI routes are canonicalized. Never lowercase API paths, assets,
 // or dynamic identifiers: those may be case sensitive.
@@ -76,11 +74,13 @@ func Wrap(next http.Handler) http.Handler {
 			w = &headWriter{ResponseWriter: w}
 		}
 		switch r.URL.Path {
-		case "/favicon.ico":
-			w.Header().Set("Content-Type", "image/x-icon")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			_, _ = w.Write(favicon)
+		case "/logo.svg", "/favicon.ico":
+			target := *r.URL
+			target.Path = daiGuaLogoPath
+			target.RawPath = ""
+			w.Header().Set("Location", target.String())
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusFound)
 			return
 		case "/robots.txt":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")

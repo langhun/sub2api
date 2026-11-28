@@ -36,6 +36,46 @@ describe('site identity', () => {
     expect(html).not.toContain('Sub2API')
   })
 
+  it('开发服务器将旧 Logo 地址重定向到 DaiGua Logo，并保留查询参数', () => {
+    const plugin = siteIdentityPlugin()
+    const configureServer = Reflect.get(plugin, 'configureServer') as (server: {
+      middlewares: { use: (handler: (req: { url?: string }, res: {
+        statusCode: number
+        setHeader: (name: string, value: string) => void
+        end: () => void
+      }, next: () => void) => void) => void }
+    }) => void
+    let middleware: ((req: { url?: string }, res: {
+      statusCode: number
+      setHeader: (name: string, value: string) => void
+      end: () => void
+    }, next: () => void) => void) | undefined
+    configureServer({
+      middlewares: {
+        use: (handler) => { middleware = handler },
+      },
+    })
+
+    for (const [url, location] of [
+      ['/logo.svg?v=old', '/custom/brand-identity/logo.svg?v=old'],
+      ['/favicon.ico', '/custom/brand-identity/logo.svg'],
+    ]) {
+      const response = {
+        statusCode: 0,
+        headers: new Map<string, string>(),
+        setHeader(name: string, value: string) { this.headers.set(name, value) },
+        end() {},
+      }
+      let passedThrough = false
+      middleware?.({ url }, response, () => { passedThrough = true })
+
+      expect(passedThrough).toBe(false)
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.get('Location')).toBe(location)
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+    }
+  })
+
   it('品牌文案覆盖中文与英文安装向导和新用户引导', () => {
     const brandedZh = brandLocale(zh)
     const brandedEn = brandLocale(en)
