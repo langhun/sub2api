@@ -65,6 +65,9 @@ type Runtime struct {
 	UpstreamFinance              *upstreamfinance.Module
 	UpstreamBillingProbe         *upstreambillingprobe.Module
 	UsageQuerySettings           UsageQuerySettings
+	restoreRateObservation       func()
+	restoreAccountSort           func()
+	restoreAccountConfiguration  func()
 }
 
 // NewRuntime constructs the enabled custom modules at the composition root.
@@ -203,7 +206,9 @@ func NewRuntime(
 		upstreambillingprobe.NewAccountTestTransport(accountTestService),
 		upstreambillingprobe.NewSettingsAdapter(settingService),
 	)
-	service.RegisterRateObservationEvaluator(upstreambillingprobe.NewRateObservationEvaluator())
+	restoreRateObservation := service.RegisterRateObservationEvaluator(upstreambillingprobe.NewRateObservationEvaluator())
+	restoreAccountSort := service.RegisterAccountSortExpressionExtension(upstreambillingprobe.NewRateSortExpressionExtension())
+	restoreAccountConfiguration := service.RegisterAccountConfigurationExtension(upstreambillingprobe.AccountConfigurationExtension())
 	probeService.SetLeaderLock(upstreambillingprobe.NewLeaderLockAdapter(leaderLocks, db))
 	if channelMonitorService != nil {
 		channelMonitorService.SetCheckExtension(channelMonitorV2ActiveProbes)
@@ -230,6 +235,9 @@ func NewRuntime(
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
 		UpstreamFinance:              upstreamfinance.NewModule(accountRepo, financeURLPolicy(cfg)),
 		UpstreamBillingProbe:         upstreambillingprobe.NewModule(probeService, adminService),
+		restoreRateObservation:       restoreRateObservation,
+		restoreAccountSort:           restoreAccountSort,
+		restoreAccountConfiguration:  restoreAccountConfiguration,
 		UsageQuerySettings:           customSettingsRegistry,
 	}, nil
 }

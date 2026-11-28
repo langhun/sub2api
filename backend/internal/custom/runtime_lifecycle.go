@@ -107,4 +107,16 @@ func (r *Runtime) Stop() {
 	if r.ActivityRedPacket != nil {
 		r.ActivityRedPacket.Stop()
 	}
+	if r.restoreRateObservation != nil {
+		r.restoreRateObservation()
+		r.restoreRateObservation = nil
+	}
+	if r.restoreAccountSort != nil {
+		r.restoreAccountSort()
+		r.restoreAccountSort = nil
+	}
+	if r.restoreAccountConfiguration != nil {
+		r.restoreAccountConfiguration()
+		r.restoreAccountConfiguration = nil
+	}
 }

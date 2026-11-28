@@ -2,9 +2,12 @@ package repository
 
 import (
 	"context"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -14,6 +17,50 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 )
+
+type safeProbeAuditExtra struct {
+	accountID int64
+	newRate   float64
+}
+
+func (m safeProbeAuditExtra) Match(value driver.Value) bool {
+	raw, ok := value.(string)
+	if !ok {
+		return false
+	}
+	var extra map[string]any
+	if json.Unmarshal([]byte(raw), &extra) != nil {
+		return false
+	}
+	for key := range extra {
+		switch key {
+		case "account_id", "previous_rate", "new_rate", "observed_at", "outcome", "reason", "source":
+		default:
+			return false
+		}
+	}
+	return extra["account_id"] == float64(m.accountID) &&
+		extra["new_rate"] == m.newRate &&
+		extra["outcome"] == "success" &&
+		!regexp.MustCompile(`sk-private|response body|api_key|credential`).MatchString(raw)
+}
+
+func rateSyncAuditFixture(accountID int64, previousRate, newRate float64) *service.AuditLog {
+	return &service.AuditLog{
+		ActorRole:  "system",
+		Action:     "admin.accounts.upstream_billing_probe.rate_sync",
+		StatusCode: 200,
+		Extra: map[string]any{
+			"account_id":    accountID,
+			"previous_rate": previousRate,
+			"new_rate":      newRate,
+			"observed_at":   "2026-11-28T12:00:00Z",
+			"outcome":       "success",
+			"reason":        "",
+			"source":        "upstream_probe_sync",
+		},
+	}
+}
 
 func TestUpdateUpstreamBillingProbeSnapshotRequiresSameIdentityAndSnapshot(t *testing.T) {
 	tests := []struct {
@@ -104,13 +151,21 @@ func TestUpdateUpstreamBillingProbeSnapshotCommitsSnapshotAndOutboxAtomically(t 
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
 		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(17), nil, nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO audit_logs")).
+		WithArgs(sqlmock.AnyArg(), nil, "", "system", "", "", "admin.accounts.upstream_billing_probe.rate_sync",
+			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 17, newRate: 0.065}).
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 	account := &service.Account{
-		ID:          17,
-		Platform:    service.PlatformOpenAI,
-		Type:        service.AccountTypeAPIKey,
+		ID:       17,
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeAPIKey,
+		RateMultiplier: func() *float64 {
+			value := 0.2
+			return &value
+		}(),
 		Credentials: map[string]any{"api_key": "sk-test"},
 		Extra: map[string]any{
 			service.UpstreamBillingProbeEnabledExtraKey:    true,
@@ -119,14 +174,61 @@ func TestUpdateUpstreamBillingProbeSnapshotCommitsSnapshotAndOutboxAtomically(t 
 	}
 	rateMultiplier := 0.065
 
-	err = repo.UpdateUpstreamBillingProbeSnapshot(
+	err = repo.CommitAccountObservation(
 		context.Background(),
 		account,
 		&service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK},
 		&rateMultiplier,
+		rateSyncAuditFixture(17, 0.2, rateMultiplier),
 	)
 
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUpdateUpstreamBillingProbeSnapshotRollsBackWhenAuditInsertFails(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	driver := entsql.OpenDB(dialect.Postgres, db)
+	client := dbent.NewClient(dbent.Driver(driver))
+	t.Cleanup(func() { _ = client.Close() })
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`(?s)`+regexp.QuoteMeta("UPDATE accounts")+`.*`+regexp.QuoteMeta("rate_multiplier = CASE")+`.*`+regexp.QuoteMeta("AND credentials = $5::jsonb")).
+		WithArgs(sqlmock.AnyArg(), int64(19), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-private"}`, nil, "null", "true", "true", 0.7).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
+		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(19), nil, nil, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO audit_logs")).
+		WithArgs(sqlmock.AnyArg(), nil, "", "system", "", "", "admin.accounts.upstream_billing_probe.rate_sync",
+			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 19, newRate: 0.7}).
+		WillReturnError(errors.New("audit insert failed"))
+	mock.ExpectRollback()
+
+	repo := newAccountRepositoryWithSQL(client, db, nil)
+	account := &service.Account{
+		ID:          19,
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "sk-private"},
+		Extra: map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey:    true,
+			service.UpstreamBillingRateSyncEnabledExtraKey: true,
+		},
+	}
+	rateMultiplier := 0.7
+	receivedAt := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	snapshot := &service.UpstreamBillingProbeSnapshot{
+		Status:     service.UpstreamBillingProbeStatusOK,
+		ReceivedAt: &receivedAt,
+		Data:       map[string]any{"effective_rate_multiplier": 0.7},
+	}
+
+	err = repo.CommitAccountObservation(context.Background(), account, snapshot, &rateMultiplier, rateSyncAuditFixture(19, 1, rateMultiplier))
+
+	require.EqualError(t, err, "audit insert failed")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

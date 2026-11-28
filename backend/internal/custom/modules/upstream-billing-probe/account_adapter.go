@@ -6,15 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// AccountAdapter is the temporary Overlay bridge to the existing account
-// repository. Snapshot conversion stays here until Task 3 installs the generic
-// atomic account snapshot extension.
+// AccountAdapter is the restricted Overlay port for probe reads and atomic
+// result commits.
 type AccountAdapter struct{ repository service.AccountRepository }
 
 func NewAccountAdapter(repository service.AccountRepository) *AccountAdapter {
@@ -28,39 +28,115 @@ func (a *AccountAdapter) GetByID(ctx context.Context, id int64) (*Account, error
 	return a.repository.GetByID(ctx, id)
 }
 
-func (a *AccountAdapter) UpdateExtra(ctx context.Context, id int64, updates map[string]any) error {
+func (a *AccountAdapter) setProbeEnabled(ctx context.Context, id int64, enabled bool) error {
 	if a == nil || a.repository == nil {
 		return ErrUpstreamBillingProbeUnavailable
+	}
+	updates := map[string]any{UpstreamBillingProbeEnabledExtraKey: enabled}
+	if !enabled {
+		updates[UpstreamBillingRateSyncEnabledExtraKey] = false
 	}
 	return a.repository.UpdateExtra(ctx, id, updates)
 }
 
-func (a *AccountAdapter) FindByExtraField(ctx context.Context, key string, value any) ([]Account, error) {
+func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) ([]Account, error) {
 	if a == nil || a.repository == nil {
 		return nil, ErrUpstreamBillingProbeUnavailable
 	}
-	return a.repository.FindByExtraField(ctx, key, value)
-}
-
-func (a *AccountAdapter) ListDueUpstreamBillingProbeAccounts(ctx context.Context, now time.Time, limit int) ([]Account, error) {
-	if lister, ok := a.repository.(interface {
-		ListDueUpstreamBillingProbeAccounts(context.Context, time.Time, int) ([]service.Account, error)
-	}); ok {
-		return lister.ListDueUpstreamBillingProbeAccounts(ctx, now, limit)
+	if limit <= 0 || limit > UpstreamBillingProbeMaxBatchSize {
+		limit = UpstreamBillingProbeMaxBatchSize
 	}
-	return a.FindByExtraField(ctx, UpstreamBillingProbeEnabledExtraKey, true)
+	pager, ok := a.repository.(service.AccountExtraFieldPager)
+	if !ok {
+		return nil, ErrUpstreamBillingProbeUnavailable
+	}
+	const pageSize = 256
+	afterID := int64(0)
+	due := make([]Account, 0, limit)
+	for {
+		page, err := pager.ListByExtraFieldPage(ctx, UpstreamBillingProbeEnabledExtraKey, true, afterID, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		if page == nil {
+			return nil, ErrUpstreamBillingProbeUnavailable
+		}
+		for i := range page.Accounts {
+			account := page.Accounts[i]
+			if !service.IsUpstreamBillingProbeIdentity(account.Platform, account.Type) || !account.IsActive() ||
+				!upstreamBillingProbeEnabled(&account) {
+				continue
+			}
+			snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
+			if snapshot != nil && !snapshot.NextProbeAt.IsZero() && now.Before(snapshot.NextProbeAt) {
+				continue
+			}
+			due = append(due, account)
+			if len(due) > limit {
+				sortDueProbeAccounts(due)
+				due = due[:limit]
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextAfterID <= afterID {
+			return nil, fmt.Errorf("account extra page cursor did not advance")
+		}
+		afterID = page.NextAfterID
+	}
+	sortDueProbeAccounts(due)
+	return due, nil
 }
 
-func (a *AccountAdapter) PersistSnapshot(ctx context.Context, account *Account, snapshot *UpstreamBillingProbeSnapshot, rate *float64) error {
+func sortDueProbeAccounts(accounts []Account) {
+	sort.SliceStable(accounts, func(i, j int) bool {
+		left := decodeUpstreamBillingProbeSnapshot(accounts[i].Extra)
+		right := decodeUpstreamBillingProbeSnapshot(accounts[j].Extra)
+		leftUnset := left == nil || left.NextProbeAt.IsZero()
+		rightUnset := right == nil || right.NextProbeAt.IsZero()
+		if leftUnset && rightUnset {
+			return accounts[i].ID < accounts[j].ID
+		}
+		if leftUnset {
+			return true
+		}
+		if rightUnset {
+			return false
+		}
+		if left.NextProbeAt.Equal(right.NextProbeAt) {
+			return accounts[i].ID < accounts[j].ID
+		}
+		return left.NextProbeAt.Before(right.NextProbeAt)
+	})
+}
+
+func (a *AccountAdapter) CommitProbeResult(ctx context.Context, account *Account, snapshot *UpstreamBillingProbeSnapshot, rate *float64, audit *service.AuditLog) error {
+	if a == nil || a.repository == nil {
+		return ErrUpstreamBillingProbeUnavailable
+	}
 	if writer, ok := a.repository.(interface {
-		PersistSnapshot(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64) error
+		CommitProbeResult(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64, *service.AuditLog) error
 	}); ok {
-		return writer.PersistSnapshot(ctx, account, snapshot, rate)
+		return writer.CommitProbeResult(ctx, account, snapshot, rate, audit)
+	}
+	if writer, ok := a.repository.(interface {
+		CommitAccountObservation(context.Context, *service.Account, *service.UpstreamBillingProbeSnapshot, *float64, *service.AuditLog) error
+	}); ok {
+		encoded, err := json.Marshal(snapshot)
+		if err != nil {
+			return fmt.Errorf("encode upstream billing snapshot: %w", err)
+		}
+		var persistenceSnapshot service.UpstreamBillingProbeSnapshot
+		if err := json.Unmarshal(encoded, &persistenceSnapshot); err != nil {
+			return fmt.Errorf("decode upstream billing snapshot: %w", err)
+		}
+		return writer.CommitAccountObservation(ctx, account, &persistenceSnapshot, rate, audit)
 	}
 	writer, ok := a.repository.(interface {
 		UpdateUpstreamBillingProbeSnapshot(context.Context, *service.Account, *service.UpstreamBillingProbeSnapshot, *float64) error
 	})
-	if !ok {
+	if !ok || audit != nil {
 		return ErrUpstreamBillingProbeUnavailable
 	}
 	encoded, err := json.Marshal(snapshot)

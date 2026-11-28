@@ -171,8 +171,6 @@ type ProbeTransport interface {
 
 type AccountRepository interface {
 	GetByID(context.Context, int64) (*Account, error)
-	UpdateExtra(context.Context, int64, map[string]any) error
-	FindByExtraField(context.Context, string, any) ([]Account, error)
 }
 
 type SettingsPort interface {
@@ -202,6 +200,7 @@ type UpstreamBillingProbeSnapshot struct {
 	// stored snapshot always answers "did this probe move the account rate, and
 	// to what" without a separate history table.
 	SyncedRateMultiplier *float64 `json:"synced_rate_multiplier,omitempty"`
+	audit                *service.AuditLog
 }
 
 // UpstreamBillingProbeResult is returned by manual probe endpoints.
@@ -292,11 +291,15 @@ type UpstreamBillingProbeService struct {
 }
 
 type upstreamBillingProbeSnapshotWriter interface {
-	PersistSnapshot(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64) error
+	CommitProbeResult(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64, *service.AuditLog) error
 }
 
 type upstreamBillingProbeDueAccountLister interface {
-	ListDueUpstreamBillingProbeAccounts(context.Context, time.Time, int) ([]Account, error)
+	ListDue(context.Context, time.Time, int) ([]Account, error)
+}
+
+type upstreamBillingProbeConfigWriter interface {
+	setProbeEnabled(context.Context, int64, bool) error
 }
 
 func NewUpstreamBillingProbeService(
@@ -458,11 +461,9 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 
 func (s *UpstreamBillingProbeService) listDueAccounts(ctx context.Context, now time.Time) ([]Account, error) {
 	if lister, ok := s.accountRepo.(upstreamBillingProbeDueAccountLister); ok {
-		return lister.ListDueUpstreamBillingProbeAccounts(ctx, now, upstreamBillingProbeMaxPerCycle)
+		return lister.ListDue(ctx, now, upstreamBillingProbeMaxPerCycle)
 	}
-	// Non-production repositories and older adapters keep the generic path. The
-	// runner still truncates before issuing network requests.
-	return s.accountRepo.FindByExtraField(ctx, UpstreamBillingProbeEnabledExtraKey, true)
+	return nil, ErrUpstreamBillingProbeUnavailable
 }
 
 func (s *UpstreamBillingProbeService) getSettings(ctx context.Context) (*UpstreamBillingProbeSettings, error) {
@@ -624,11 +625,11 @@ func (s *UpstreamBillingProbeService) SetAccountEnabled(ctx context.Context, acc
 	if !isUpstreamBillingProbeAccount(account) {
 		return ErrUpstreamBillingProbeAccountInvalid
 	}
-	updates := map[string]any{UpstreamBillingProbeEnabledExtraKey: enabled}
-	if !enabled {
-		updates[UpstreamBillingRateSyncEnabledExtraKey] = false
+	configWriter, ok := s.accountRepo.(upstreamBillingProbeConfigWriter)
+	if !ok {
+		return ErrUpstreamBillingProbeUnavailable
 	}
-	return s.accountRepo.UpdateExtra(ctx, accountID, updates)
+	return configWriter.setProbeEnabled(ctx, accountID, enabled)
 }
 
 func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, account *Account, intervalMinutes int) (*UpstreamBillingProbeSnapshot, error) {
@@ -733,8 +734,10 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 		if value, valid := upstreamBillingProbeSyncRate(data); valid {
 			syncRate = &value
 			snapshot.SyncedRateMultiplier = &value
+			snapshot.audit = newRateSyncAudit(account, snapshot, &value, "success", "")
 		} else {
 			declared, _ := resolveAccountExtraNumber(data, "resolved_rate_multiplier")
+			snapshot.audit = newRateSyncAudit(account, snapshot, nil, "rejected", "invalid_multiplier")
 			slog.Warn("upstream_billing_rate_sync_rejected",
 				"source", "upstream_billing_probe",
 				"account_id", account.ID,
@@ -812,7 +815,7 @@ func (s *UpstreamBillingProbeService) updateSnapshot(
 	if !ok {
 		return ErrUpstreamBillingProbeUnavailable
 	}
-	return writer.PersistSnapshot(ctx, account, snapshot, rateMultiplier)
+	return writer.CommitProbeResult(ctx, account, snapshot, rateMultiplier, snapshot.audit)
 }
 
 func probeEndpointURL(base, endpoint string) string {

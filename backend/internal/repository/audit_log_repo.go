@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 )
@@ -119,6 +120,22 @@ func (r *auditLogRepository) Insert(ctx context.Context, log *service.AuditLog) 
 	query := `INSERT INTO audit_logs (` + auditLogInsertColumns + `)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`
 	_, err := r.db.ExecContext(ctx, query, auditLogInsertValues(log)...)
+	return err
+}
+
+// InsertAuditLogInTransaction appends a generic audit event using the Ent
+// transaction carried by ctx. Callers that coordinate multiple durable writes
+// can therefore keep those writes and their audit record atomic.
+func InsertAuditLogInTransaction(ctx context.Context, client *dbent.Client, log *service.AuditLog) error {
+	if client == nil {
+		return fmt.Errorf("nil audit log client")
+	}
+	if log == nil {
+		return fmt.Errorf("nil audit log")
+	}
+	query := `INSERT INTO audit_logs (` + auditLogInsertColumns + `)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`
+	_, err := clientFromContext(ctx, client).ExecContext(ctx, query, auditLogInsertValues(log)...)
 	return err
 }
 

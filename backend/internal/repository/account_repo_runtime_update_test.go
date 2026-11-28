@@ -49,10 +49,9 @@ func TestAccountUpdateDoesNotWriteStaleRuntimeCooldown(t *testing.T) {
 			mock.ExpectQuery(`(?s)SELECT.*FOR NO KEY UPDATE`).
 				WithArgs(int64(42), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"test-key"}`, nil).
 				WillReturnRows(sqlmock.NewRows([]string{
-					"identity", "ollama_identity", "proxy_identity", "probe_enabled", "rate_sync",
-					"probe", "ollama_session", "ollama_auto", "ollama_snapshot", "opencode_identity",
+					"identity", "ollama_identity", "proxy_identity", "extra", "ollama_session", "ollama_auto", "ollama_snapshot", "opencode_identity",
 					"opencode_auto", "opencode_snapshot", "grok_observed_models", "upstream_model_metadata",
-				}).AddRow(true, false, true, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil))
+				}).AddRow(true, false, true, `{}`, nil, nil, nil, false, nil, nil, nil, nil))
 			mock.ExpectBegin()
 			mock.ExpectExec(`UPDATE "accounts"`).WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectQuery(`SELECT .* FROM "accounts" WHERE "id" = \$1`).
@@ -66,7 +65,7 @@ func TestAccountUpdateDoesNotWriteStaleRuntimeCooldown(t *testing.T) {
 			mock.ExpectCommit()
 
 			repo := newAccountRepositoryWithSQL(client, db, nil)
-			_, err = repo.updateLockedAccount(context.Background(), client, account, nil, nil, nil)
+			_, err = repo.updateLockedAccount(context.Background(), client, account, nil, nil)
 			require.NoError(t, err)
 			require.NoError(t, mock.ExpectationsWereMet())
 			require.NotEmpty(t, updateSQL)

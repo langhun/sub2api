@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ type upstreamBillingProbeAccountRepo struct {
 	accounts    map[int64]*Account
 	updates     map[int64][]map[string]any
 	bulkUpdates []service.AccountBulkUpdate
+	audit       *service.AuditLog
 }
 
 func mergeMap(_ map[string]any, source map[string]any) map[string]any {
@@ -45,11 +47,30 @@ type staleDueUpstreamBillingProbeAccountRepo struct {
 	due []Account
 }
 
-func (r *staleDueUpstreamBillingProbeAccountRepo) ListDueUpstreamBillingProbeAccounts(_ context.Context, _ time.Time, limit int) ([]Account, error) {
-	if limit < len(r.due) {
-		return append([]Account(nil), r.due[:limit]...), nil
+func (r *staleDueUpstreamBillingProbeAccountRepo) ListByExtraFieldPage(
+	_ context.Context,
+	key string,
+	value any,
+	afterID int64,
+	limit int,
+) (*service.AccountExtraFieldPage, error) {
+	accounts := make([]Account, 0, len(r.due))
+	for _, account := range r.due {
+		if account.ID > afterID && account.Extra != nil && reflect.DeepEqual(account.Extra[key], value) {
+			accounts = append(accounts, account)
+		}
 	}
-	return append([]Account(nil), r.due...), nil
+	if len(accounts) > limit {
+		accounts = accounts[:limit]
+		return &service.AccountExtraFieldPage{
+			Accounts: accounts, NextAfterID: accounts[len(accounts)-1].ID, HasMore: true,
+		}, nil
+	}
+	page := &service.AccountExtraFieldPage{Accounts: accounts}
+	if len(accounts) > 0 {
+		page.NextAfterID = accounts[len(accounts)-1].ID
+	}
+	return page, nil
 }
 
 func (r *upstreamBillingProbeAccountRepo) Create(_ context.Context, account *Account) error {
@@ -124,11 +145,12 @@ func (r *upstreamBillingProbeAccountRepo) UpdateExtra(_ context.Context, id int6
 	return nil
 }
 
-func (r *upstreamBillingProbeAccountRepo) PersistSnapshot(
+func (r *upstreamBillingProbeAccountRepo) CommitProbeResult(
 	_ context.Context,
 	expected *Account,
 	snapshot *UpstreamBillingProbeSnapshot,
 	rateMultiplier *float64,
+	audit *service.AuditLog,
 ) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -140,6 +162,7 @@ func (r *upstreamBillingProbeAccountRepo) PersistSnapshot(
 		account.Extra = make(map[string]any)
 	}
 	account.Extra[UpstreamBillingProbeExtraKey] = snapshot
+	r.audit = audit
 	if snapshot.Status == UpstreamBillingProbeStatusOK &&
 		rateMultiplier != nil &&
 		upstreamBillingRateSyncEnabled(account) {
@@ -159,6 +182,33 @@ func (r *upstreamBillingProbeAccountRepo) FindByExtraField(_ context.Context, ke
 		}
 	}
 	return result, nil
+}
+
+func (r *upstreamBillingProbeAccountRepo) ListByExtraFieldPage(
+	_ context.Context,
+	key string,
+	value any,
+	afterID int64,
+	limit int,
+) (*service.AccountExtraFieldPage, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	accounts := make([]Account, 0)
+	for _, account := range r.accounts {
+		if account.ID > afterID && account.Extra != nil && reflect.DeepEqual(account.Extra[key], value) {
+			accounts = append(accounts, *account)
+		}
+	}
+	sort.Slice(accounts, func(i, j int) bool { return accounts[i].ID < accounts[j].ID })
+	hasMore := len(accounts) > limit
+	if hasMore {
+		accounts = accounts[:limit]
+	}
+	page := &service.AccountExtraFieldPage{Accounts: accounts, HasMore: hasMore}
+	if len(accounts) > 0 {
+		page.NextAfterID = accounts[len(accounts)-1].ID
+	}
+	return page, nil
 }
 
 type upstreamBillingProbeSettingRepo struct {
@@ -614,6 +664,14 @@ func TestUpstreamBillingProbeKeepsRateWhenDeclarationOutOfSyncRange(t *testing.T
 			require.Nil(t, snapshot.SyncedRateMultiplier)
 			require.NotNil(t, account.RateMultiplier)
 			require.Equal(t, initialRate, *account.RateMultiplier)
+			require.NotNil(t, repo.audit)
+			require.Equal(t, "system", repo.audit.ActorRole)
+			require.Equal(t, rateSyncAuditAction, repo.audit.Action)
+			require.Equal(t, "rejected", repo.audit.Extra["outcome"])
+			require.Equal(t, "invalid_multiplier", repo.audit.Extra["reason"])
+			require.Equal(t, int64(account.ID), repo.audit.Extra["account_id"])
+			require.NotContains(t, repo.audit.Extra, "credential")
+			require.NotContains(t, repo.audit.Extra, "response_body")
 			// 原始声明仍进快照供展示。
 			require.Equal(t, snapshot.Data["resolved_rate_multiplier"], snapshot.Data["effective_rate_multiplier"])
 		})

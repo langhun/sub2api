@@ -48,6 +48,19 @@ type OAuthRefreshCandidatePager interface {
 	ListOAuthRefreshCandidatePage(ctx context.Context, options OAuthRefreshPageOptions) (*OAuthRefreshCandidatePage, error)
 }
 
+// AccountExtraFieldPage is one stable ID-ordered page from a generic JSONB
+// extra-field query. Feature modules can scan candidates without requiring a
+// feature-specific selector in the core repository.
+type AccountExtraFieldPage struct {
+	Accounts    []Account
+	NextAfterID int64
+	HasMore     bool
+}
+
+type AccountExtraFieldPager interface {
+	ListByExtraFieldPage(ctx context.Context, key string, value any, afterID int64, limit int) (*AccountExtraFieldPage, error)
+}
+
 type AccountRepository interface {
 	Create(ctx context.Context, account *Account) error
 	GetByID(ctx context.Context, id int64) (*Account, error)
@@ -143,8 +156,7 @@ type AccountBillingSettingsRepository interface {
 	UpdateWithAccountBillingSettings(
 		ctx context.Context,
 		account *Account,
-		probeEnabled *bool,
-		rateSyncEnabled *bool,
+		configurationExtraUpdates map[string]any,
 		rateMultiplier *float64,
 	) error
 }
