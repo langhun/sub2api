@@ -1,4 +1,4 @@
-package service
+package upstreambillingprobe
 
 import (
 	"context"
@@ -15,15 +15,27 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
 type upstreamBillingProbeAccountRepo struct {
-	AccountRepository
+	service.AccountRepository
 	mu          sync.Mutex
 	accounts    map[int64]*Account
 	updates     map[int64][]map[string]any
-	bulkUpdates []AccountBulkUpdate
+	bulkUpdates []service.AccountBulkUpdate
+}
+
+func mergeMap(_ map[string]any, source map[string]any) map[string]any {
+	if source == nil {
+		return nil
+	}
+	clone := make(map[string]any, len(source))
+	for key, value := range source {
+		clone[key] = value
+	}
+	return clone
 }
 
 type staleDueUpstreamBillingProbeAccountRepo struct {
@@ -58,7 +70,7 @@ func (r *upstreamBillingProbeAccountRepo) Update(_ context.Context, account *Acc
 	return nil
 }
 
-func (r *upstreamBillingProbeAccountRepo) BulkUpdate(_ context.Context, ids []int64, updates AccountBulkUpdate) (int64, error) {
+func (r *upstreamBillingProbeAccountRepo) BulkUpdate(_ context.Context, ids []int64, updates service.AccountBulkUpdate) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.bulkUpdates = append(r.bulkUpdates, updates)
@@ -70,7 +82,7 @@ func (r *upstreamBillingProbeAccountRepo) GetByID(_ context.Context, id int64) (
 	defer r.mu.Unlock()
 	account := r.accounts[id]
 	if account == nil {
-		return nil, ErrAccountNotFound
+		return nil, service.ErrAccountNotFound
 	}
 	clone := *account
 	clone.Credentials = mergeMap(nil, account.Credentials)
@@ -95,7 +107,7 @@ func (r *upstreamBillingProbeAccountRepo) UpdateExtra(_ context.Context, id int6
 	defer r.mu.Unlock()
 	account := r.accounts[id]
 	if account == nil {
-		return ErrAccountNotFound
+		return service.ErrAccountNotFound
 	}
 	if account.Extra == nil {
 		account.Extra = make(map[string]any)
@@ -110,7 +122,7 @@ func (r *upstreamBillingProbeAccountRepo) UpdateExtra(_ context.Context, id int6
 	return nil
 }
 
-func (r *upstreamBillingProbeAccountRepo) UpdateUpstreamBillingProbeSnapshot(
+func (r *upstreamBillingProbeAccountRepo) PersistSnapshot(
 	_ context.Context,
 	expected *Account,
 	snapshot *UpstreamBillingProbeSnapshot,
@@ -148,7 +160,7 @@ func (r *upstreamBillingProbeAccountRepo) FindByExtraField(_ context.Context, ke
 }
 
 type upstreamBillingProbeSettingRepo struct {
-	SettingRepository
+	service.SettingRepository
 	mu     sync.Mutex
 	values map[string]string
 }
@@ -158,6 +170,55 @@ type upstreamBillingProbeHTTPStub struct {
 	active         atomic.Int64
 	maxActive      atomic.Int64
 	beforeResponse func()
+}
+
+type fakeLeaderLockCache struct {
+	mu         sync.Mutex
+	locks      map[string]string
+	acquireErr error
+}
+
+func (c *fakeLeaderLockCache) TryAcquireLeaderLock(_ context.Context, key, owner string, _ time.Duration) (bool, error) {
+	if c.acquireErr != nil {
+		return false, c.acquireErr
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.locks == nil {
+		c.locks = make(map[string]string)
+	}
+	if c.locks[key] != "" {
+		return false, nil
+	}
+	c.locks[key] = owner
+	return true, nil
+}
+func (c *fakeLeaderLockCache) ReleaseLeaderLock(_ context.Context, key, owner string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.locks[key] == owner {
+		delete(c.locks, key)
+	}
+	return nil
+}
+func (c *fakeLeaderLockCache) heldBy(key string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.locks[key]
+}
+
+type httpUpstreamRecorder struct {
+	lastReq *http.Request
+	resp    *http.Response
+	err     error
+}
+
+func (u *httpUpstreamRecorder) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	u.lastReq = req
+	return u.resp, u.err
+}
+func (u *httpUpstreamRecorder) DoWithTLS(req *http.Request, proxy string, accountID int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxy, accountID, concurrency)
 }
 
 func (u *upstreamBillingProbeHTTPStub) Do(req *http.Request, proxyURL string, accountID int64, accountConcurrency int) (*http.Response, error) {
@@ -198,7 +259,7 @@ func (r *upstreamBillingProbeSettingRepo) GetValue(_ context.Context, key string
 	defer r.mu.Unlock()
 	value, ok := r.values[key]
 	if !ok {
-		return "", ErrSettingNotFound
+		return "", service.ErrSettingNotFound
 	}
 	return value, nil
 }
@@ -213,60 +274,77 @@ func (r *upstreamBillingProbeSettingRepo) Set(_ context.Context, key, value stri
 	return nil
 }
 
+func (r *upstreamBillingProbeSettingRepo) Get(ctx context.Context) (string, error) {
+	return r.GetValue(ctx, service.SettingKeyUpstreamBillingProbeSettings)
+}
+
+func (r *upstreamBillingProbeSettingRepo) Save(ctx context.Context, value string) error {
+	return r.Set(ctx, service.SettingKeyUpstreamBillingProbeSettings, value)
+}
+
+type testSettingsStore struct {
+	repository *upstreamBillingProbeSettingRepo
+}
+
+func (s testSettingsStore) Get(ctx context.Context) (string, error) { return s.repository.Get(ctx) }
+func (s testSettingsStore) Set(ctx context.Context, value string) error {
+	return s.repository.Save(ctx, value)
+}
+
 func newUpstreamBillingProbeTestService(
-	repo AccountRepository,
-	upstream HTTPUpstream,
-	settingRepo SettingRepository,
+	repo service.AccountRepository,
+	upstream service.HTTPUpstream,
+	settingRepo *upstreamBillingProbeSettingRepo,
 ) *UpstreamBillingProbeService {
 	cfg := &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{
 		Enabled:           false,
 		AllowInsecureHTTP: true,
 	}}}
-	accountTestService := &AccountTestService{accountRepo: repo, httpUpstream: upstream, cfg: cfg}
-	return NewUpstreamBillingProbeService(repo, accountTestService, NewSettingService(settingRepo, cfg))
+	accountTestService := service.NewAccountTestService(repo, nil, nil, nil, nil, upstream, cfg, nil)
+	return NewUpstreamBillingProbeService(NewAccountAdapter(repo), NewAccountTestTransport(accountTestService), NewSettingsService(testSettingsStore{settingRepo}))
 }
 
 func TestUpstreamBillingProbeSettingsDefaultsAndValidation(t *testing.T) {
 	repo := &upstreamBillingProbeSettingRepo{}
-	settingsService := NewSettingService(repo, &config.Config{})
+	settingsService := NewSettingsService(testSettingsStore{repo})
 
-	settings, err := settingsService.GetUpstreamBillingProbeSettings(context.Background())
+	settings, err := settingsService.Get(context.Background())
 	require.NoError(t, err)
 	require.True(t, settings.Enabled)
 	require.Equal(t, 30, settings.IntervalMinutes)
 
-	err = settingsService.SetUpstreamBillingProbeSettings(context.Background(), &UpstreamBillingProbeSettings{
+	err = settingsService.Set(context.Background(), Settings{
 		Enabled:         false,
 		IntervalMinutes: 4,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "interval_minutes must be between 5 and 1440")
 
-	err = settingsService.SetUpstreamBillingProbeSettings(context.Background(), &UpstreamBillingProbeSettings{
+	err = settingsService.Set(context.Background(), Settings{
 		Enabled:         false,
 		IntervalMinutes: 60,
 	})
 	require.NoError(t, err)
-	settings, err = settingsService.GetUpstreamBillingProbeSettings(context.Background())
+	settings, err = settingsService.Get(context.Background())
 	require.NoError(t, err)
 	require.False(t, settings.Enabled)
 	require.Equal(t, 60, settings.IntervalMinutes)
 
-	repo.values[SettingKeyUpstreamBillingProbeSettings] = `{"interval_minutes":45}`
-	settings, err = settingsService.GetUpstreamBillingProbeSettings(context.Background())
+	repo.values[service.SettingKeyUpstreamBillingProbeSettings] = `{"interval_minutes":45}`
+	settings, err = settingsService.Get(context.Background())
 	require.NoError(t, err)
 	require.True(t, settings.Enabled)
 	require.Equal(t, 45, settings.IntervalMinutes)
-	repo.values[SettingKeyUpstreamBillingProbeSettings] = `{"enabled":false}`
-	settings, err = settingsService.GetUpstreamBillingProbeSettings(context.Background())
+	repo.values[service.SettingKeyUpstreamBillingProbeSettings] = `{"enabled":false}`
+	settings, err = settingsService.Get(context.Background())
 	require.NoError(t, err)
 	require.False(t, settings.Enabled)
 	require.Equal(t, 30, settings.IntervalMinutes)
 
-	repo.values[SettingKeyUpstreamBillingProbeSettings] = `{"enabled":`
-	settings, err = settingsService.GetUpstreamBillingProbeSettings(context.Background())
+	repo.values[service.SettingKeyUpstreamBillingProbeSettings] = `{"enabled":`
+	settings, err = settingsService.Get(context.Background())
 	require.ErrorContains(t, err, "parse upstream billing probe settings")
-	require.Nil(t, settings)
+	require.Empty(t, settings)
 }
 
 func TestUpstreamBillingProbeSuccessPersistsSanitizedSnapshot(t *testing.T) {
@@ -349,7 +427,7 @@ func TestUpstreamBillingProbeAdaptiveCNUsesChatProtocolBaseURL(t *testing.T) {
 		Concurrency: 1,
 		Credentials: map[string]any{
 			"api_key":      "sk-sensitive",
-			"api_protocol": APIProtocolAdaptive,
+			"api_protocol": service.APIProtocolAdaptive,
 			"base_url":     "https://legacy-relay.example/v1",
 			"api_base_urls": map[string]any{
 				APIProtocolChatCompletions: "https://chat-relay.example/v1",
@@ -805,7 +883,7 @@ func TestUpstreamBillingProbeUnsupportedBackoffDefersRunnerButNotManualProbe(t *
 	repo := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{account.ID: account}}
 	upstream := &upstreamBillingProbeHTTPStub{}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	svc := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
 	start := time.Date(2026, time.July, 26, 2, 0, 0, 0, time.UTC)
@@ -923,7 +1001,7 @@ func TestUpstreamBillingProbeRunnerIsBoundedAndManualProbeIgnoresSwitches(t *tes
 	}
 	repo := &upstreamBillingProbeAccountRepo{accounts: accounts}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	upstream := &upstreamBillingProbeHTTPStub{}
 	svc := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
@@ -933,7 +1011,7 @@ func TestUpstreamBillingProbeRunnerIsBoundedAndManualProbeIgnoresSwitches(t *tes
 	require.Equal(t, int64(20), upstream.calls.Load())
 
 	settingsRepo.mu.Lock()
-	settingsRepo.values[SettingKeyUpstreamBillingProbeSettings] = `{"enabled":false,"interval_minutes":30}`
+	settingsRepo.values[settingKey] = `{"enabled":false,"interval_minutes":30}`
 	settingsRepo.mu.Unlock()
 	require.NoError(t, svc.RunDue(context.Background()))
 	require.Equal(t, int64(20), upstream.calls.Load())
@@ -964,7 +1042,7 @@ func TestUpstreamBillingProbeRunnerRechecksEnabledAfterDueSelection(t *testing.T
 	baseRepo := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{account.ID: account}}
 	repo := &staleDueUpstreamBillingProbeAccountRepo{upstreamBillingProbeAccountRepo: baseRepo, due: []Account{staleDue}}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	upstream := &upstreamBillingProbeHTTPStub{}
 	svc := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
@@ -978,12 +1056,12 @@ func TestUpstreamBillingProbeNeverDowngradesMissingConfiguredProxyToDirect(t *te
 	proxyID := int64(7)
 	for _, tc := range []struct {
 		name       string
-		proxy      *Proxy
+		proxy      *service.Proxy
 		wantReason string
 		wantErr    error
 	}{
 		{name: "missing hydrated proxy", wantReason: "proxy_unavailable"},
-		{name: "mismatched hydrated proxy", proxy: &Proxy{ID: 8, Protocol: "http", Host: "127.0.0.1", Port: 8080}, wantErr: ErrUpstreamBillingProbeIdentityChanged},
+		{name: "mismatched hydrated proxy", proxy: &service.Proxy{ID: 8, Protocol: "http", Host: "127.0.0.1", Port: 8080}, wantErr: ErrUpstreamBillingProbeIdentityChanged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			account := &Account{
@@ -1033,12 +1111,12 @@ func TestUpstreamBillingProbeRunnerOnlyScansOnLeader(t *testing.T) {
 	lockKey := upstreamBillingProbeLeaderLockKeyAt(time.Now())
 	peer := newUpstreamBillingProbeTestService(repo, upstream, &upstreamBillingProbeSettingRepo{})
 	peer.instanceID = "peer"
-	peer.SetLeaderLock(cache, nil)
+	peer.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 	_, acquired, err := peer.tryAcquireLeaderLock(context.Background(), lockKey)
 	require.NoError(t, err)
 	require.True(t, acquired)
 	svc := newUpstreamBillingProbeTestService(repo, upstream, &upstreamBillingProbeSettingRepo{})
-	svc.SetLeaderLock(cache, nil)
+	svc.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 
 	require.NoError(t, svc.RunDue(context.Background()))
 	require.Zero(t, upstream.calls.Load())
@@ -1050,7 +1128,7 @@ func TestUpstreamBillingProbeRunnerOnlyScansOnLeader(t *testing.T) {
 
 func TestUpstreamBillingProbeLeaderLockFailsClosedOnCacheError(t *testing.T) {
 	svc := newUpstreamBillingProbeTestService(&upstreamBillingProbeAccountRepo{}, &upstreamBillingProbeHTTPStub{}, &upstreamBillingProbeSettingRepo{})
-	svc.SetLeaderLock(&fakeLeaderLockCache{acquireErr: context.DeadlineExceeded}, nil)
+	svc.SetLeaderLock(NewLeaderLockAdapter(&fakeLeaderLockCache{acquireErr: context.DeadlineExceeded}, nil))
 
 	release, acquired, err := svc.tryAcquireLeaderLock(context.Background(), upstreamBillingProbeLeaderLockKeyAt(time.Now()))
 
@@ -1063,8 +1141,8 @@ func TestUpstreamBillingProbeLeaderLockUsesCadenceBuckets(t *testing.T) {
 	cache := &fakeLeaderLockCache{}
 	first := newUpstreamBillingProbeTestService(&upstreamBillingProbeAccountRepo{}, &upstreamBillingProbeHTTPStub{}, &upstreamBillingProbeSettingRepo{})
 	second := newUpstreamBillingProbeTestService(&upstreamBillingProbeAccountRepo{}, &upstreamBillingProbeHTTPStub{}, &upstreamBillingProbeSettingRepo{})
-	first.SetLeaderLock(cache, nil)
-	second.SetLeaderLock(cache, nil)
+	first.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
+	second.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 	beforeBoundary := time.Unix(59, 0)
 	afterBoundary := beforeBoundary.Add(time.Second)
 
@@ -1090,7 +1168,7 @@ func TestUpstreamBillingProbeFiveInstancesRunOneConcurrentBatch(t *testing.T) {
 	}
 	repo := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{account.ID: account}}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	cache := &fakeLeaderLockCache{}
 	entered := make(chan struct{})
@@ -1105,7 +1183,7 @@ func TestUpstreamBillingProbeFiveInstancesRunOneConcurrentBatch(t *testing.T) {
 	results := make(chan error, 5)
 	for range 5 {
 		svc := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
-		svc.SetLeaderLock(cache, nil)
+		svc.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 		go func() {
 			<-start
 			results <- svc.RunDue(context.Background())
@@ -1146,7 +1224,7 @@ func TestUpstreamBillingProbeManualBatchesShareConcurrencyLimit(t *testing.T) {
 	}
 	repo := &upstreamBillingProbeAccountRepo{accounts: accounts}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	entered := make(chan struct{}, len(accounts))
 	unblock := make(chan struct{})
@@ -1283,12 +1361,12 @@ func TestUpstreamBillingProbeLeaderLockCoversStaggeredInstancesInCadenceWindow(t
 	}
 	repo := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{41: account(41)}}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
-		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
+		settingKey: `{"enabled":true,"interval_minutes":30}`,
 	}}
 	cache := &fakeLeaderLockCache{}
 	upstream := &upstreamBillingProbeHTTPStub{}
 	first := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
-	first.SetLeaderLock(cache, nil)
+	first.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 
 	require.NoError(t, first.RunDue(context.Background()))
 	require.Equal(t, int64(1), upstream.calls.Load())
@@ -1298,7 +1376,7 @@ func TestUpstreamBillingProbeLeaderLockCoversStaggeredInstancesInCadenceWindow(t
 	repo.accounts[42] = account(42)
 	repo.mu.Unlock()
 	staggered := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
-	staggered.SetLeaderLock(cache, nil)
+	staggered.SetLeaderLock(NewLeaderLockAdapter(cache, nil))
 	require.NoError(t, staggered.RunDue(context.Background()))
 	require.Equal(t, int64(1), upstream.calls.Load(), "a staggered instance must not start a second batch inside the cadence window")
 }

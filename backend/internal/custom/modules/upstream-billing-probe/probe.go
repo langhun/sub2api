@@ -1,9 +1,8 @@
-package service
+package upstreambillingprobe
 
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,12 +20,77 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 )
+
+type Account = service.Account
+
+const (
+	AccountTypeAPIKey          = service.AccountTypeAPIKey
+	AccountTypeOAuth           = service.AccountTypeOAuth
+	AccountTypeBedrock         = service.AccountTypeBedrock
+	PlatformAnthropic          = service.PlatformAnthropic
+	PlatformGemini             = service.PlatformGemini
+	PlatformAntigravity        = service.PlatformAntigravity
+	PlatformGrok               = service.PlatformGrok
+	PlatformKimi               = service.PlatformKimi
+	PlatformZhipu              = service.PlatformZhipu
+	PlatformDeepseek           = service.PlatformDeepseek
+	PlatformMiniMax            = service.PlatformMiniMax
+	PlatformOpenCodeGo         = service.PlatformOpenCodeGo
+	PlatformTypeSafe           = service.PlatformTypeSafe
+	StatusActive               = service.StatusActive
+	PlatformOpenAI             = service.PlatformOpenAI
+	APIProtocolChatCompletions = service.APIProtocolChatCompletions
+	HTTPUpstreamProfileDefault = service.HTTPUpstreamProfileDefault
+	HTTPUpstreamProfileOpenAI  = service.HTTPUpstreamProfileOpenAI
+)
+
+func resolveAccountExtraNumber(extra map[string]any, keys ...string) (float64, bool) {
+	for _, key := range keys {
+		value, ok := extra[key]
+		if !ok || value == nil {
+			continue
+		}
+		switch v := value.(type) {
+		case float64:
+			return v, true
+		case float32:
+			return float64(v), true
+		case int:
+			return float64(v), true
+		case int64:
+			return float64(v), true
+		case json.Number:
+			parsed, err := v.Float64()
+			if err == nil {
+				return parsed, true
+			}
+		case string:
+			parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			if err == nil {
+				return parsed, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func parseMinutes(value string) (int, bool) {
+	parsed, err := time.Parse("15:04", strings.TrimSpace(value))
+	if err != nil {
+		return 0, false
+	}
+	return parsed.Hour()*60 + parsed.Minute(), true
+}
+
+func HTTPUpstreamRedirectsDisabled(ctx context.Context) bool {
+	return service.HTTPUpstreamRedirectsDisabled(ctx)
+}
 
 const (
 	// These values live in accounts.extra so PR2 does not require a schema migration.
@@ -97,9 +161,27 @@ const (
 )
 
 // UpstreamBillingProbeSettings controls the periodic probe runner.
-type UpstreamBillingProbeSettings struct {
-	Enabled         bool `json:"enabled"`
-	IntervalMinutes int  `json:"interval_minutes"`
+type UpstreamBillingProbeSettings = Settings
+
+type ProbeTransport interface {
+	ValidateBaseURL(string) (string, error)
+	DoWithTLS(*http.Request, string, int64, int, *tlsfingerprint.Profile) (*http.Response, error)
+	ResolveTLSProfile(*Account) *tlsfingerprint.Profile
+}
+
+type AccountRepository interface {
+	GetByID(context.Context, int64) (*Account, error)
+	UpdateExtra(context.Context, int64, map[string]any) error
+	FindByExtraField(context.Context, string, any) ([]Account, error)
+}
+
+type SettingsPort interface {
+	Get(context.Context) (Settings, error)
+	Set(context.Context, Settings) error
+}
+
+type LeaderLock interface {
+	Acquire(context.Context, string, string, time.Duration) (func(), bool, error)
 }
 
 // UpstreamBillingProbeSnapshot is persisted in accounts.extra. Data is kept as
@@ -176,54 +258,6 @@ type upstreamBillingProbeResponse struct {
 }
 
 // GetUpstreamBillingProbeSettings returns defaults when the setting is absent.
-func (s *SettingService) GetUpstreamBillingProbeSettings(ctx context.Context) (*UpstreamBillingProbeSettings, error) {
-	defaults := defaultUpstreamBillingProbeSettings()
-	if s == nil || s.settingRepo == nil {
-		return defaults, nil
-	}
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyUpstreamBillingProbeSettings)
-	if err != nil {
-		if errors.Is(err, ErrSettingNotFound) {
-			return defaults, nil
-		}
-		return nil, fmt.Errorf("get upstream billing probe settings: %w", err)
-	}
-	if strings.TrimSpace(value) == "" {
-		return defaults, nil
-	}
-	settings := *defaults
-	if err := json.Unmarshal([]byte(value), &settings); err != nil {
-		return nil, fmt.Errorf("parse upstream billing probe settings: %w", err)
-	}
-	if settings.IntervalMinutes == 0 {
-		settings.IntervalMinutes = defaults.IntervalMinutes
-	}
-	normalizeUpstreamBillingProbeSettings(&settings)
-	return &settings, nil
-}
-
-// SetUpstreamBillingProbeSettings validates and persists the runner settings.
-func (s *SettingService) SetUpstreamBillingProbeSettings(ctx context.Context, settings *UpstreamBillingProbeSettings) error {
-	if s == nil || s.settingRepo == nil {
-		return fmt.Errorf("setting repository is unavailable")
-	}
-	if settings == nil {
-		return infraerrors.BadRequest("INVALID_UPSTREAM_BILLING_PROBE_SETTINGS", "settings cannot be nil")
-	}
-	if settings.IntervalMinutes < upstreamBillingProbeMinIntervalMinutes || settings.IntervalMinutes > upstreamBillingProbeMaxIntervalMinutes {
-		return infraerrors.BadRequest(
-			"INVALID_UPSTREAM_BILLING_PROBE_INTERVAL",
-			fmt.Sprintf("interval_minutes must be between %d and %d", upstreamBillingProbeMinIntervalMinutes, upstreamBillingProbeMaxIntervalMinutes),
-		)
-	}
-	normalizeUpstreamBillingProbeSettings(settings)
-	data, err := json.Marshal(settings)
-	if err != nil {
-		return fmt.Errorf("marshal upstream billing probe settings: %w", err)
-	}
-	return s.settingRepo.Set(ctx, SettingKeyUpstreamBillingProbeSettings, string(data))
-}
-
 func defaultUpstreamBillingProbeSettings() *UpstreamBillingProbeSettings {
 	return &UpstreamBillingProbeSettings{Enabled: true, IntervalMinutes: upstreamBillingProbeDefaultIntervalMinutes}
 }
@@ -239,9 +273,9 @@ func normalizeUpstreamBillingProbeSettings(settings *UpstreamBillingProbeSetting
 
 // UpstreamBillingProbeService discovers a remote Sub2API billing snapshot.
 type UpstreamBillingProbeService struct {
-	accountRepo        AccountRepository
-	accountTestService *AccountTestService
-	settingService     *SettingService
+	accountRepo    AccountRepository
+	transport      ProbeTransport
+	settingService SettingsPort
 
 	parentCtx    context.Context
 	parentCancel context.CancelFunc
@@ -253,13 +287,12 @@ type UpstreamBillingProbeService struct {
 	probeGroup   singleflight.Group
 	probeSlots   chan struct{}
 	now          func() time.Time
-	lockCache    LeaderLockCache
-	db           *sql.DB
+	leaderLock   LeaderLock
 	instanceID   string
 }
 
 type upstreamBillingProbeSnapshotWriter interface {
-	UpdateUpstreamBillingProbeSnapshot(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64) error
+	PersistSnapshot(context.Context, *Account, *UpstreamBillingProbeSnapshot, *float64) error
 }
 
 type upstreamBillingProbeDueAccountLister interface {
@@ -268,44 +301,30 @@ type upstreamBillingProbeDueAccountLister interface {
 
 func NewUpstreamBillingProbeService(
 	accountRepo AccountRepository,
-	accountTestService *AccountTestService,
-	settingService *SettingService,
+	transport ProbeTransport,
+	settingService SettingsPort,
 ) *UpstreamBillingProbeService {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &UpstreamBillingProbeService{
-		accountRepo:        accountRepo,
-		accountTestService: accountTestService,
-		settingService:     settingService,
-		parentCtx:          ctx,
-		parentCancel:       cancel,
-		probeSlots:         make(chan struct{}, upstreamBillingProbeConcurrency),
-		now:                time.Now,
-		instanceID:         uuid.NewString(),
+		accountRepo:    accountRepo,
+		transport:      transport,
+		settingService: settingService,
+		parentCtx:      ctx,
+		parentCancel:   cancel,
+		probeSlots:     make(chan struct{}, upstreamBillingProbeConcurrency),
+		now:            time.Now,
+		instanceID:     uuid.NewString(),
 	}
 }
 
-func (s *UpstreamBillingProbeService) SetLeaderLock(lockCache LeaderLockCache, db *sql.DB) {
+func (s *UpstreamBillingProbeService) SetLeaderLock(lock LeaderLock) {
 	if s == nil {
 		return
 	}
-	s.lockCache = lockCache
-	s.db = db
+	s.leaderLock = lock
 }
 
 // ProvideUpstreamBillingProbeService starts the process-wide periodic runner.
-func ProvideUpstreamBillingProbeService(
-	accountRepo AccountRepository,
-	accountTestService *AccountTestService,
-	settingService *SettingService,
-	lockCache LeaderLockCache,
-	db *sql.DB,
-) *UpstreamBillingProbeService {
-	svc := NewUpstreamBillingProbeService(accountRepo, accountTestService, settingService)
-	svc.SetLeaderLock(lockCache, db)
-	svc.Start()
-	return svc
-}
-
 func (s *UpstreamBillingProbeService) Start() {
 	if s == nil {
 		return
@@ -347,7 +366,7 @@ func (s *UpstreamBillingProbeService) runLoop() {
 			return
 		case <-ticker.C:
 			if err := s.RunDue(s.parentCtx); err != nil {
-				logger.LegacyPrintf("service.upstream_billing_probe", "run_due_failed: err=%v", err)
+				slog.Error("upstream billing probe run failed", "error", err)
 			}
 		}
 	}
@@ -429,7 +448,7 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 		accountID := due[i].ID
 		group.Go(func() error {
 			if _, probeErr := s.probeScheduledAccount(ctx, accountID, settings.IntervalMinutes); probeErr != nil {
-				logger.LegacyPrintf("service.upstream_billing_probe", "probe_due_failed: account_id=%d err=%v", accountID, probeErr)
+				slog.Error("upstream billing probe failed", "account_id", accountID, "error", probeErr)
 			}
 			return nil
 		})
@@ -450,7 +469,11 @@ func (s *UpstreamBillingProbeService) getSettings(ctx context.Context) (*Upstrea
 	if s.settingService == nil {
 		return defaultUpstreamBillingProbeSettings(), nil
 	}
-	return s.settingService.GetUpstreamBillingProbeSettings(ctx)
+	settings, err := s.settingService.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &settings, nil
 }
 
 func (s *UpstreamBillingProbeService) GetSettings(ctx context.Context) (*UpstreamBillingProbeSettings, error) {
@@ -461,7 +484,7 @@ func (s *UpstreamBillingProbeService) UpdateSettings(ctx context.Context, settin
 	if s == nil || s.settingService == nil {
 		return ErrUpstreamBillingProbeUnavailable
 	}
-	return s.settingService.SetUpstreamBillingProbeSettings(ctx, settings)
+	return s.settingService.Set(ctx, *settings)
 }
 
 // ProbeAccount performs one manual or scheduled probe. Manual calls ignore both switches.
@@ -568,24 +591,17 @@ func upstreamBillingProbeLeaderLockKeyAt(now time.Time) string {
 func (s *UpstreamBillingProbeService) tryAcquireLeaderLock(ctx context.Context, key string) (func(), bool, error) {
 	lockCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if s.lockCache != nil {
-		acquired, err := s.lockCache.TryAcquireLeaderLock(lockCtx, key, s.instanceID, upstreamBillingProbeLeaderLockTTL)
-		if err != nil {
-			return nil, false, err
-		}
-		if !acquired {
-			return nil, false, nil
-		}
-		return func() {
-			releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer releaseCancel()
-			_ = s.lockCache.ReleaseLeaderLock(releaseCtx, key, s.instanceID)
-		}, true, nil
+	if s.leaderLock == nil {
+		return func() {}, true, nil
 	}
-	if s.db != nil {
-		return tryAcquireDBAdvisoryLockWithError(lockCtx, s.db, hashAdvisoryLockID(key))
+	release, acquired, err := s.leaderLock.Acquire(lockCtx, key, s.instanceID, upstreamBillingProbeLeaderLockTTL)
+	if err != nil {
+		return nil, false, err
 	}
-	return func() {}, true, nil
+	if !acquired {
+		return nil, false, nil
+	}
+	return release, true, nil
 }
 
 func releaseUpstreamBillingProbeLeaderLock(release func(), releaseAt time.Time) {
@@ -617,7 +633,7 @@ func (s *UpstreamBillingProbeService) SetAccountEnabled(ctx context.Context, acc
 
 func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, account *Account, intervalMinutes int) (*UpstreamBillingProbeSnapshot, error) {
 	now := s.currentTime().UTC()
-	if s.accountTestService == nil || s.accountTestService.httpUpstream == nil {
+	if s.transport == nil {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "transport_unavailable", 0)
 	}
 	// 平台放宽后取数直读 credentials：所有 API-key 平台的密钥与自定义上游
@@ -642,7 +658,7 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 		// 拿账号 Key 周期性请求官方域的不存在路径。
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "unsupported", 0)
 	}
-	normalizedBaseURL, err := s.accountTestService.validateUpstreamBaseURL(baseURL)
+	normalizedBaseURL, err := s.transport.ValidateBaseURL(baseURL)
 	if err != nil {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "invalid_base_url", 0)
 	}
@@ -656,7 +672,7 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 		}
 		proxyURL = account.Proxy.URL()
 	}
-	probeURL := buildOpenAIEndpointURL(normalizedBaseURL, "/v1/sub2api/billing")
+	probeURL := probeEndpointURL(normalizedBaseURL, "/v1/sub2api/billing")
 	probeCtx, cancel := context.WithTimeout(ctx, upstreamBillingProbeRequestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, probeURL, bytes.NewReader(nil))
@@ -668,16 +684,13 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	if account.Platform == PlatformOpenAI {
 		profile = HTTPUpstreamProfileOpenAI
 	}
-	reqCtx := WithHTTPUpstreamProfile(req.Context(), profile)
-	req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(reqCtx))
+	reqCtx := service.WithHTTPUpstreamProfile(req.Context(), profile)
+	req = req.WithContext(service.WithHTTPUpstreamRedirectsDisabled(reqCtx))
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	account.ApplyHeaderOverrides(req.Header)
-	var tlsProfile *tlsfingerprint.Profile
-	if s.accountTestService.tlsFPProfileService != nil {
-		tlsProfile = s.accountTestService.tlsFPProfileService.ResolveTLSProfile(account)
-	}
-	resp, err := s.accountTestService.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, tlsProfile)
+	tlsProfile := s.transport.ResolveTLSProfile(account)
+	resp, err := s.transport.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, tlsProfile)
 	if err != nil {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "request_failed", 0)
 	}
@@ -799,7 +812,60 @@ func (s *UpstreamBillingProbeService) updateSnapshot(
 	if !ok {
 		return ErrUpstreamBillingProbeUnavailable
 	}
-	return writer.UpdateUpstreamBillingProbeSnapshot(ctx, account, snapshot, rateMultiplier)
+	return writer.PersistSnapshot(ctx, account, snapshot, rateMultiplier)
+}
+
+func probeEndpointURL(base, endpoint string) string {
+	normalized := strings.TrimSpace(base)
+	endpoint = "/" + strings.TrimLeft(strings.TrimSpace(endpoint), "/")
+	relative := strings.TrimPrefix(endpoint, "/v1")
+	parsed, err := url.Parse(base)
+	if err != nil {
+		return strings.TrimRight(normalized, "/") + endpoint
+	}
+	path := strings.TrimRight(parsed.Path, "/")
+	if !strings.HasSuffix(path, endpoint) && !strings.HasSuffix(path, relative) {
+		if probeBaseURLHasVersionSuffix(path) {
+			path += relative
+		} else {
+			path += endpoint
+		}
+	}
+	parsed.Path = path
+	parsed.RawPath = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+func probeBaseURLHasVersionSuffix(path string) bool {
+	path = strings.TrimRight(strings.TrimSpace(path), "/")
+	if path == "" {
+		return false
+	}
+	segment := path[strings.LastIndex(path, "/")+1:]
+	segment = strings.ToLower(strings.TrimSpace(segment))
+	if len(segment) < 2 || segment[0] != 'v' || segment[1] < '0' || segment[1] > '9' {
+		return false
+	}
+	i := 1
+	for i < len(segment) && segment[i] >= '0' && segment[i] <= '9' {
+		i++
+	}
+	if i == len(segment) {
+		return true
+	}
+	if segment[i] == '.' {
+		i++
+		if i == len(segment) || segment[i] < '0' || segment[i] > '9' {
+			return false
+		}
+		for i < len(segment) && segment[i] >= '0' && segment[i] <= '9' {
+			i++
+		}
+		return i == len(segment)
+	}
+	suffix := segment[i:]
+	return strings.HasPrefix(suffix, "alpha") || strings.HasPrefix(suffix, "beta") || strings.HasPrefix(suffix, "preview")
 }
 
 func parseUpstreamBillingProbeResponse(body []byte) (map[string]any, error) {

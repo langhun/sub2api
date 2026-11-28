@@ -18,6 +18,17 @@ type LeaderLockCache interface {
 	ReleaseLeaderLock(ctx context.Context, key, owner string) error
 }
 
+// AcquireSingletonLeaderLock exposes the generic distributed-lock adapter to
+// custom modules without moving module-specific scheduling decisions here.
+func AcquireSingletonLeaderLock(ctx context.Context, cache LeaderLockCache, db *sql.DB, key, owner string, ttl time.Duration) (func(), bool) {
+	return tryAcquireSingletonLeaderLock(ctx, cache, db, key, owner, ttl)
+}
+
+// AcquireDBAdvisoryLock exposes the generic Postgres lock fallback to modules.
+func AcquireDBAdvisoryLock(ctx context.Context, db *sql.DB, key string) (func(), bool, error) {
+	return tryAcquireDBAdvisoryLockWithError(ctx, db, hashAdvisoryLockID(key))
+}
+
 // tryAcquireSingletonLeaderLock provides best-effort single-flight execution of a
 // periodic background job across multiple instances. It prefers the Redis-backed
 // LeaderLockCache and falls back to a Postgres advisory lock when the cache is

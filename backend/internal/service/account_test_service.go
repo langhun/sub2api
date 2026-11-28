@@ -31,6 +31,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"github.com/gin-gonic/gin"
@@ -175,6 +176,33 @@ func (s *AccountTestService) SetOpenAIGatewayService(gateway *OpenAIGatewayServi
 	if s != nil {
 		s.openaiGatewayService = gateway
 	}
+}
+
+// ValidateRemoteBaseURL exposes the shared URL security policy to custom
+// modules without exposing AccountTestService internals.
+func (s *AccountTestService) ValidateRemoteBaseURL(raw string) (string, error) {
+	if s == nil {
+		return "", errors.New("account test service is unavailable")
+	}
+	return s.validateUpstreamBaseURL(raw)
+}
+
+// DispatchHTTPWithTLS is the generic proxy/TLS-aware transport seam used by
+// modules that construct their own HTTP protocol request.
+func (s *AccountTestService) DispatchHTTPWithTLS(req *http.Request, proxyURL string, accountID int64, concurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
+	if s == nil || s.httpUpstream == nil {
+		return nil, errors.New("upstream HTTP transport is unavailable")
+	}
+	return s.httpUpstream.DoWithTLS(req, proxyURL, accountID, concurrency, profile)
+}
+
+// ResolveAccountTLSProfile resolves the configured fingerprint through the
+// shared security service; callers do not receive access to service fields.
+func (s *AccountTestService) ResolveAccountTLSProfile(account *Account) *tlsfingerprint.Profile {
+	if s == nil || s.tlsFPProfileService == nil {
+		return nil
+	}
+	return s.tlsFPProfileService.ResolveTLSProfile(account)
 }
 
 // FetchOpenAIAccountModels uses the shared cached discovery path for the test picker.

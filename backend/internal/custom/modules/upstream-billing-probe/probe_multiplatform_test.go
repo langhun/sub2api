@@ -1,4 +1,4 @@
-package service
+package upstreambillingprobe
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
@@ -111,7 +112,7 @@ func TestUpstreamBillingProbeGrokAccountPersistsSnapshot(t *testing.T) {
 	require.Equal(t, "https://relay.example/v1/sub2api/billing", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer sk-grok-relay", upstream.lastReq.Header.Get("Authorization"))
 	// 非 OpenAI 平台探测使用默认传输画像。
-	require.Equal(t, HTTPUpstreamProfileDefault, HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
+	require.Equal(t, HTTPUpstreamProfileDefault, service.HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
 
 	persisted := decodeUpstreamBillingProbeSnapshot(account.Extra)
 	require.NotNil(t, persisted)
@@ -257,7 +258,7 @@ func TestUpstreamBillingProbeOpenAIDefaultBaseURLPreserved(t *testing.T) {
 	_, err := svc.ProbeAccount(context.Background(), account.ID)
 	require.NoError(t, err)
 	require.Equal(t, "https://api.openai.com/v1/sub2api/billing", upstream.lastReq.URL.String())
-	require.Equal(t, HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
+	require.Equal(t, HTTPUpstreamProfileOpenAI, service.HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
 }
 
 func TestUpstreamBillingProbeSetAccountEnabledAcceptsGrokAPIKey(t *testing.T) {
@@ -280,17 +281,4 @@ func TestUpstreamBillingProbeSetAccountEnabledAcceptsGrokAPIKey(t *testing.T) {
 
 	err := svc.SetAccountEnabled(context.Background(), grokOAuth.ID, true)
 	require.ErrorIs(t, err, ErrUpstreamBillingProbeAccountInvalid)
-}
-
-func TestBuildAccountForCreateAcceptsTypeSafeAPIKeyWithProbeEnabled(t *testing.T) {
-	enabled := true
-	account, err := buildAccountForCreate(&CreateAccountInput{
-		Name:         "typesafe",
-		Platform:     PlatformTypeSafe,
-		Type:         AccountTypeAPIKey,
-		Credentials:  map[string]any{"api_key": "ts-key", "base_url": "https://api.typesafe.ai"},
-		ProbeEnabled: &enabled,
-	}, map[string]any{})
-	require.NoError(t, err)
-	require.Equal(t, true, account.Extra[UpstreamBillingProbeEnabledExtraKey])
 }

@@ -36,6 +36,7 @@ func ProvideRuntime(
 	channelMonitorV2Service *service.ChannelMonitorV2Service,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	settingService *service.SettingService,
+	accountTestService *service.AccountTestService,
 	redisClient *redis.Client,
 	cfg *config.Config,
 ) (*Runtime, error) {
@@ -60,6 +61,7 @@ func ProvideRuntime(
 		channelMonitorV2Service,
 		channelMonitorRunner,
 		settingService,
+		accountTestService,
 		redisClient,
 		cfg,
 	)
@@ -86,6 +88,9 @@ func (r *Runtime) Start() {
 	if r.ActivityRewards != nil {
 		r.ActivityRewards.Start(context.Background())
 	}
+	if r.UpstreamBillingProbe != nil {
+		r.UpstreamBillingProbe.Start()
+	}
 }
 
 // Stop waits for every module-owned background worker to finish.
@@ -95,6 +100,9 @@ func (r *Runtime) Stop() {
 	}
 	if r.ActivityRewards != nil {
 		r.ActivityRewards.Stop()
+	}
+	if r.UpstreamBillingProbe != nil {
+		r.UpstreamBillingProbe.Stop()
 	}
 	if r.ActivityRedPacket != nil {
 		r.ActivityRedPacket.Stop()

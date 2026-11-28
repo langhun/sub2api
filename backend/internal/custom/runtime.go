@@ -26,6 +26,7 @@ import (
 	smartrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/smart-routing"
 	supportcontacts "github.com/Wei-Shaw/sub2api/internal/custom/modules/support-contacts"
 	supporttickets "github.com/Wei-Shaw/sub2api/internal/custom/modules/support-tickets"
+	upstreambillingprobe "github.com/Wei-Shaw/sub2api/internal/custom/modules/upstream-billing-probe"
 	upstreamfinance "github.com/Wei-Shaw/sub2api/internal/custom/modules/upstream-finance"
 	xznoauthinvoice "github.com/Wei-Shaw/sub2api/internal/custom/modules/xznoauth-invoice"
 	"github.com/Wei-Shaw/sub2api/internal/custom/platform"
@@ -62,6 +63,7 @@ type Runtime struct {
 	ChannelMonitorV2ActiveProbes *channelmonitorv2activeprobes.Module
 	XZNOAuthInvoice              *xznoauthinvoice.Module
 	UpstreamFinance              *upstreamfinance.Module
+	UpstreamBillingProbe         *upstreambillingprobe.Module
 	UsageQuerySettings           UsageQuerySettings
 }
 
@@ -87,6 +89,7 @@ func NewRuntime(
 	channelMonitorV2Service *service.ChannelMonitorV2Service,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	settingService *service.SettingService,
+	accountTestService *service.AccountTestService,
 	redisClient *redis.Client,
 	cfg *config.Config,
 ) (*Runtime, error) {
@@ -195,6 +198,12 @@ func NewRuntime(
 	// legacy module available for historical data inspection/migration, but do
 	// not install it as an order extension or bonuses would be applied twice.
 	channelMonitorV2ActiveProbes := channelmonitorv2activeprobes.NewModule(db, customSettingsRegistry, channelMonitorRunner, settingService)
+	probeService := upstreambillingprobe.NewUpstreamBillingProbeService(
+		upstreambillingprobe.NewAccountAdapter(accountRepo),
+		upstreambillingprobe.NewAccountTestTransport(accountTestService),
+		upstreambillingprobe.NewSettingsAdapter(settingService),
+	)
+	probeService.SetLeaderLock(upstreambillingprobe.NewLeaderLockAdapter(leaderLocks, db))
 	if channelMonitorService != nil {
 		channelMonitorService.SetCheckExtension(channelMonitorV2ActiveProbes)
 	}
@@ -219,6 +228,7 @@ func NewRuntime(
 		ChannelMonitorV2ActiveProbes: channelMonitorV2ActiveProbes,
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
 		UpstreamFinance:              upstreamfinance.NewModule(accountRepo, financeURLPolicy(cfg)),
+		UpstreamBillingProbe:         upstreambillingprobe.NewModule(probeService, adminService),
 		UsageQuerySettings:           customSettingsRegistry,
 	}, nil
 }
