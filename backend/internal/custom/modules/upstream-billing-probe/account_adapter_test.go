@@ -56,6 +56,97 @@ type rotatingAccountAdapterRepositoryStub struct {
 	calls    []int64
 }
 
+type hydrationAccountAdapterRepositoryStub struct {
+	service.AccountRepository
+	t        *testing.T
+	mu       sync.Mutex
+	calls    []int64
+	hydrate  func(afterID int64) []service.Account
+	pageSize int
+}
+
+func (r *hydrationAccountAdapterRepositoryStub) ListByExtraFieldPage(
+	_ context.Context,
+	key string,
+	value any,
+	afterID int64,
+	limit int,
+) (*service.AccountExtraFieldPage, error) {
+	require.Equal(r.t, UpstreamBillingProbeEnabledExtraKey, key)
+	require.Equal(r.t, true, value)
+	require.LessOrEqual(r.t, limit, r.pageSize)
+	require.Positive(r.t, limit)
+	r.mu.Lock()
+	r.calls = append(r.calls, afterID)
+	r.mu.Unlock()
+	return &service.AccountExtraFieldPage{
+		Accounts:    r.hydrate(afterID),
+		NextAfterID: afterID + int64(limit),
+		HasMore:     true,
+	}, nil
+}
+
+func (r *hydrationAccountAdapterRepositoryStub) snapshotCalls() []int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]int64(nil), r.calls...)
+}
+
+func probeAccountAt(id int64) service.Account {
+	return service.Account{
+		ID: id, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Status: service.StatusActive,
+		Extra:  map[string]any{UpstreamBillingProbeEnabledExtraKey: true},
+	}
+}
+
+func TestAccountAdapterListDueContinuesAfterEmptyHydratedPage(t *testing.T) {
+	repository := &hydrationAccountAdapterRepositoryStub{
+		t:        t,
+		pageSize: upstreamBillingProbeListDuePageSize,
+		hydrate: func(afterID int64) []service.Account {
+			if afterID == 256 {
+				return []service.Account{probeAccountAt(257)}
+			}
+			return nil
+		},
+	}
+	adapter := NewAccountAdapter(repository)
+
+	due, err := adapter.ListDue(context.Background(), time.Now(), UpstreamBillingProbeMaxBatchSize)
+	require.NoError(t, err)
+	require.Equal(t, []int64{257}, accountIDs(due))
+	require.Equal(t, []int64{0, 256, 512, 768}, repository.snapshotCalls())
+
+	_, err = adapter.ListDue(context.Background(), time.Now(), UpstreamBillingProbeMaxBatchSize)
+	require.NoError(t, err)
+	calls := repository.snapshotCalls()
+	require.Len(t, calls, 8)
+	require.Equal(t, int64(1024), calls[4], "the next call must continue from the raw-page cursor, including empty hydration pages")
+}
+
+func TestAccountAdapterListDueBoundsSparseHydrationByRawPageRequests(t *testing.T) {
+	repository := &hydrationAccountAdapterRepositoryStub{
+		t:        t,
+		pageSize: upstreamBillingProbeListDuePageSize,
+		hydrate: func(afterID int64) []service.Account {
+			return []service.Account{probeAccountAt(afterID + 1)}
+		},
+	}
+	adapter := NewAccountAdapter(repository)
+
+	due, err := adapter.ListDue(context.Background(), time.Now(), 1)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, []int64{0, 256, 512, 768}, repository.snapshotCalls())
+
+	_, err = adapter.ListDue(context.Background(), time.Now(), 1)
+	require.NoError(t, err)
+	calls := repository.snapshotCalls()
+	require.Len(t, calls, 8, "hydrated rows must not expand the raw-row scan budget")
+	require.Equal(t, int64(1024), calls[4], "cursor must advance by raw repository pages, not the last hydrated account ID")
+}
+
 func (r *rotatingAccountAdapterRepositoryStub) ListByExtraFieldPage(
 	_ context.Context,
 	key string,
@@ -84,6 +175,14 @@ func (r *rotatingAccountAdapterRepositoryStub) ListByExtraFieldPage(
 	page.NextAfterID = end
 	page.HasMore = end < r.total
 	return page, nil
+}
+
+func accountIDs(accounts []Account) []int64 {
+	ids := make([]int64, len(accounts))
+	for i := range accounts {
+		ids[i] = accounts[i].ID
+	}
+	return ids
 }
 
 func TestAccountAdapterListDueBoundsScanAndRotatesFairly(t *testing.T) {

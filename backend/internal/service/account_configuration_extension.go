@@ -44,7 +44,10 @@ func currentAccountConfigurationExtension() AccountConfigurationExtension {
 	return accountConfigurationExtensionRegistry.extension
 }
 
-func sanitizeAccountConfigurationExtra(updates map[string]any) {
+// SanitizeAccountConfigurationExtra removes managed keys from an untrusted
+// account Extra payload before a request adapter adds explicitly supported
+// compatibility fields.
+func SanitizeAccountConfigurationExtra(updates map[string]any) {
 	if sanitize := currentAccountConfigurationExtension().SanitizeExtra; sanitize != nil {
 		sanitize(updates)
 	}

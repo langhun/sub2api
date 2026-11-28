@@ -20,7 +20,7 @@ func TestUpstreamBillingProbeAccountExtensionCreateCleansManagedExtraAndEnablesO
 			service.UpstreamBillingProbeExtraKey:           map[string]any{"status": "stale"},
 		},
 	}
-	err := extension.Create(&service.CreateAccountInput{ProbeEnabled: &enabled}, account)
+	err := extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, account)
 	require.NoError(t, err)
 	require.Equal(t, "kept", account.Extra["custom"])
 	require.True(t, account.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
@@ -31,12 +31,12 @@ func TestUpstreamBillingProbeAccountExtensionCreateCleansManagedExtraAndEnablesO
 		Platform: service.PlatformTypeSafe,
 		Type:     service.AccountTypeAPIKey,
 	}
-	err = extension.Create(&service.CreateAccountInput{ProbeEnabled: &enabled}, typeSafe)
+	err = extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, typeSafe)
 	require.NoError(t, err)
 	require.True(t, typeSafe.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
 
 	invalid := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
-	err = extension.Create(&service.CreateAccountInput{ProbeEnabled: &enabled}, invalid)
+	err = extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, invalid)
 	require.ErrorIs(t, err, service.ErrUpstreamBillingProbeAccountInvalid)
 
 	extra := map[string]any{
@@ -75,7 +75,7 @@ func TestUpstreamBillingProbeAccountExtensionUpdatePreservesUnrelatedExtraAndInv
 	require.NotContains(t, updated.Extra, service.UpstreamBillingProbeExtraKey)
 
 	disabled := false
-	err = extension.Update(previous, &updated, &service.UpdateAccountInput{ProbeEnabled: &disabled})
+	err = extension.Update(previous, &updated, &service.UpdateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: disabled}})
 	require.NoError(t, err)
 	require.False(t, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
 	require.False(t, updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool))
@@ -102,7 +102,7 @@ func TestUpstreamBillingProbeAccountExtensionRejectsManualRateAndBulkRateSyncCon
 
 	bulk := &service.AccountBulkUpdate{}
 	err = extension.BulkUpdate([]*service.Account{account}, &service.BulkUpdateAccountsInput{
-		AccountIDs: []int64{account.ID}, ProbeEnabled: &enabled, RateMultiplier: &rate,
+		AccountIDs: []int64{account.ID}, Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}, RateMultiplier: &rate,
 	}, bulk)
 	require.Error(t, err)
 }
@@ -124,7 +124,7 @@ func TestUpstreamBillingProbeAccountExtensionBulkEnableDisableAndIdentityInvalid
 	enableUpdates := &service.AccountBulkUpdate{}
 	require.NoError(t, extension.BulkUpdate(
 		[]*service.Account{account},
-		&service.BulkUpdateAccountsInput{ProbeEnabled: &enabled},
+		&service.BulkUpdateAccountsInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}},
 		enableUpdates,
 	))
 	require.Equal(t, true, enableUpdates.Extra[service.UpstreamBillingProbeEnabledExtraKey])
@@ -132,7 +132,7 @@ func TestUpstreamBillingProbeAccountExtensionBulkEnableDisableAndIdentityInvalid
 	disableUpdates := &service.AccountBulkUpdate{}
 	require.NoError(t, extension.BulkUpdate(
 		[]*service.Account{account},
-		&service.BulkUpdateAccountsInput{ProbeEnabled: &disabled},
+		&service.BulkUpdateAccountsInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: disabled}},
 		disableUpdates,
 	))
 	require.Equal(t, false, disableUpdates.Extra[service.UpstreamBillingProbeEnabledExtraKey])
@@ -170,15 +170,11 @@ func TestUpstreamBillingProbeAccountExtensionValidatesTypedUpdateSettings(t *tes
 			input: &service.UpdateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: "true"}},
 		},
 		{
-			name: "conflicting probe controls",
-			input: &service.UpdateAccountInput{
-				ProbeEnabled: boolPointer(false),
-				Extra:        map[string]any{service.UpstreamBillingProbeEnabledExtraKey: true},
-			},
-		},
-		{
-			name:  "sync cannot be enabled while probe is explicitly disabled",
-			input: &service.UpdateAccountInput{ProbeEnabled: boolPointer(false), RateSyncEnabled: boolPointer(true)},
+			name: "sync cannot be enabled while probe is explicitly disabled",
+			input: &service.UpdateAccountInput{Extra: map[string]any{
+				service.UpstreamBillingProbeEnabledExtraKey:    false,
+				service.UpstreamBillingRateSyncEnabledExtraKey: true,
+			}},
 		},
 	}
 	for _, tt := range tests {

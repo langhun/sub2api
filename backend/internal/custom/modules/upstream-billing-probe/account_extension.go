@@ -24,15 +24,15 @@ func AccountConfigurationExtension() service.AccountConfigurationExtension {
 }
 
 func probePersistenceExtraUpdates(input *service.UpdateAccountInput) map[string]any {
-	if input == nil || (input.ProbeEnabled == nil && input.RateSyncEnabled == nil) {
+	if input == nil || input.Extra == nil {
 		return nil
 	}
 	updates := make(map[string]any, 2)
-	if input.ProbeEnabled != nil {
-		updates[service.UpstreamBillingProbeEnabledExtraKey] = *input.ProbeEnabled
+	if value, exists := input.Extra[service.UpstreamBillingProbeEnabledExtraKey]; exists {
+		updates[service.UpstreamBillingProbeEnabledExtraKey] = value
 	}
-	if input.RateSyncEnabled != nil {
-		updates[service.UpstreamBillingRateSyncEnabledExtraKey] = *input.RateSyncEnabled
+	if value, exists := input.Extra[service.UpstreamBillingRateSyncEnabledExtraKey]; exists {
+		updates[service.UpstreamBillingRateSyncEnabledExtraKey] = value
 	}
 	return updates
 }
@@ -89,7 +89,11 @@ func cloneProbeExtra(extra map[string]any) map[string]any {
 }
 
 func probeBulkUpdateNeedsTargets(input *service.BulkUpdateAccountsInput) bool {
-	return input != nil && input.ProbeEnabled != nil
+	if input == nil || input.Extra == nil {
+		return false
+	}
+	_, exists := input.Extra[service.UpstreamBillingProbeEnabledExtraKey]
+	return exists
 }
 
 func sanitizeProbeExtraUpdates(updates map[string]any) {
@@ -127,7 +131,8 @@ func prepareProbeAccountCreate(input *service.CreateAccountInput, account *servi
 		delete(account.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
 		delete(account.Extra, service.UpstreamBillingProbeExtraKey)
 	}
-	if input.ProbeEnabled == nil || !*input.ProbeEnabled {
+	probeEnabled, _ := input.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool)
+	if !probeEnabled {
 		return nil
 	}
 	if !IsUpstreamBillingProbeIdentity(account.Platform, account.Type) {
@@ -141,8 +146,8 @@ func prepareProbeAccountCreate(input *service.CreateAccountInput, account *servi
 }
 
 func prepareProbeAccountUpdate(previous, updated *service.Account, input *service.UpdateAccountInput) error {
-	requestedProbeEnabled := input.ProbeEnabled
-	requestedRateSyncEnabled := input.RateSyncEnabled
+	requestedProbeEnabled := probeEnabledFromExtra(input.Extra, service.UpstreamBillingProbeEnabledExtraKey)
+	requestedRateSyncEnabled := probeEnabledFromExtra(input.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
 	if input.Extra != nil {
 		if raw, exists := input.Extra[service.UpstreamBillingProbeEnabledExtraKey]; exists {
 			enabled, ok := raw.(bool)
@@ -204,11 +209,9 @@ func prepareProbeAccountUpdate(previous, updated *service.Account, input *servic
 	}
 	if requestedProbeEnabled != nil {
 		updated.Extra[service.UpstreamBillingProbeEnabledExtraKey] = *requestedProbeEnabled
-		input.ProbeEnabled = requestedProbeEnabled
 	}
 	if requestedRateSyncEnabled != nil {
 		updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey] = *requestedRateSyncEnabled
-		input.RateSyncEnabled = requestedRateSyncEnabled
 	}
 	if !reflect.DeepEqual(probeAccountIdentity(previous), probeAccountIdentity(updated)) && updated.Extra != nil {
 		delete(updated.Extra, service.UpstreamBillingProbeExtraKey)
@@ -229,7 +232,8 @@ func prepareProbeAccountBulkUpdate(targets []*service.Account, input *service.Bu
 		delete(updates.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
 		delete(updates.Extra, service.UpstreamBillingProbeExtraKey)
 	}
-	if input.ProbeEnabled != nil {
+	requestedProbeEnabled := probeEnabledFromExtra(input.Extra, service.UpstreamBillingProbeEnabledExtraKey)
+	if requestedProbeEnabled != nil {
 		for _, account := range targets {
 			if account == nil || !IsUpstreamBillingProbeIdentity(account.Platform, account.Type) {
 				return service.ErrUpstreamBillingProbeAccountInvalid
@@ -238,8 +242,8 @@ func prepareProbeAccountBulkUpdate(targets []*service.Account, input *service.Bu
 		if updates.Extra == nil {
 			updates.Extra = make(map[string]any)
 		}
-		updates.Extra[service.UpstreamBillingProbeEnabledExtraKey] = *input.ProbeEnabled
-		if !*input.ProbeEnabled {
+		updates.Extra[service.UpstreamBillingProbeEnabledExtraKey] = *requestedProbeEnabled
+		if !*requestedProbeEnabled {
 			updates.Extra[service.UpstreamBillingRateSyncEnabledExtraKey] = false
 			updates.Extra[service.UpstreamBillingProbeExtraKey] = nil
 		}
@@ -264,6 +268,18 @@ func prepareProbeAccountBulkUpdate(targets []*service.Account, input *service.Bu
 		}
 	}
 	return nil
+}
+
+func probeEnabledFromExtra(extra map[string]any, key string) *bool {
+	value, exists := extra[key]
+	if !exists {
+		return nil
+	}
+	enabled, ok := value.(bool)
+	if !ok {
+		return nil
+	}
+	return &enabled
 }
 
 func probeIdentityCredentialsChanged(credentials map[string]any) bool {

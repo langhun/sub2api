@@ -67,14 +67,12 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 	startAfterID := a.afterID
 	afterID := startAfterID
 	wrapped := false
-	scanned := 0
-	lastScannedID := startAfterID
+	requests := 0
 	due := make([]Account, 0, limit)
-	for scanned < upstreamBillingProbeListDueScanBudget {
+	for requests < upstreamBillingProbeListDueMaxPages {
+		requests++
+		pageStartID := afterID
 		pageSize := upstreamBillingProbeListDuePageSize
-		if remaining := upstreamBillingProbeListDueScanBudget - scanned; remaining < pageSize {
-			pageSize = remaining
-		}
 		page, err := pager.ListByExtraFieldPage(ctx, UpstreamBillingProbeEnabledExtraKey, true, afterID, pageSize)
 		if err != nil {
 			return nil, err
@@ -95,8 +93,6 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 			if account.ID <= afterID {
 				return nil, fmt.Errorf("account extra page returned a non-advancing account ID")
 			}
-			scanned++
-			lastScannedID = account.ID
 			if !IsUpstreamBillingProbeIdentity(account.Platform, account.Type) || !account.IsActive() ||
 				!upstreamBillingProbeEnabled(&account) {
 				continue
@@ -111,10 +107,7 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 				due = due[:limit]
 			}
 		}
-		if pageEndedAtStart || scanned >= upstreamBillingProbeListDueScanBudget {
-			break
-		}
-		if len(page.Accounts) == 0 || page.NextAfterID <= afterID {
+		if page.NextAfterID <= pageStartID {
 			if !page.HasMore && !wrapped && startAfterID > 0 {
 				wrapped = true
 				afterID = 0
@@ -126,8 +119,11 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 			return nil, fmt.Errorf("account extra page cursor did not advance")
 		}
 		afterID = page.NextAfterID
+		if pageEndedAtStart {
+			break
+		}
 		if !page.HasMore {
-			if !wrapped && startAfterID > 0 {
+			if !wrapped && startAfterID > 0 && requests < upstreamBillingProbeListDueMaxPages {
 				wrapped = true
 				afterID = 0
 				continue
@@ -135,11 +131,7 @@ func (a *AccountAdapter) ListDue(ctx context.Context, now time.Time, limit int) 
 			break
 		}
 	}
-	if lastScannedID > 0 {
-		a.afterID = lastScannedID
-	} else if wrapped {
-		a.afterID = 0
-	}
+	a.afterID = afterID
 	sortDueProbeAccounts(due)
 	return due, nil
 }

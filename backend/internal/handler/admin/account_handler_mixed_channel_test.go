@@ -154,6 +154,9 @@ func TestAccountHandlerUpdateMapsUpstreamBillingRateSyncSettings(t *testing.T) {
 		"name":                               "gemini-key",
 		"upstream_billing_probe_enabled":     true,
 		"upstream_billing_rate_sync_enabled": true,
+		"extra": map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey: false,
+		},
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/accounts/42", bytes.NewReader(body))
@@ -163,10 +166,62 @@ func TestAccountHandlerUpdateMapsUpstreamBillingRateSyncSettings(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NotNil(t, adminSvc.lastUpdateAccountInput)
-	require.NotNil(t, adminSvc.lastUpdateAccountInput.ProbeEnabled)
-	require.True(t, *adminSvc.lastUpdateAccountInput.ProbeEnabled)
-	require.NotNil(t, adminSvc.lastUpdateAccountInput.RateSyncEnabled)
-	require.True(t, *adminSvc.lastUpdateAccountInput.RateSyncEnabled)
+	require.Equal(t, true, adminSvc.lastUpdateAccountInput.Extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, true, adminSvc.lastUpdateAccountInput.Extra[service.UpstreamBillingRateSyncEnabledExtraKey])
+	require.NotContains(t, adminSvc.lastUpdateAccountInput.Extra, "unmanaged_probe_field")
+}
+
+func TestAccountHandlerCreateMapsLegacyProbeSettingIntoGenericExtra(t *testing.T) {
+	adminSvc := newStubAdminService()
+	router := setupAccountMixedChannelRouter(adminSvc)
+	body, _ := json.Marshal(map[string]any{
+		"name":                           "typesafe",
+		"platform":                       service.PlatformTypeSafe,
+		"type":                           service.AccountTypeAPIKey,
+		"credentials":                    map[string]any{"api_key": "key"},
+		"upstream_billing_probe_enabled": true,
+		"extra": map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey: false,
+		},
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotEmpty(t, adminSvc.createdAccounts)
+	require.Equal(t, true, adminSvc.createdAccounts[0].Extra[service.UpstreamBillingProbeEnabledExtraKey])
+}
+
+func TestAccountHandlerSanitizesDirectExtraProbeInjectionBeforeApplyingLegacyBulkField(t *testing.T) {
+	restore := service.RegisterAccountConfigurationExtension(service.AccountConfigurationExtension{
+		SanitizeExtra: func(extra map[string]any) {
+			delete(extra, service.UpstreamBillingProbeEnabledExtraKey)
+			delete(extra, service.UpstreamBillingRateSyncEnabledExtraKey)
+			delete(extra, service.UpstreamBillingProbeExtraKey)
+		},
+	})
+	t.Cleanup(restore)
+	adminSvc := newStubAdminService()
+	router := setupAccountMixedChannelRouter(adminSvc)
+	body, _ := json.Marshal(map[string]any{
+		"account_ids":                    []int64{1, 2},
+		"upstream_billing_probe_enabled": false,
+		"extra": map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey: true,
+		},
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/bulk-update", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotNil(t, adminSvc.lastBulkUpdateAccountInput)
+	require.Equal(t, false, adminSvc.lastBulkUpdateAccountInput.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 }
 
 func TestAccountHandlerBulkUpdateMixedChannelConflict(t *testing.T) {
@@ -260,6 +315,5 @@ func TestBulkUpdateAcceptsDedicatedUpstreamBillingProbeSetting(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NotNil(t, adminSvc.lastBulkUpdateAccountInput)
-	require.NotNil(t, adminSvc.lastBulkUpdateAccountInput.ProbeEnabled)
-	require.False(t, *adminSvc.lastBulkUpdateAccountInput.ProbeEnabled)
+	require.Equal(t, false, adminSvc.lastBulkUpdateAccountInput.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 }
