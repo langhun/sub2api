@@ -277,6 +277,10 @@ func TestNewAPIRateCredentialIsolationAndFailureCooldown(t *testing.T) {
 	if failed1.Status != "unavailable" || failed2.Status != "unavailable" || failed1.Reason != "access_denied" || calls.Load() != 3 {
 		t.Fatalf("failure cooldown should avoid an immediate retry: first=%#v second=%#v calls=%d", failed1, failed2, calls.Load())
 	}
+	forcedFailure := m.lookupRate(context.Background(), &failing, true)
+	if forcedFailure.Status != "unavailable" || forcedFailure.Reason != "access_denied" || calls.Load() != 3 {
+		t.Fatalf("forced refresh must honor the active failure cooldown: result=%#v calls=%d", forcedFailure, calls.Load())
+	}
 	if strings.Contains(fmt.Sprintf("%#v", failed1), "sk-fail") {
 		t.Fatal("credential leaked in rate observation")
 	}

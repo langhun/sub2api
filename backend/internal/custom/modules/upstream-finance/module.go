@@ -227,9 +227,13 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 	result, err, _ := m.rateFlight.Do(key, func() (any, error) {
 		now := time.Now()
 		m.mu.Lock()
-		if entry, ok := m.rateCache[key]; ok && now.Before(entry.expiresAt) && (!force || now.Sub(m.rateRefresh[key]) < rateRefreshThrottle) {
-			m.mu.Unlock()
-			return entry.value, nil
+		if entry, ok := m.rateCache[key]; ok && now.Before(entry.expiresAt) {
+			// A manual refresh bypasses the success cache, but must not bypass
+			// the short cooldown for an unavailable observation.
+			if !force || entry.value.Status != "observed" || now.Sub(m.rateRefresh[key]) < rateRefreshThrottle {
+				m.mu.Unlock()
+				return entry.value, nil
+			}
 		}
 		if force {
 			if last, ok := m.rateRefresh[key]; ok && now.Sub(last) < rateRefreshThrottle {
