@@ -2,6 +2,8 @@ package upstreamfinance
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,11 +24,14 @@ import (
 )
 
 const (
-	cacheTTL           = 5 * time.Minute
-	failureCacheTTL    = 15 * time.Second
-	maxBodyBytes       = 256 * 1024
-	requestTimeout     = 12 * time.Second
-	financeConcurrency = 8
+	cacheTTL            = 5 * time.Minute
+	failureCacheTTL     = 15 * time.Second
+	rateObservationTTL  = 5 * time.Minute
+	rateUnavailableTTL  = 15 * time.Second
+	rateRefreshThrottle = 30 * time.Second
+	maxBodyBytes        = 256 * 1024
+	requestTimeout      = 12 * time.Second
+	financeConcurrency  = 8
 )
 
 type AccountStore interface {
@@ -40,11 +45,20 @@ type Module struct {
 	mu           sync.Mutex
 	cache        map[string]cachedBalance
 	flight       singleflight.Group
+	rateCache    map[string]cachedRate
+	rateFlight   singleflight.Group
+	rateRefresh  map[string]time.Time
 	requestSlots chan struct{}
 }
 
 type cachedBalance struct {
 	value     BalanceResponse
+	expiresAt time.Time
+}
+
+type cachedRate struct {
+	value     RateObservation
+	storedAt  time.Time
 	expiresAt time.Time
 }
 
@@ -67,7 +81,7 @@ type BalanceResponse struct {
 }
 
 func NewModule(accounts AccountStore, policy config.URLAllowlistConfig) *Module {
-	return &Module{accounts: accounts, urlPolicy: policy, cache: make(map[string]cachedBalance), requestSlots: make(chan struct{}, financeConcurrency)}
+	return &Module{accounts: accounts, urlPolicy: policy, cache: make(map[string]cachedBalance), rateCache: make(map[string]cachedRate), rateRefresh: make(map[string]time.Time), requestSlots: make(chan struct{}, financeConcurrency)}
 }
 
 func noFinanceRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -164,11 +178,126 @@ func (m *Module) getRate(c *gin.Context) {
 		response.Success(c, RateObservation{Status: "unavailable", Reason: "rate_not_exposed"})
 		return
 	}
-	base := normalizeUpstreamBase(account.GetCredential("base_url"))
-	headers := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(account.GetCredential("api_key")), "Accept": "application/json"}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	response.Success(c, m.fetchNewAPIRate(ctx, base, headers, account))
+	response.Success(c, m.lookupRate(ctx, account, c.Query("refresh") == "1"))
+}
+
+// lookupRate caches only historical observations. These values are not wallet
+// balance data and must never be used to write account routing or rate settings.
+func (m *Module) lookupRate(ctx context.Context, account *service.Account, force bool) RateObservation {
+	unavailable := RateObservation{Status: "unavailable", Reason: "rate_not_exposed"}
+	if m == nil || account == nil || account.Type != service.AccountTypeAPIKey || account.ParentAccountID != nil {
+		return unavailable
+	}
+	apiKey := strings.TrimSpace(account.GetCredential("api_key"))
+	rawRoot := strings.TrimSpace(account.GetCredential("base_url"))
+	if apiKey == "" || rawRoot == "" {
+		return unavailable
+	}
+	validatedRoot, err := m.validateURL(rawRoot)
+	if err != nil {
+		return unavailable
+	}
+	root := normalizeUpstreamBase(validatedRoot)
+	digest := sha256.Sum256([]byte(apiKey))
+	proxyID := int64(0)
+	proxyFingerprint := "direct"
+	if account.ProxyID != nil {
+		proxyID = *account.ProxyID
+		if account.Proxy == nil || account.Proxy.ID != proxyID {
+			// An unhydrated proxy cannot safely identify the effective route, and
+			// the outbound requester would reject it as well. Do not cache by ID.
+			return unavailable
+		}
+	}
+	if account.Proxy != nil {
+		proxyDigest := sha256.Sum256([]byte(account.Proxy.URL()))
+		proxyFingerprint = hex.EncodeToString(proxyDigest[:])
+	}
+	key := root + "#proxy=" + strconv.FormatInt(proxyID, 10) + ":" + proxyFingerprint + "#key=" + hex.EncodeToString(digest[:])
+	now := time.Now()
+	m.mu.Lock()
+	if !force {
+		if entry, ok := m.rateCache[key]; ok && now.Before(entry.expiresAt) {
+			m.mu.Unlock()
+			return entry.value
+		}
+	}
+	m.mu.Unlock()
+
+	result, err, _ := m.rateFlight.Do(key, func() (any, error) {
+		now := time.Now()
+		m.mu.Lock()
+		if entry, ok := m.rateCache[key]; ok && now.Before(entry.expiresAt) && (!force || now.Sub(m.rateRefresh[key]) < rateRefreshThrottle) {
+			m.mu.Unlock()
+			return entry.value, nil
+		}
+		if force {
+			if last, ok := m.rateRefresh[key]; ok && now.Sub(last) < rateRefreshThrottle {
+				if entry, exists := m.rateCache[key]; exists {
+					m.mu.Unlock()
+					return entry.value, nil
+				}
+			}
+			if len(m.rateRefresh) >= 512 {
+				for refreshKey, refreshedAt := range m.rateRefresh {
+					if now.Sub(refreshedAt) >= rateRefreshThrottle {
+						delete(m.rateRefresh, refreshKey)
+					}
+				}
+				if len(m.rateRefresh) >= 512 {
+					var oldestKey string
+					var oldest time.Time
+					for refreshKey, refreshedAt := range m.rateRefresh {
+						if oldest.IsZero() || refreshedAt.Before(oldest) {
+							oldestKey, oldest = refreshKey, refreshedAt
+						}
+					}
+					delete(m.rateRefresh, oldestKey)
+				}
+			}
+			m.rateRefresh[key] = now
+		}
+		m.mu.Unlock()
+
+		headers := map[string]string{"Authorization": "Bearer " + apiKey, "Accept": "application/json"}
+		requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+		value := m.fetchNewAPIRate(requestCtx, root, headers, account)
+		storedAt := time.Now()
+		ttl := rateObservationTTL
+		if value.Status != "observed" {
+			ttl = rateUnavailableTTL
+		}
+		m.mu.Lock()
+		if len(m.rateCache) >= 512 {
+			for cacheKey, entry := range m.rateCache {
+				if !storedAt.Before(entry.expiresAt) {
+					delete(m.rateCache, cacheKey)
+				}
+			}
+			if len(m.rateCache) >= 512 {
+				var oldestKey string
+				var oldest time.Time
+				for cacheKey, entry := range m.rateCache {
+					if oldest.IsZero() || entry.storedAt.Before(oldest) {
+						oldestKey, oldest = cacheKey, entry.storedAt
+					}
+				}
+				delete(m.rateCache, oldestKey)
+				delete(m.rateRefresh, oldestKey)
+			}
+		}
+		m.rateCache[key] = cachedRate{value: value, storedAt: storedAt, expiresAt: storedAt.Add(ttl)}
+		m.mu.Unlock()
+		return value, nil
+	})
+	if err != nil {
+		return RateObservation{Status: "unavailable", Reason: "request_failed"}
+	}
+	if value, ok := result.(RateObservation); ok {
+		return value
+	}
+	return unavailable
 }
 
 func (m *Module) getBalance(c *gin.Context) {

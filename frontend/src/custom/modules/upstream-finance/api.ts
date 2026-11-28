@@ -44,6 +44,6 @@ export async function getUpstreamBalances(ids: number[]): Promise<UpstreamBalanc
 }
 
 export async function getUpstreamRate(id: number): Promise<NewAPIRateObservation> {
-  const { data } = await apiClient.get<NewAPIRateObservation>(`/custom/admin/upstream-finance/accounts/${id}/rate`)
+  const { data } = await apiClient.get<NewAPIRateObservation>(`/custom/admin/upstream-finance/accounts/${id}/rate`, { params: { refresh: '1' } })
   return data
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -120,6 +122,205 @@ func TestFinanceRateFailurePreservesWalletAndDoesNotLeakResponse(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprintf("%+v", rate), "secret") {
 		t.Fatal("leaked response")
+	}
+}
+
+func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/log/token" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":0.08}"}]}`, time.Now().Unix()-1)
+	}))
+	defer server.Close()
+	m := NewModule(financeAccounts{base: server.URL}, localFinancePolicy)
+	account, _ := m.accounts.GetByID(context.Background(), 1)
+	first := m.lookupRate(context.Background(), account, false)
+	second := m.lookupRate(context.Background(), account, false)
+	if first.Status != "observed" || second.Status != "observed" || calls.Load() != 1 {
+		t.Fatalf("same credential should reuse one rate observation: first=%#v second=%#v calls=%d", first, second, calls.Load())
+	}
+}
+
+func TestNewAPIRateRefreshBypassesCacheAndThrottlesConcurrentRefreshes(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/log/token" {
+			http.NotFound(w, r)
+			return
+		}
+		call := calls.Add(1)
+		if call == 2 {
+			close(started)
+			<-release
+		}
+		rate := 0.08
+		if call == 2 {
+			rate = 0.12
+		}
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":%g}"}]}`, time.Now().Unix()-1, rate)
+	}))
+	defer server.Close()
+	m := NewModule(financeAccounts{base: server.URL}, localFinancePolicy)
+	account, _ := m.accounts.GetByID(context.Background(), 1)
+	m.lookupRate(context.Background(), account, false)
+	var wg sync.WaitGroup
+	results := make(chan RateObservation, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() { defer wg.Done(); results <- m.lookupRate(context.Background(), account, true) }()
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("forced refresh did not reach upstream")
+	}
+	close(release)
+	wg.Wait()
+	close(results)
+	if calls.Load() != 2 {
+		t.Fatalf("concurrent forced refresh should be shared: calls=%d", calls.Load())
+	}
+	for got := range results {
+		if got.Status != "observed" || got.Value == nil || *got.Value != 0.12 {
+			t.Fatalf("every concurrent refresh should receive the refreshed observation, got %#v", got)
+		}
+	}
+	// A second refresh in the throttle window returns the latest observation.
+	m.lookupRate(context.Background(), account, true)
+	if calls.Load() != 2 {
+		t.Fatalf("refresh throttle should suppress immediate upstream call: calls=%d", calls.Load())
+	}
+}
+
+func TestNewAPIRateCacheSeparatesChangedProxyURLWithSameID(t *testing.T) {
+	var firstCalls, secondCalls atomic.Int32
+	newProxy := func(calls *atomic.Int32, rate float64) (*httptest.Server, *service.Proxy) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":%g}"}]}`, time.Now().Unix()-1, rate)
+		}))
+		parsed, err := url.Parse(server.URL)
+		if err != nil {
+			server.Close()
+			t.Fatal(err)
+		}
+		port, err := strconv.Atoi(parsed.Port())
+		if err != nil {
+			server.Close()
+			t.Fatal(err)
+		}
+		return server, &service.Proxy{ID: 42, Protocol: parsed.Scheme, Host: parsed.Hostname(), Port: port}
+	}
+	firstServer, firstProxy := newProxy(&firstCalls, 0.08)
+	defer firstServer.Close()
+	secondServer, secondProxy := newProxy(&secondCalls, 0.12)
+	defer secondServer.Close()
+	proxyID := int64(42)
+	account := &service.Account{ID: 1, Type: service.AccountTypeAPIKey, ProxyID: &proxyID, Proxy: firstProxy,
+		Credentials: map[string]any{"base_url": "http://upstream.invalid", "api_key": "sk-same"}}
+	module := NewModule(nil, localFinancePolicy)
+	first := module.lookupRate(context.Background(), account, false)
+	changedProxy := *account
+	changedProxy.Proxy = secondProxy
+	second := module.lookupRate(context.Background(), &changedProxy, false)
+	if first.Status != "observed" || first.Value == nil || *first.Value != 0.08 || second.Status != "observed" || second.Value == nil || *second.Value != 0.12 || firstCalls.Load() != 1 || secondCalls.Load() != 1 {
+		t.Fatalf("proxy URL changes must produce isolated observations even when proxy ID is stable: first=%#v second=%#v proxy_calls=(%d,%d)", first, second, firstCalls.Load(), secondCalls.Load())
+	}
+	module.mu.Lock()
+	for key := range module.rateCache {
+		if strings.Contains(key, firstProxy.URL()) || strings.Contains(key, secondProxy.URL()) {
+			module.mu.Unlock()
+			t.Fatal("proxy URL must be fingerprinted, not retained in cache key")
+		}
+	}
+	module.mu.Unlock()
+}
+
+func TestNewAPIRateCredentialIsolationAndFailureCooldown(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") == "Bearer sk-fail" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprint(w, "sk-fail must never be returned")
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":0.08}"}]}`, time.Now().Unix()-1)
+	}))
+	defer server.Close()
+	m := NewModule(financeAccounts{base: server.URL}, localFinancePolicy)
+	account, _ := m.accounts.GetByID(context.Background(), 1)
+	other := *account
+	other.Credentials = map[string]any{"base_url": server.URL, "api_key": "sk-other"}
+	first := m.lookupRate(context.Background(), account, false)
+	second := m.lookupRate(context.Background(), &other, false)
+	if first.Status != "observed" || second.Status != "observed" || calls.Load() != 2 {
+		t.Fatalf("different credentials must not share observations: first=%#v second=%#v calls=%d", first, second, calls.Load())
+	}
+	proxyID := int64(42)
+	proxied := *account
+	proxied.ProxyID = &proxyID
+	proxyObservation := m.lookupRate(context.Background(), &proxied, false)
+	if proxyObservation.Status != "unavailable" || calls.Load() != 2 {
+		t.Fatalf("different proxy must not reuse an observation from the direct route: %#v calls=%d", proxyObservation, calls.Load())
+	}
+	failing := *account
+	failing.Credentials = map[string]any{"base_url": server.URL, "api_key": "sk-fail"}
+	failed1 := m.lookupRate(context.Background(), &failing, false)
+	failed2 := m.lookupRate(context.Background(), &failing, false)
+	if failed1.Status != "unavailable" || failed2.Status != "unavailable" || failed1.Reason != "access_denied" || calls.Load() != 3 {
+		t.Fatalf("failure cooldown should avoid an immediate retry: first=%#v second=%#v calls=%d", failed1, failed2, calls.Load())
+	}
+	if strings.Contains(fmt.Sprintf("%#v", failed1), "sk-fail") {
+		t.Fatal("credential leaked in rate observation")
+	}
+	m.mu.Lock()
+	var failedCacheKey string
+	for key, entry := range m.rateCache {
+		if strings.Contains(key, "sk-fail") || strings.Contains(fmt.Sprintf("%#v", entry.value), "sk-fail") {
+			m.mu.Unlock()
+			t.Fatal("API key must not be retained in cache key or value")
+		}
+		if entry.value.Reason == "access_denied" {
+			failedCacheKey = key
+		}
+	}
+	entry := m.rateCache[failedCacheKey]
+	entry.expiresAt = time.Now().Add(-time.Second)
+	m.rateCache[failedCacheKey] = entry
+	m.mu.Unlock()
+	m.lookupRate(context.Background(), &failing, false)
+	if calls.Load() != 4 {
+		t.Fatalf("expired failure cooldown should allow another upstream attempt: calls=%d", calls.Load())
+	}
+}
+
+func TestNewAPIRateCacheEvictsOldEntriesWhenBoundIsReached(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":0.08}"}]}`, time.Now().Unix()-1)
+	}))
+	defer server.Close()
+	m := NewModule(financeAccounts{base: server.URL}, localFinancePolicy)
+	m.mu.Lock()
+	for i := range 512 {
+		key := fmt.Sprintf("seed-%03d", i)
+		m.rateCache[key] = cachedRate{value: RateObservation{Status: "observed"}, storedAt: time.Unix(int64(i), 0), expiresAt: time.Now().Add(time.Hour)}
+	}
+	m.mu.Unlock()
+	account, _ := m.accounts.GetByID(context.Background(), 1)
+	m.lookupRate(context.Background(), account, false)
+	m.mu.Lock()
+	_, oldestRetained := m.rateCache["seed-000"]
+	count := len(m.rateCache)
+	m.mu.Unlock()
+	if oldestRetained || count != 512 {
+		t.Fatalf("cache should evict the oldest entry and remain bounded: oldest=%t count=%d", oldestRetained, count)
 	}
 }
 
