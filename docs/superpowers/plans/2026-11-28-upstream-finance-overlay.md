@@ -94,6 +94,7 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 - Create: `backend/internal/custom/modules/upstream-billing-probe/module.go`
 - Create: `backend/internal/custom/modules/upstream-billing-probe/probe.go`
 - Create: `backend/internal/custom/modules/upstream-billing-probe/settings.go`
+- Create: `backend/internal/custom/modules/upstream-billing-probe/account_adapter.go`
 - Create: `backend/internal/custom/modules/upstream-billing-probe/probe_test.go`
 - Create: `backend/internal/custom/modules/upstream-billing-probe/settings_test.go`
 - Modify: `backend/internal/custom/runtime.go`
@@ -131,7 +132,8 @@ func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 - [ ] **Step 4: 将路由与运行生命周期改为 Overlay 注册**
   - 在 custom runtime 构造模块并在后台服务启动/关闭时调用其生命周期。
   - 将原 handler 方法转换为 Overlay Gin handlers，保留原 HTTP methods、paths、status、错误 code 与 JSON envelope。
-  - 更新 Wire provider 与生成文件；不在 handler/service 内重新实现探测规则。
+  - 更新 Wire provider；运行 `go -C backend generate ./cmd/server` 生成 `wire_gen.go`，不手改生成文件。
+  - 不在 handler/service 内重新实现探测规则。
 
 - [ ] **Step 5: 运行后端探测、路由与 Wire 测试**
   - Run: `go -C backend test ./internal/custom/modules/upstream-billing-probe ./internal/handler/admin ./cmd/server`
