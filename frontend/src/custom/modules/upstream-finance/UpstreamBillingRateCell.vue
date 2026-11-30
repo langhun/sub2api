@@ -1,6 +1,8 @@
 <template>
-  <div v-if="isNewAPI" class="flex min-w-[7rem] items-center gap-1">
+  <AccountRateCell v-if="!isNewAPI" v-bind="props" @probe="$emit('probe')" />
+  <div v-if="canLoadRate" class="flex min-w-[7rem] items-center gap-1">
     <span
+      v-if="isNewAPI || rate"
       class="text-sm text-amber-700 dark:text-amber-400"
       :title="details"
       data-testid="newapi-rate-value"
@@ -10,16 +12,17 @@
       <span v-if="observed" class="ml-1 text-[10px]">{{ t('admin.accounts.upstreamFinance.rateObserved') }}</span>
     </span>
     <button type="button"
-      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+      class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded px-1 text-xs text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
       :disabled="loading"
       :aria-label="t('admin.accounts.upstreamFinance.refreshRate')"
       :title="t('admin.accounts.upstreamFinance.refreshRate')"
+      data-testid="newapi-rate-refresh"
       @click="loadRate"
     >
       <Icon name="refresh" size="xs" :class="{ 'animate-spin': loading }" />
+      <span v-if="!isNewAPI">NewAPI</span>
     </button>
   </div>
-  <AccountRateCell v-else v-bind="props" @probe="$emit('probe')" />
 </template>
 
 <script setup lang="ts">
@@ -34,10 +37,10 @@ import { useUpstreamFinance } from './useUpstreamFinance'
 const props = defineProps<{ account: Account; now: number; probing?: boolean; globalProbeEnabled?: boolean }>()
 defineEmits<{ (event: 'probe'): void }>()
 const { t } = useI18n()
-const { rate, rateLoading: loading, provider, loadRate } = useUpstreamFinance(() => props.account)
-const isNewAPI = computed(() => provider.value === 'newapi')
+const { canLoadRate, rate, rateLoading: loading, provider, loadRate } = useUpstreamFinance(() => props.account)
 const observed = computed(() => rate.value?.status === 'observed'
   && typeof rate.value.value === 'number' && Number.isFinite(rate.value.value) && rate.value.value >= 0)
+const isNewAPI = computed(() => canLoadRate.value && (provider.value === 'newapi' || observed.value))
 const reasonKeys: Record<string, string> = {
   no_consumption: 'rateNoConsumption', rate_not_exposed: 'rateNotExposed',
   access_denied: 'rateAccessDenied', rate_limited: 'rateLimited',

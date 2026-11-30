@@ -125,6 +125,105 @@ func TestFinanceRateFailurePreservesWalletAndDoesNotLeakResponse(t *testing.T) {
 	}
 }
 
+func TestFinanceRateRouteDoesNotDependOnWalletEndpoint(t *testing.T) {
+	var walletCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/log/token" {
+			walletCalls.Add(1)
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-test-only" {
+			t.Error("missing configured bearer key")
+		}
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":[{"type":2,"created_at":%d,"other":"{\"group_ratio\":0.08}"}]}`, time.Now().Unix()-1)
+	}))
+	defer server.Close()
+	m := NewModule(financeAccounts{server.URL}, localFinancePolicy)
+	router := gin.New()
+	m.RegisterRoutes(router.Group("/admin"))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/upstream-finance/accounts/1/rate?refresh=1", nil))
+	var result struct{ Data RateObservation }
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Cache-Control") != "no-store" || result.Data.Status != "observed" || result.Data.Value == nil || *result.Data.Value != 0.08 || walletCalls.Load() != 0 {
+		t.Fatalf("rate should read only the independent log endpoint: got %#v, wallet calls %d", result.Data, walletCalls.Load())
+	}
+}
+
+func TestFinanceBalanceRefreshRespectsCooldown(t *testing.T) {
+	for _, tc := range []struct {
+		name, expectedStatus string
+		status               int
+		body                 string
+		wantCalls            int32
+	}{
+		{"success", "ok", http.StatusOK, `{"mode":"unrestricted","balance":4}`, 2},
+		{"rate limit", "failed", http.StatusTooManyRequests, "", 1},
+		{"decode failure", "failed", http.StatusOK, "invalid payload", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/usage" {
+					http.NotFound(w, r)
+					return
+				}
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			m := NewModule(financeAccounts{server.URL}, localFinancePolicy)
+			for _, force := range []bool{false, true, true, false} {
+				got, err := m.lookup(context.Background(), 1, force)
+				if err != nil || got.Status != tc.expectedStatus {
+					t.Errorf("force=%t: got %#v, err=%v", force, got, err)
+				}
+			}
+			if got := calls.Load(); got != tc.wantCalls {
+				t.Errorf("upstream requests = %d, want %d", got, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestFinanceBalanceCacheSeparatesChangedProxyURL(t *testing.T) {
+	newProxy := func(balance int) (*httptest.Server, *service.Proxy) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/usage" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"mode":"unrestricted","balance":%d}`, balance)
+		}))
+		t.Cleanup(server.Close)
+		parsed, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		port, err := strconv.Atoi(parsed.Port())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return server, &service.Proxy{ID: 42, Protocol: parsed.Scheme, Host: parsed.Hostname(), Port: port}
+	}
+	_, firstProxy := newProxy(10)
+	_, secondProxy := newProxy(20)
+	account := &service.Account{ID: 1, Type: service.AccountTypeAPIKey, ProxyID: &firstProxy.ID, Proxy: firstProxy,
+		Credentials: map[string]any{"base_url": "http://upstream.invalid", "api_key": "sk-test-only"}}
+	m := NewModule(nil, localFinancePolicy)
+	for i, proxy := range []*service.Proxy{firstProxy, secondProxy} {
+		account.Proxy = proxy
+		got, err := m.lookupAccount(context.Background(), account, false)
+		if err != nil || got.Amount == nil || *got.Amount != float64(10*(i+1)) {
+			t.Fatalf("proxy #%d returned stale wallet: %#v, %v", i, got, err)
+		}
+	}
+}
+
 func TestNewAPIRateCacheAvoidsDuplicateFetch(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

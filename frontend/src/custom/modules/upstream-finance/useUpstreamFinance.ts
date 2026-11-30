@@ -66,6 +66,11 @@ async function flushBalanceQueue() {
 export function useUpstreamFinance(account: () => AccountListItem) {
   const eligible = computed(() => account().type === 'apikey' && !account().parent_account_id)
   const entry = shallowRef<Entry | null>(null)
+  const canLoadRate = computed(() => {
+    const target = entry.value
+    return eligible.value && !!target && target.provider.value !== 'sub2api'
+      && target.result.value?.upstream !== 'unsupported'
+  })
 
   async function load(force = false) {
     const target = entry.value
@@ -79,8 +84,8 @@ export function useUpstreamFinance(account: () => AccountListItem) {
         const result = await (force ? getUpstreamBalance(id, true) : queueBalance(`${id}:${updated_at}`, id))
         target.result.value = result
         if (result.upstream === 'newapi') target.provider.value = 'newapi'
-        else if (result.upstream === 'sub2api' && result.status !== 'failed') target.provider.value = 'sub2api'
-        if (target.provider.value !== 'newapi') target.rate.value = null
+        else if (result.upstream === 'sub2api' && (result.status === 'ok'
+          || (result.status === 'unavailable' && result.source))) target.provider.value = 'sub2api'
         target.failed.value = result.status === 'failed'
       } catch {
         target.result.value = null
@@ -96,7 +101,7 @@ export function useUpstreamFinance(account: () => AccountListItem) {
 
   async function loadRate() {
     const target = entry.value
-    if (!eligible.value || !target || target.provider.value !== 'newapi' || target.rateLoading.value) return
+    if (!canLoadRate.value || !target || target.rateLoading.value) return
     target.rateLoading.value = true
     try {
       target.rate.value = await getUpstreamRate(account().id)
@@ -125,6 +130,7 @@ export function useUpstreamFinance(account: () => AccountListItem) {
 
   return {
     eligible,
+    canLoadRate,
     result: computed(() => entry.value?.result.value ?? null),
     loading: computed(() => entry.value?.loading.value ?? false),
     failed: computed(() => entry.value?.failed.value ?? false),

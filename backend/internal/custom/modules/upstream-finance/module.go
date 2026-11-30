@@ -24,14 +24,15 @@ import (
 )
 
 const (
-	cacheTTL            = 5 * time.Minute
-	failureCacheTTL     = 15 * time.Second
-	rateObservationTTL  = 5 * time.Minute
-	rateUnavailableTTL  = 15 * time.Second
-	rateRefreshThrottle = 30 * time.Second
-	maxBodyBytes        = 256 * 1024
-	requestTimeout      = 12 * time.Second
-	financeConcurrency  = 8
+	cacheTTL               = 5 * time.Minute
+	failureCacheTTL        = 15 * time.Second
+	balanceRefreshThrottle = 30 * time.Second
+	rateObservationTTL     = 5 * time.Minute
+	rateUnavailableTTL     = 15 * time.Second
+	rateRefreshThrottle    = 30 * time.Second
+	maxBodyBytes           = 256 * 1024
+	requestTimeout         = 12 * time.Second
+	financeConcurrency     = 8
 )
 
 type AccountStore interface {
@@ -52,8 +53,13 @@ type Module struct {
 }
 
 type cachedBalance struct {
-	value     BalanceResponse
-	expiresAt time.Time
+	value       BalanceResponse
+	expiresAt   time.Time
+	refreshedAt time.Time
+}
+
+func (entry cachedBalance) reusable(now time.Time, force bool) bool {
+	return now.Before(entry.expiresAt) && (!force || entry.value.Status == balanceStatusFailed || now.Sub(entry.refreshedAt) < balanceRefreshThrottle)
 }
 
 type cachedRate struct {
@@ -85,6 +91,18 @@ func NewModule(accounts AccountStore, policy config.URLAllowlistConfig) *Module 
 }
 
 func noFinanceRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+func financeCacheKey(base, apiKey string, account *service.Account) (string, bool) {
+	if account.ProxyID != nil && (account.Proxy == nil || account.Proxy.ID != *account.ProxyID) {
+		return "", false
+	}
+	key := normalizeUpstreamKey(base, apiKey)
+	if account.Proxy != nil {
+		digest := sha256.Sum256([]byte(account.Proxy.URL()))
+		key += "#proxy=" + hex.EncodeToString(digest[:])
+	}
+	return key, true
+}
 
 func (m *Module) validateURL(raw string) (string, error) {
 	parsed, err := url.Parse(raw)
@@ -173,11 +191,6 @@ func (m *Module) getRate(c *gin.Context) {
 		response.ErrorFrom(c, infraerrors.ServiceUnavailable("UPSTREAM_FINANCE_LOOKUP_FAILED", "account lookup failed"))
 		return
 	}
-	balance, err := m.lookupAccount(ctx, account, false)
-	if err != nil || balance.Upstream != "newapi" {
-		response.Success(c, RateObservation{Status: "unavailable", Reason: "rate_not_exposed"})
-		return
-	}
 	response.Success(c, m.lookupRate(ctx, account, c.Query("refresh") == "1"))
 }
 
@@ -198,22 +211,10 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 		return unavailable
 	}
 	root := normalizeUpstreamBase(validatedRoot)
-	digest := sha256.Sum256([]byte(apiKey))
-	proxyID := int64(0)
-	proxyFingerprint := "direct"
-	if account.ProxyID != nil {
-		proxyID = *account.ProxyID
-		if account.Proxy == nil || account.Proxy.ID != proxyID {
-			// An unhydrated proxy cannot safely identify the effective route, and
-			// the outbound requester would reject it as well. Do not cache by ID.
-			return unavailable
-		}
+	key, ok := financeCacheKey(root, apiKey, account)
+	if !ok {
+		return RateObservation{Status: "unavailable", Reason: "request_failed"}
 	}
-	if account.Proxy != nil {
-		proxyDigest := sha256.Sum256([]byte(account.Proxy.URL()))
-		proxyFingerprint = hex.EncodeToString(proxyDigest[:])
-	}
-	key := root + "#proxy=" + strconv.FormatInt(proxyID, 10) + ":" + proxyFingerprint + "#key=" + hex.EncodeToString(digest[:])
 	now := time.Now()
 	m.mu.Lock()
 	if !force {
@@ -267,6 +268,14 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 		requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 		defer cancel()
 		value := m.fetchNewAPIRate(requestCtx, root, headers, account)
+		if err := ctx.Err(); err != nil {
+			m.mu.Lock()
+			if force && m.rateRefresh[key] == now {
+				delete(m.rateRefresh, key)
+			}
+			m.mu.Unlock()
+			return RateObservation{}, err
+		}
 		storedAt := time.Now()
 		ttl := rateObservationTTL
 		if value.Status != "observed" {
@@ -347,40 +356,40 @@ func (m *Module) lookupAccount(ctx context.Context, account *service.Account, fo
 		return BalanceResponse{AccountID: account.ID, Status: "unavailable", Upstream: "unsupported", MultiplierStatus: "not_exposed", Message: "account base URL is not allowed by the outbound URL policy", UpdatedAt: time.Now()}, nil
 	}
 	base := normalizeUpstreamBase(validated)
-	key := normalizeUpstreamKey(base, apiKey)
-	if account.ProxyID != nil {
-		key += "#" + strconv.FormatInt(*account.ProxyID, 10)
+	key, ok := financeCacheKey(base, apiKey, account)
+	if !ok {
+		return BalanceResponse{AccountID: account.ID, Status: balanceStatusFailed, Upstream: "unknown", MultiplierStatus: "not_exposed", Message: "account proxy is unavailable", UpdatedAt: time.Now()}, nil
 	}
 	m.mu.Lock()
-	if !force {
-		if cached, ok := m.cache[key]; ok && time.Now().Before(cached.expiresAt) {
-			value := cached.value
-			value.AccountID = account.ID
-			m.mu.Unlock()
-			return value, nil
-		}
+	if cached, ok := m.cache[key]; ok && cached.reusable(time.Now(), force) {
+		value := cached.value
+		value.AccountID = account.ID
+		m.mu.Unlock()
+		return value, nil
 	}
 	m.mu.Unlock()
 
 	result, err, _ := m.flight.Do(key, func() (any, error) {
 		m.mu.Lock()
-		if !force {
-			if cached, ok := m.cache[key]; ok && time.Now().Before(cached.expiresAt) {
-				m.mu.Unlock()
-				return cached.value, nil
-			}
+		if cached, ok := m.cache[key]; ok && cached.reusable(time.Now(), force) {
+			m.mu.Unlock()
+			return cached.value, nil
 		}
 		m.mu.Unlock()
 		value, fetchErr := m.fetch(ctx, account, base, apiKey)
+		if err := ctx.Err(); err != nil {
+			return BalanceResponse{}, err
+		}
+		storedAt := time.Now()
 		if fetchErr != nil {
-			return BalanceResponse{}, fetchErr
+			value = BalanceResponse{Status: balanceStatusFailed, Upstream: "unknown", MultiplierStatus: "not_exposed", Message: "upstream balance lookup failed", UpdatedAt: storedAt}
 		}
 		m.mu.Lock()
 		// Bound retained credential fingerprints, including accounts removed or
 		// rotated since their last lookup.
-		if len(m.cache) >= 512 {
+		if _, exists := m.cache[key]; !exists && len(m.cache) >= 512 {
 			for k, entry := range m.cache {
-				if time.Now().After(entry.expiresAt) {
+				if !storedAt.Before(entry.expiresAt) {
 					delete(m.cache, k)
 				}
 			}
@@ -395,7 +404,11 @@ func (m *Module) lookupAccount(ctx context.Context, account *service.Account, fo
 		if value.Status == balanceStatusFailed {
 			ttl = failureCacheTTL
 		}
-		m.cache[key] = cachedBalance{value: value, expiresAt: time.Now().Add(ttl)}
+		entry := cachedBalance{value: value, expiresAt: storedAt.Add(ttl)}
+		if force {
+			entry.refreshedAt = storedAt
+		}
+		m.cache[key] = entry
 		m.mu.Unlock()
 		return value, nil
 	})

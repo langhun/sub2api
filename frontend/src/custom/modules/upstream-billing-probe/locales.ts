@@ -13,10 +13,10 @@ export const upstreamBillingProbeAdminLocaleMessages = {
       }
     },
     accounts: {
-      columns: { upstreamBillingRate: 'Upstream Declared Rate' },
+      columns: { upstreamBillingRate: 'Upstream Rate' },
       bulkActions: { probeUpstreamBilling: 'Probe Upstream Rate' },
       upstreamBilling: {
-        trustWarning: 'This rate is declared by the upstream site for the current API key. Sub2API cannot verify that it matches actual charges. The upstream site or an intermediary may return forged, stale, or modified data. Verify it against bills, balance changes, and actual usage.',
+        trustWarning: 'Sorting uses Sub2API rate snapshots. NewAPI entries show the latest billed group rate for reference. Verify upstream reports against bills, balance changes, and actual usage.',
         autoProbe: 'Automatically probe upstream declared rate', autoProbeHint: 'Refresh the upstream declared rate on the global interval. This switch alone does not change the account rate.',
         syncRate: 'Sync upstream declared rate', syncRateHint: 'Update the account rate after each successful probe, using the base rate excluding peak hours. Failed probes or declarations outside the allowed range leave it unchanged. Enabling this also turns on "Automatically probe upstream declared rate".',
         syncRateManagedHint: 'The current rate is maintained automatically from the upstream declared base rate (excluding peak hours).',
@@ -46,10 +46,10 @@ export const upstreamBillingProbeAdminLocaleMessages = {
       }
     },
     accounts: {
-      columns: { upstreamBillingRate: '上游声明倍率' },
+      columns: { upstreamBillingRate: '上游倍率' },
       bulkActions: { probeUpstreamBilling: '探测上游倍率' },
       upstreamBilling: {
-        trustWarning: '此倍率由上游站点针对当前 API Key 自行声明。Sub2API 无法验证该值是否与实际扣费一致；上游站点或中间代理可能返回伪造、过期或被篡改的数据。请结合账单、余额变化和实际用量自行核验。',
+        trustWarning: '排序依据为 Sub2API 声明倍率快照。NewAPI 展示最近一次消费的分组倍率，仅供参考。请结合账单、余额变化和实际用量核验上游返回的数据。',
         autoProbe: '自动探测上游声明倍率', autoProbeHint: '启用后按全局周期刷新上游声明倍率；此开关本身不会修改账号倍率。',
         syncRate: '同步上游声明倍率', syncRateHint: '成功探测后自动更新账号倍率，同步的是不含高峰的基准倍率；探测失败或声明超出允许范围时保持不变。开启本项会同时打开“自动探测上游声明倍率”。',
         syncRateManagedHint: '当前倍率由上游声明的基准倍率（不含高峰）自动维护。', syncedRateTooltip: '该账号倍率由上游声明的基准倍率（不含高峰）自动同步',
