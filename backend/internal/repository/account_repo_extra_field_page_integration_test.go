@@ -20,7 +20,7 @@ func TestListByExtraFieldPageUsesStableBoundedCursor(t *testing.T) {
 		var id int64
 		err := scanSingleRow(ctx, tx, `
 			INSERT INTO accounts (name, platform, type, status, extra)
-			VALUES ($1, 'openai', $2, 'active', jsonb_build_object('module_enabled', $3))
+			VALUES ($1, 'openai', $2, 'active', jsonb_build_object('module_enabled', $3::boolean))
 			RETURNING id
 		`, []any{name, service.AccountTypeAPIKey, enabled}, &id)
 		require.NoError(t, err)
