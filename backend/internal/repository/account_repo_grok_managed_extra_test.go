@@ -137,12 +137,8 @@ func TestLockAndMergeAccountProbeExtraKeepsLatestGrokManagedKeys(t *testing.T) {
 			require.NoError(t, err)
 			mock.ExpectQuery(`(?s)`+regexp.QuoteMeta("SELECT")+`.*`+regexp.QuoteMeta("FOR NO KEY UPDATE")).
 				WithArgs(int64(41), service.PlatformGrok, tt.accountType, string(credentials), nil).
-				WillReturnRows(sqlmock.NewRows([]string{
-					"identity_unchanged", "ollama_group_unchanged", "ollama_proxy_unchanged",
-					"extra", "ollama_session", "ollama_auto", "ollama_snapshot",
-					"opencode_group_unchanged", "opencode_auto", "opencode_snapshot",
-					"grok_observed_models", "upstream_model_metadata",
-				}).AddRow(false, false, true, `{}`, nil, nil, nil, false, nil, nil, tt.databaseModels, tt.databaseMetadata))
+				WillReturnRows(sqlmock.NewRows(lockAccountProbeExtraMockColumns()).
+					AddRow(false, false, true, nil, nil, nil, nil, false, nil, nil, tt.databaseModels, tt.databaseMetadata))
 
 			account := &service.Account{
 				ID:          41,
@@ -151,7 +147,7 @@ func TestLockAndMergeAccountProbeExtraKeepsLatestGrokManagedKeys(t *testing.T) {
 				Credentials: tt.credentials,
 				Extra:       tt.inputExtra,
 			}
-			got, err := lockAndMergeAccountExtra(context.Background(), client, account, nil)
+			got, err := lockAndMergeAccountProbeExtra(context.Background(), client, account, service.AccountBillingSettingsUpdate{})
 			require.NoError(t, err)
 			require.Equal(t, "from-form", got["note"])
 			if tt.wantModels == nil {

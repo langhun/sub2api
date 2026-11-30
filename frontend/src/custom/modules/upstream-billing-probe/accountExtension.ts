@@ -1,3 +1,4 @@
+import { computed } from 'vue'
 import AccountProbeFormFields from './AccountProbeFormFields.vue'
 import AccountRateHeader from './AccountRateHeader.vue'
 import AccountRateSyncIndicator from './AccountRateSyncIndicator.vue'
@@ -11,14 +12,27 @@ export type UpstreamBillingFormMode = 'create' | 'edit' | 'bulk'
 export interface UpstreamBillingFormValues {
   autoProbeEnabled: boolean
   syncRateEnabled: boolean
+  groupSyncEnabled?: boolean
   bulkEnabled: boolean
   bulkMode: 'enabled' | 'disabled'
+}
+
+export function upstreamBillingGroupSyncModel(values: Record<string, unknown>) {
+  return computed({
+    get: () => (values['upstream-billing-probe'] as UpstreamBillingFormValues).groupSyncEnabled === true,
+    set: (enabled: boolean) => {
+      const probe = values['upstream-billing-probe'] as UpstreamBillingFormValues
+      probe.groupSyncEnabled = enabled
+      if (enabled) probe.autoProbeEnabled = true
+    },
+  })
 }
 
 export function createUpstreamBillingFormValues(mode: UpstreamBillingFormMode): UpstreamBillingFormValues {
   return {
     autoProbeEnabled: mode === 'create',
     syncRateEnabled: false,
+    groupSyncEnabled: false,
     bulkEnabled: false,
     bulkMode: 'enabled'
   }
@@ -35,8 +49,10 @@ export function normalizeUpstreamBillingAccountPayload(
     return normalized
   }
 
-  const enabled = values.syncRateEnabled ? true : values.autoProbeEnabled
+  if (mode === 'create' && payload.type !== 'apikey') return normalized
+  const enabled = values.syncRateEnabled || values.groupSyncEnabled === true || values.autoProbeEnabled
   normalized.upstream_billing_probe_enabled = enabled
+  if (values.groupSyncEnabled !== undefined) normalized.upstream_billing_group_sync_enabled = values.groupSyncEnabled
   if (mode === 'edit') {
     normalized.upstream_billing_rate_sync_enabled = enabled && values.syncRateEnabled
     if (normalized.upstream_billing_rate_sync_enabled) delete normalized.rate_multiplier
@@ -55,6 +71,7 @@ export const customAccountFormExtensions: readonly CustomAccountFormExtension[] 
       return {
         autoProbeEnabled,
         syncRateEnabled: autoProbeEnabled && extra.upstream_billing_rate_sync_enabled === true,
+        groupSyncEnabled: autoProbeEnabled && extra.upstream_billing_group_sync_enabled === true,
         bulkEnabled: false,
         bulkMode: 'enabled'
       } satisfies UpstreamBillingFormValues
@@ -77,6 +94,7 @@ export const customAccountFormExtensions: readonly CustomAccountFormExtension[] 
       const normalized = { ...extra }
       delete normalized.upstream_billing_probe_enabled
       delete normalized.upstream_billing_rate_sync_enabled
+      delete normalized.upstream_billing_group_sync_enabled
       return normalized
     },
     normalizePayload: (payload, mode, values) => normalizeUpstreamBillingAccountPayload(

@@ -19,8 +19,9 @@ import (
 )
 
 type safeProbeAuditExtra struct {
-	accountID int64
-	newRate   float64
+	accountID    int64
+	previousRate float64
+	newRate      float64
 }
 
 func (m safeProbeAuditExtra) Match(value driver.Value) bool {
@@ -40,6 +41,7 @@ func (m safeProbeAuditExtra) Match(value driver.Value) bool {
 		}
 	}
 	return extra["account_id"] == float64(m.accountID) &&
+		extra["previous_rate"] == m.previousRate &&
 		extra["new_rate"] == m.newRate &&
 		extra["outcome"] == "success" &&
 		!regexp.MustCompile(`sk-private|response body|api_key|credential`).MatchString(raw)
@@ -89,7 +91,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRequiresSameIdentityAndSnapshot(t *te
 				WillReturnRows(sqlmock.NewRows([]string{"protocol", "host", "port", "username", "password", "status"}).
 					AddRow("http", "127.0.0.1", 3128, "user", "pass", service.StatusActive))
 			mock.ExpectExec(`(?s)`+regexp.QuoteMeta("UPDATE accounts")+`.*`+regexp.QuoteMeta("WHERE id = $2")+`.*`+regexp.QuoteMeta("AND platform = $3")+`.*`+regexp.QuoteMeta("AND type = $4")+`.*`+regexp.QuoteMeta("AND credentials = $5::jsonb")+`.*`+regexp.QuoteMeta("AND proxy_id IS NOT DISTINCT FROM $6")+`.*`+regexp.QuoteMeta("COALESCE(extra -> 'upstream_billing_probe', 'null'::jsonb) = $7::jsonb")+`.*`+regexp.QuoteMeta("COALESCE(extra -> 'upstream_billing_probe_enabled', 'null'::jsonb) = $8::jsonb")+`.*`+regexp.QuoteMeta("COALESCE(extra -> 'upstream_billing_rate_sync_enabled', 'null'::jsonb) = $9::jsonb")).
-				WithArgs(sqlmock.AnyArg(), int64(17), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test","base_url":"http://127.0.0.1:8080"}`, int64(9), `{"status":"stale"}`, "null", "null", nil).
+				WithArgs(sqlmock.AnyArg(), int64(17), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test","base_url":"http://127.0.0.1:8080"}`, int64(9), `{"status":"stale"}`, "null", "null", nil, "", "").
 				WillReturnResult(sqlmock.NewResult(0, tt.affected))
 			if tt.affected > 0 {
 				mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
@@ -122,7 +124,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRequiresSameIdentityAndSnapshot(t *te
 			}
 
 			txCtx := dbent.NewTxContext(context.Background(), tx)
-			err = repo.UpdateUpstreamBillingProbeSnapshot(txCtx, account, &service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK}, nil)
+			err = repo.UpdateUpstreamBillingProbeSnapshot(txCtx, account, &service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK}, nil, service.BillingGroupInfo{})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -136,7 +138,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRequiresSameIdentityAndSnapshot(t *te
 	}
 }
 
-func TestUpdateUpstreamBillingProbeSnapshotCommitsSnapshotAndOutboxAtomically(t *testing.T) {
+func TestUpdateUpstreamBillingProbeSnapshotWithAuditCommitsGroupAndOutboxAtomically(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
@@ -145,15 +147,18 @@ func TestUpdateUpstreamBillingProbeSnapshotCommitsSnapshotAndOutboxAtomically(t 
 	t.Cleanup(func() { _ = client.Close() })
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT rate_multiplier FROM accounts WHERE id = $1 AND deleted_at IS NULL FOR UPDATE")).
+		WithArgs(int64(17)).
+		WillReturnRows(sqlmock.NewRows([]string{"rate_multiplier"}).AddRow(0.3))
 	mock.ExpectExec(`(?s)`+regexp.QuoteMeta("UPDATE accounts")+`.*`+regexp.QuoteMeta("rate_multiplier = CASE")+`.*`+regexp.QuoteMeta("THEN $10::numeric")+`.*`+regexp.QuoteMeta("AND credentials = $5::jsonb")+`.*`+regexp.QuoteMeta("AND proxy_id IS NOT DISTINCT FROM $6")+`.*`+regexp.QuoteMeta("COALESCE(extra -> 'upstream_billing_probe', 'null'::jsonb) = $7::jsonb")).
-		WithArgs(sqlmock.AnyArg(), int64(17), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test"}`, nil, "null", "true", "true", 0.065).
+		WithArgs(sqlmock.AnyArg(), int64(17), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test"}`, nil, "null", "true", "true", 0.065, "Pro", "Group description").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
 		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(17), nil, nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO audit_logs")).
 		WithArgs(sqlmock.AnyArg(), nil, "", "system", "", "", "admin.accounts.upstream_billing_probe.rate_sync",
-			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 17, newRate: 0.065}).
+			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 17, previousRate: 0.3, newRate: 0.065}).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
@@ -174,12 +179,15 @@ func TestUpdateUpstreamBillingProbeSnapshotCommitsSnapshotAndOutboxAtomically(t 
 	}
 	rateMultiplier := 0.065
 
-	err = repo.CommitAccountObservation(
+	err = repo.UpdateUpstreamBillingProbeSnapshotWithAudit(
 		context.Background(),
 		account,
 		&service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK},
 		&rateMultiplier,
-		rateSyncAuditFixture(17, 0.2, rateMultiplier),
+		service.BillingGroupInfo{Name: "Pro", Description: "Group description"},
+		func(previousRate float64) *service.AuditLog {
+			return rateSyncAuditFixture(17, previousRate, rateMultiplier)
+		},
 	)
 
 	require.NoError(t, err)
@@ -195,15 +203,18 @@ func TestUpdateUpstreamBillingProbeSnapshotRollsBackWhenAuditInsertFails(t *test
 	t.Cleanup(func() { _ = client.Close() })
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT rate_multiplier FROM accounts WHERE id = $1 AND deleted_at IS NULL FOR UPDATE")).
+		WithArgs(int64(19)).
+		WillReturnRows(sqlmock.NewRows([]string{"rate_multiplier"}).AddRow(nil))
 	mock.ExpectExec(`(?s)`+regexp.QuoteMeta("UPDATE accounts")+`.*`+regexp.QuoteMeta("rate_multiplier = CASE")+`.*`+regexp.QuoteMeta("AND credentials = $5::jsonb")).
-		WithArgs(sqlmock.AnyArg(), int64(19), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-private"}`, nil, "null", "true", "true", 0.7).
+		WithArgs(sqlmock.AnyArg(), int64(19), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-private"}`, nil, "null", "true", "true", 0.7, "", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).
 		WithArgs(service.SchedulerOutboxEventAccountChanged, int64(19), nil, nil, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO audit_logs")).
 		WithArgs(sqlmock.AnyArg(), nil, "", "system", "", "", "admin.accounts.upstream_billing_probe.rate_sync",
-			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 19, newRate: 0.7}).
+			"", "", "", "", "", "", 200, int64(0), safeProbeAuditExtra{accountID: 19, previousRate: 1, newRate: 0.7}).
 		WillReturnError(errors.New("audit insert failed"))
 	mock.ExpectRollback()
 
@@ -226,7 +237,12 @@ func TestUpdateUpstreamBillingProbeSnapshotRollsBackWhenAuditInsertFails(t *test
 		Data:       map[string]any{"effective_rate_multiplier": 0.7},
 	}
 
-	err = repo.CommitAccountObservation(context.Background(), account, snapshot, &rateMultiplier, rateSyncAuditFixture(19, 1, rateMultiplier))
+	err = repo.UpdateUpstreamBillingProbeSnapshotWithAudit(
+		context.Background(), account, snapshot, &rateMultiplier, service.BillingGroupInfo{},
+		func(previousRate float64) *service.AuditLog {
+			return rateSyncAuditFixture(19, previousRate, rateMultiplier)
+		},
+	)
 
 	require.EqualError(t, err, "audit insert failed")
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -260,7 +276,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRejectsChangedProxyIdentity(t *testin
 		},
 	}
 	repo := newAccountRepositoryWithSQL(client, db, nil)
-	err = repo.UpdateUpstreamBillingProbeSnapshot(dbent.NewTxContext(context.Background(), tx), account, &service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK}, nil)
+	err = repo.UpdateUpstreamBillingProbeSnapshot(dbent.NewTxContext(context.Background(), tx), account, &service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK}, nil, service.BillingGroupInfo{})
 
 	require.ErrorIs(t, err, service.ErrUpstreamBillingProbeIdentityChanged)
 	mock.ExpectRollback()
@@ -278,7 +294,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRollsBackWhenOutboxFails(t *testing.T
 
 	mock.ExpectBegin()
 	mock.ExpectExec(`(?s)`+regexp.QuoteMeta("UPDATE accounts")+`.*`+regexp.QuoteMeta("AND proxy_id IS NOT DISTINCT FROM $6")+`.*`+regexp.QuoteMeta("COALESCE(extra -> 'upstream_billing_probe', 'null'::jsonb) = $7::jsonb")).
-		WithArgs(sqlmock.AnyArg(), int64(18), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test"}`, nil, "null", "true", "true", 0.7).
+		WithArgs(sqlmock.AnyArg(), int64(18), service.PlatformOpenAI, service.AccountTypeAPIKey, `{"api_key":"sk-test"}`, nil, "null", "true", "true", 0.7, "", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).WillReturnError(errors.New("outbox failed"))
 	mock.ExpectRollback()
@@ -301,6 +317,7 @@ func TestUpdateUpstreamBillingProbeSnapshotRollsBackWhenOutboxFails(t *testing.T
 		account,
 		&service.UpstreamBillingProbeSnapshot{Status: service.UpstreamBillingProbeStatusOK},
 		&rateMultiplier,
+		service.BillingGroupInfo{},
 	)
 
 	require.EqualError(t, err, "outbox failed")

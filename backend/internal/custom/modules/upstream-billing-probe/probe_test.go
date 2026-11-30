@@ -1262,10 +1262,14 @@ func TestUpstreamBillingProbeLeaderLockRunsUngatedWhenCacheFailsWithoutDB(t *tes
 func TestLeaderLockAdapterFallsBackToDBWhenCacheErrors(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
 
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")).WithArgs(sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"pg_try_advisory_lock"}).AddRow(true))
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_unlock($1)")).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectClose()
+	t.Cleanup(func() {
+		require.NoError(t, db.Close())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 
 	adapter := NewLeaderLockAdapter(&fakeLeaderLockCache{acquireErr: context.DeadlineExceeded}, db)
 	release, acquired, err := adapter.Acquire(context.Background(), "probe:lock", "instance-1", time.Minute)
@@ -1274,7 +1278,6 @@ func TestLeaderLockAdapterFallsBackToDBWhenCacheErrors(t *testing.T) {
 	require.True(t, acquired, "DB advisory-lock fallback should acquire after a cache error")
 	require.NotNil(t, release)
 	release()
-	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestUpstreamBillingProbeLeaderLockUsesCadenceBuckets(t *testing.T) {

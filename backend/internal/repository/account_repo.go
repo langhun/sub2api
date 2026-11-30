@@ -62,6 +62,7 @@ var schedulerNeutralExtraKeyPrefixes = []string{
 	"passive_usage_",
 	"upstream_billing_probe",
 	"upstream_billing_rate_sync",
+	"upstream_billing_group_sync",
 	"ollama_cloud_usage",
 }
 
@@ -470,7 +471,7 @@ func (r *accountRepository) Update(ctx context.Context, account *service.Account
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.Update(ctx, account)
 	}
-	return r.updateAccount(ctx, account, nil, account.RateMultiplier)
+	return r.updateAccount(ctx, account, service.AccountBillingSettingsUpdate{RateMultiplier: account.RateMultiplier, SetName: true, SetNotes: true})
 }
 
 // UpdateWithAccountBillingSettings applies an admin account edit while
@@ -479,17 +480,15 @@ func (r *accountRepository) Update(ctx context.Context, account *service.Account
 func (r *accountRepository) UpdateWithAccountBillingSettings(
 	ctx context.Context,
 	account *service.Account,
-	extraUpdates map[string]any,
-	rateMultiplier *float64,
+	settings service.AccountBillingSettingsUpdate,
 ) error {
-	return r.updateAccount(ctx, account, extraUpdates, rateMultiplier)
+	return r.updateAccount(ctx, account, settings)
 }
 
 func (r *accountRepository) updateAccount(
 	ctx context.Context,
 	account *service.Account,
-	extraUpdates map[string]any,
-	explicitRateMultiplier *float64,
+	settings service.AccountBillingSettingsUpdate,
 ) error {
 	if account == nil {
 		return nil
@@ -518,8 +517,7 @@ func (r *accountRepository) updateAccount(
 		ctx,
 		client,
 		account,
-		extraUpdates,
-		explicitRateMultiplier,
+		settings,
 	)
 	if err != nil {
 		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
@@ -546,10 +544,9 @@ func (r *accountRepository) updateLockedAccount(
 	ctx context.Context,
 	client *dbent.Client,
 	account *service.Account,
-	extraUpdates map[string]any,
-	explicitRateMultiplier *float64,
+	settings service.AccountBillingSettingsUpdate,
 ) (*dbent.Account, error) {
-	extra, err := lockAndMergeAccountExtra(ctx, client, account, extraUpdates)
+	extra, err := lockAndMergeAccountProbeExtra(ctx, client, account, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -561,8 +558,6 @@ func (r *accountRepository) updateLockedAccount(
 	}
 
 	builder := client.Account.UpdateOneID(account.ID).
-		SetName(account.Name).
-		SetNillableNotes(account.Notes).
 		SetPlatform(account.Platform).
 		SetType(account.Type).
 		SetCredentials(normalizeJSONMap(account.Credentials)).
@@ -574,8 +569,18 @@ func (r *accountRepository) updateLockedAccount(
 		SetSchedulable(schedulable).
 		SetAutoPauseOnExpired(account.AutoPauseOnExpired)
 
-	if explicitRateMultiplier != nil {
-		builder.SetRateMultiplier(*explicitRateMultiplier)
+	if settings.SetName {
+		builder.SetName(account.Name)
+	}
+	if settings.SetNotes {
+		if account.Notes == nil {
+			builder.ClearNotes()
+		} else {
+			builder.SetNotes(*account.Notes)
+		}
+	}
+	if settings.RateMultiplier != nil {
+		builder.SetRateMultiplier(*settings.RateMultiplier)
 	}
 	if account.LoadFactor != nil {
 		builder.SetLoadFactor(*account.LoadFactor)
@@ -613,21 +618,17 @@ func (r *accountRepository) updateLockedAccount(
 	} else {
 		builder.ClearSessionWindowStatus()
 	}
-	if account.Notes == nil {
-		builder.ClearNotes()
-	}
-
 	builder.SetQuotaDimension(dbaccount.QuotaDimension(account.QuotaDimensionOrDefault()))
 	builder.SetNillableParentAccountID(account.ParentAccountID)
 
 	return builder.Save(ctx)
 }
 
-func lockAndMergeAccountExtra(
+func lockAndMergeAccountProbeExtra(
 	ctx context.Context,
 	client *dbent.Client,
 	account *service.Account,
-	explicitUpdates map[string]any,
+	settings service.AccountBillingSettingsUpdate,
 ) (map[string]any, error) {
 	credentials, err := json.Marshal(normalizeJSONMap(account.Credentials))
 	if err != nil {
@@ -739,6 +740,10 @@ func lockAndMergeAccountExtra(
 		}
 	}
 	for _, key := range []string{
+		service.UpstreamBillingProbeEnabledExtraKey,
+		service.UpstreamBillingRateSyncEnabledExtraKey,
+		service.UpstreamBillingGroupSyncEnabledExtraKey,
+		service.UpstreamBillingProbeExtraKey,
 		service.OllamaCloudUsageSessionExtraKey,
 		service.OllamaCloudUsageAutoRefreshExtraKey,
 		service.OllamaCloudUsageSnapshotExtraKey,
@@ -747,6 +752,44 @@ func lockAndMergeAccountExtra(
 	} {
 		delete(extra, key)
 	}
+	probeAccount := service.IsUpstreamBillingProbeIdentity(account.Platform, account.Type)
+	probeEnabled := false
+	probeEnabledPresent := false
+	if probeAccount {
+		if value, ok := currentExtraMap[service.UpstreamBillingProbeEnabledExtraKey].(bool); ok {
+			probeEnabled = value
+			probeEnabledPresent = true
+		}
+		if settings.ProbeEnabled != nil {
+			probeEnabled = *settings.ProbeEnabled
+			probeEnabledPresent = true
+		}
+		if probeEnabledPresent {
+			extra[service.UpstreamBillingProbeEnabledExtraKey] = probeEnabled
+		}
+		for _, flag := range []struct {
+			key       string
+			requested *bool
+		}{
+			{service.UpstreamBillingRateSyncEnabledExtraKey, settings.RateSyncEnabled},
+			{service.UpstreamBillingGroupSyncEnabledExtraKey, settings.GroupSyncEnabled},
+		} {
+			enabled, present := currentExtraMap[flag.key].(bool)
+			if flag.requested != nil {
+				enabled, present = *flag.requested, true
+			}
+			if present || (settings.ProbeEnabled != nil && !*settings.ProbeEnabled) {
+				extra[flag.key] = probeEnabled && enabled
+			}
+		}
+	}
+	probeExplicitlyDisabled := probeEnabledPresent && !probeEnabled
+	if identityUnchanged && !probeExplicitlyDisabled {
+		if snapshot := currentExtraMap[service.UpstreamBillingProbeExtraKey]; snapshot != nil {
+			extra[service.UpstreamBillingProbeExtraKey] = snapshot
+		}
+	}
+
 	if service.IsOllamaCloudUsageAccount(account) && ollamaGroupIdentityUnchanged {
 		for key, raw := range map[string][]byte{
 			service.OllamaCloudUsageSessionExtraKey:     currentOllamaSession,
@@ -800,7 +843,7 @@ func lockAndMergeAccountExtra(
 			extra[key] = value
 		}
 	}
-	return service.MergeLockedAccountConfigurationExtra(currentExtraMap, extra, account, identityUnchanged, explicitUpdates), nil
+	return service.MergeLockedAccountConfigurationExtra(currentExtraMap, extra, account, identityUnchanged, settings.ConfigurationExtraUpdates), nil
 }
 
 func decodeAccountExtraJSON(raw []byte) (any, bool, error) {
@@ -2953,7 +2996,10 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		return err
 	}
 
-	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates)
+	clearProbeSnapshot := upstreamBillingProbeExplicitlyDisabled(updates)
+	probeSnapshot, probeSnapshotIncluded := updates[service.UpstreamBillingProbeExtraKey]
+	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates) || clearProbeSnapshot ||
+		(probeSnapshotIncluded && probeSnapshot == nil)
 	baseCtx := ctx
 	contextTx := dbent.TxFromContext(ctx)
 	client := clientFromContext(ctx, r.client)
@@ -2971,6 +3017,9 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		}
 	}
 	extraExpression := "COALESCE(extra, '{}'::jsonb) || $1::jsonb"
+	if clearProbeSnapshot {
+		extraExpression = "(" + extraExpression + ") - 'upstream_billing_probe'"
+	}
 	nextArg := 2
 	removeKeys := nilExtraUpdateKeys(updates)
 	for range removeKeys {
@@ -3032,8 +3081,22 @@ func (r *accountRepository) UpdateUpstreamBillingProbeSnapshot(
 	account *service.Account,
 	snapshot *service.UpstreamBillingProbeSnapshot,
 	rateMultiplier *float64,
+	group service.BillingGroupInfo,
 ) error {
-	return r.commitAccountObservation(ctx, account, snapshot, rateMultiplier, nil)
+	return r.commitAccountObservation(ctx, account, snapshot, rateMultiplier, group, nil)
+}
+
+// UpdateUpstreamBillingProbeSnapshotWithAudit commits the probe result, group
+// metadata, and audit event in the same transaction.
+func (r *accountRepository) UpdateUpstreamBillingProbeSnapshotWithAudit(
+	ctx context.Context,
+	account *service.Account,
+	snapshot *service.UpstreamBillingProbeSnapshot,
+	rateMultiplier *float64,
+	group service.BillingGroupInfo,
+	buildAudit func(float64) *service.AuditLog,
+) error {
+	return r.commitAccountObservation(ctx, account, snapshot, rateMultiplier, group, buildAudit)
 }
 
 // CommitAccountObservation atomically persists an account snapshot, optional
@@ -3045,7 +3108,11 @@ func (r *accountRepository) CommitAccountObservation(
 	rateMultiplier *float64,
 	audit *service.AuditLog,
 ) error {
-	return r.commitAccountObservation(ctx, account, snapshot, rateMultiplier, audit)
+	var buildAudit func(float64) *service.AuditLog
+	if audit != nil {
+		buildAudit = func(float64) *service.AuditLog { return audit }
+	}
+	return r.commitAccountObservation(ctx, account, snapshot, rateMultiplier, service.BillingGroupInfo{}, buildAudit)
 }
 
 func (r *accountRepository) commitAccountObservation(
@@ -3053,23 +3120,27 @@ func (r *accountRepository) commitAccountObservation(
 	account *service.Account,
 	snapshot *service.UpstreamBillingProbeSnapshot,
 	rateMultiplier *float64,
-	audit *service.AuditLog,
+	group service.BillingGroupInfo,
+	buildAudit func(float64) *service.AuditLog,
 ) error {
 	if account == nil || snapshot == nil {
 		return service.ErrAccountNilInput
 	}
+	if snapshot.Status != service.UpstreamBillingProbeStatusOK {
+		rateMultiplier = nil
+		group = service.BillingGroupInfo{}
+	}
 	if dbent.TxFromContext(ctx) == nil {
 		tx, err := r.client.Tx(ctx)
 		if errors.Is(err, dbent.ErrTxStarted) {
-			return r.updateUpstreamBillingProbeSnapshotInTx(ctx, account, snapshot, rateMultiplier, audit)
+			return r.updateUpstreamBillingProbeSnapshotInTx(ctx, account, snapshot, rateMultiplier, group, buildAudit)
 		}
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
 
-		txCtx := dbent.NewTxContext(ctx, tx)
-		if err := r.updateUpstreamBillingProbeSnapshotInTx(txCtx, account, snapshot, rateMultiplier, audit); err != nil {
+		if err := r.updateUpstreamBillingProbeSnapshotInTx(dbent.NewTxContext(ctx, tx), account, snapshot, rateMultiplier, group, buildAudit); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -3080,7 +3151,7 @@ func (r *accountRepository) commitAccountObservation(
 		r.syncSchedulerAccountSnapshot(ctx, account.ID)
 		return nil
 	}
-	return r.updateUpstreamBillingProbeSnapshotInTx(ctx, account, snapshot, rateMultiplier, audit)
+	return r.updateUpstreamBillingProbeSnapshotInTx(ctx, account, snapshot, rateMultiplier, group, buildAudit)
 }
 
 func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
@@ -3088,7 +3159,8 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	account *service.Account,
 	snapshot *service.UpstreamBillingProbeSnapshot,
 	rateMultiplier *float64,
-	audit *service.AuditLog,
+	group service.BillingGroupInfo,
+	buildAudit func(float64) *service.AuditLog,
 ) error {
 	payload, err := json.Marshal(map[string]any{service.UpstreamBillingProbeExtraKey: snapshot})
 	if err != nil {
@@ -3130,6 +3202,13 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	if !proxyMatches {
 		return service.ErrUpstreamBillingProbeIdentityChanged
 	}
+	var previousRate float64
+	if buildAudit != nil {
+		previousRate, err = lockAccountObservationRate(ctx, client, account.ID)
+		if err != nil {
+			return err
+		}
+	}
 	var proxyID any
 	if account.ProxyID != nil {
 		proxyID = *account.ProxyID
@@ -3145,6 +3224,10 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 				THEN $10::numeric
 				ELSE rate_multiplier
 			END,
+			name = CASE WHEN extra @> '{"upstream_billing_group_sync_enabled": true, "upstream_billing_probe_enabled": true}'::jsonb
+				THEN COALESCE(NULLIF($11, ''), name) ELSE name END,
+			notes = CASE WHEN extra @> '{"upstream_billing_group_sync_enabled": true, "upstream_billing_probe_enabled": true}'::jsonb
+				THEN COALESCE(NULLIF($12, ''), notes) ELSE notes END,
 			updated_at = NOW()
 		WHERE id = $2
 			AND platform = $3
@@ -3155,7 +3238,7 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 			AND COALESCE(extra -> 'upstream_billing_probe_enabled', 'null'::jsonb) = $8::jsonb
 			AND COALESCE(extra -> 'upstream_billing_rate_sync_enabled', 'null'::jsonb) = $9::jsonb
 			AND deleted_at IS NULL
-	`, string(payload), account.ID, account.Platform, account.Type, string(credentials), proxyID, string(expectedSnapshotJSON), string(expectedEnabledJSON), string(expectedRateSyncEnabledJSON), rateMultiplier)
+	`, string(payload), account.ID, account.Platform, account.Type, string(credentials), proxyID, string(expectedSnapshotJSON), string(expectedEnabledJSON), string(expectedRateSyncEnabledJSON), rateMultiplier, group.Name, group.Description)
 	if err != nil {
 		return err
 	}
@@ -3169,12 +3252,39 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &account.ID, nil, nil); err != nil {
 		return err
 	}
-	if audit != nil {
-		if err := InsertAuditLogInTransaction(ctx, client, audit); err != nil {
-			return err
+	if buildAudit != nil {
+		if audit := buildAudit(previousRate); audit != nil {
+			return InsertAuditLogInTransaction(ctx, client, audit)
 		}
 	}
 	return nil
+}
+
+func lockAccountObservationRate(ctx context.Context, client *dbent.Client, accountID int64) (float64, error) {
+	rows, err := client.QueryContext(ctx, `
+		SELECT rate_multiplier FROM accounts
+		WHERE id = $1 AND deleted_at IS NULL
+		FOR UPDATE
+	`, accountID)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, service.ErrUpstreamBillingProbeIdentityChanged
+	}
+	var rate sql.NullFloat64
+	if err := rows.Scan(&rate); err != nil {
+		return 0, err
+	}
+	current := service.Account{}
+	if rate.Valid {
+		current.RateMultiplier = &rate.Float64
+	}
+	return current.BillingRateMultiplier(), nil
 }
 
 func lockAndMatchProbeProxyIdentity(ctx context.Context, client *dbent.Client, account *service.Account) (bool, error) {
@@ -3229,6 +3339,11 @@ func nilExtraUpdateKeys(updates map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func upstreamBillingProbeExplicitlyDisabled(extra map[string]any) bool {
+	enabled, ok := extra[service.UpstreamBillingProbeEnabledExtraKey].(bool)
+	return ok && !enabled
 }
 
 func isSchedulerNeutralExtraKey(key string) bool {
@@ -3310,6 +3425,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		args = append(args, *updates.Schedulable)
 		idx++
 	}
+	if updates.ProbeEnabled != nil {
+		updates.Extra = copyJSONMap(normalizeJSONMap(updates.Extra))
+		updates.Extra[service.UpstreamBillingProbeEnabledExtraKey] = *updates.ProbeEnabled
+	}
 	// JSONB 需要合并而非覆盖，使用 raw SQL 保持旧行为。
 	credentialPlaceholder := ""
 	if len(updates.Credentials) > 0 {
@@ -3379,6 +3498,9 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 				extraExpression = "(" + extraExpression + ") - $" + itoa(idx) + "::text"
 				args = append(args, key)
 				idx++
+			}
+			if upstreamBillingProbeExplicitlyDisabled(updates.Extra) {
+				extraExpression = "(" + extraExpression + ") - 'upstream_billing_probe'"
 			}
 		}
 		eligibleAccount := "platform IN (" + ollamaCloudUsagePlatformsSQL + ") AND type = 'apikey'"
@@ -3459,6 +3581,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	whereClause := " WHERE id = ANY($" + itoa(idx) + ") AND deleted_at IS NULL"
 	args = append(args, pq.Array(ids))
 	idx++
+	if updates.ProbeEnabled != nil {
+		whereClause += " AND type = $" + itoa(idx)
+		args = append(args, service.AccountTypeAPIKey)
+	}
 	query := "UPDATE accounts SET " + joinClauses(setClauses, ", ") + whereClause
 
 	baseCtx := ctx
@@ -3487,6 +3613,15 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	rows, err := result.RowsAffected()
 	if err != nil {
 		return 0, err
+	}
+	if updates.ProbeEnabled != nil {
+		seenIDs := make(map[int64]struct{}, len(ids))
+		for _, id := range ids {
+			seenIDs[id] = struct{}{}
+		}
+		if rows != int64(len(seenIDs)) {
+			return 0, service.ErrUpstreamBillingProbeAccountInvalid
+		}
 	}
 	if rows > 0 {
 		payload := map[string]any{"account_ids": ids}
@@ -3998,6 +4133,110 @@ func (r *accountRepository) ListByExtraFieldPage(
 		return nil, err
 	}
 	return page, nil
+}
+
+// ListDueUpstreamBillingProbeAccounts bounds result hydration and network work.
+// PostgreSQL's jsonpath datetime parser accepts at most six fractional digits.
+// Trim RFC3339Nano fractions before parsing so they do not sort as malformed.
+func (r *accountRepository) ListDueUpstreamBillingProbeAccounts(ctx context.Context, now time.Time, limit int) ([]service.Account, error) {
+	if limit <= 0 {
+		return []service.Account{}, nil
+	}
+	if r.sql == nil {
+		return nil, errors.New("account repository SQL executor not configured")
+	}
+
+	rows, err := r.sql.QueryContext(ctx, `
+		WITH candidates AS (
+			SELECT
+				id,
+				extra #>> '{upstream_billing_probe,status}' AS probe_status,
+				extra #>> '{upstream_billing_probe,next_probe_at}' AS next_probe_at
+			FROM accounts
+			WHERE deleted_at IS NULL
+				AND status = 'active'
+				AND type = 'apikey'
+				AND extra @> '{"upstream_billing_probe_enabled": true}'::jsonb
+		), parsed AS MATERIALIZED (
+			SELECT
+				id,
+				probe_status,
+				next_probe_at,
+				next_probe_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' AS rfc3339_shape,
+				jsonb_path_query_first_tz(
+					jsonb_build_object(
+						'value',
+						replace(regexp_replace(regexp_replace(
+							next_probe_at,
+							'(\.[0-9]{6})[0-9]+(Z|[+-][0-9]{2}:[0-9]{2})$',
+							'\1\2'
+						), 'Z$', '+00:00'), 'T', ' ')
+					),
+					'$.value.datetime()',
+					'{}'::jsonb,
+					true
+				) #>> '{}' AS parsed_next_probe_at
+			FROM candidates
+		), normalized AS (
+			SELECT
+				id,
+				probe_status,
+				next_probe_at,
+				parsed_next_probe_at,
+				rfc3339_shape AND parsed_next_probe_at IS NOT NULL AS valid_next_probe_at
+			FROM parsed
+		)
+		SELECT id
+		FROM normalized
+		WHERE probe_status NOT IN ('ok', 'unsupported', 'failed')
+			OR probe_status IS NULL
+			OR next_probe_at IS NULL
+			OR NOT valid_next_probe_at
+			OR CASE WHEN valid_next_probe_at THEN parsed_next_probe_at::timestamptz <= $1 ELSE FALSE END
+		ORDER BY
+			CASE
+				WHEN probe_status NOT IN ('ok', 'unsupported', 'failed')
+					OR probe_status IS NULL
+					OR next_probe_at IS NULL
+					OR NOT valid_next_probe_at
+				THEN 0
+				ELSE 1
+			END ASC,
+			CASE WHEN valid_next_probe_at THEN parsed_next_probe_at::timestamptz END ASC NULLS FIRST,
+			id ASC
+		LIMIT $2
+	`, now.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	ids := make([]int64, 0, limit)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []service.Account{}, nil
+	}
+
+	accounts, err := r.GetByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]service.Account, 0, len(accounts))
+	for _, account := range accounts {
+		if account != nil {
+			out = append(out, *account)
+		}
+	}
+	return out, nil
 }
 
 // nowUTC is a SQL expression to generate a UTC RFC3339 timestamp string.

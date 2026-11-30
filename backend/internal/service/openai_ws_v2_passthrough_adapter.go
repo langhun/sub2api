@@ -1015,8 +1015,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if !shouldCooldownOpenAITransientUpstreamError(statusCode, responseBody) {
 					s.recordOpenAIWSPassthroughTransportFailure(account, capturedSessionModel)
 				}
-				if classifyUpstreamTransportError(err).Persistent {
-					s.tempUnscheduleOpenAITransportError(ctx, account, sanitizeUpstreamErrorMessage(err.Error()))
+				switch classifyUpstreamTransportError(err) {
+				case upstreamTransportReachability:
+					s.tempUnscheduleOpenAITransportError(ctx, account, sanitizeUpstreamErrorMessage(err.Error()), openAITransportReachabilityCooldown)
+				case upstreamTransportProxyAuth:
+					s.tempUnscheduleOpenAITransportError(ctx, account, sanitizeUpstreamErrorMessage(err.Error()), openAITransportProxyAuthCooldown)
 				}
 				return failoverErr
 			}

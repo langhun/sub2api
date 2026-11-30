@@ -270,7 +270,7 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 		value := m.fetchNewAPIRate(requestCtx, root, headers, account)
 		if err := ctx.Err(); err != nil {
 			m.mu.Lock()
-			if force && m.rateRefresh[key] == now {
+			if force && m.rateRefresh[key].Equal(now) {
 				delete(m.rateRefresh, key)
 			}
 			m.mu.Unlock()

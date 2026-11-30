@@ -56,7 +56,7 @@ const { t } = useI18n()
 const update = (patch: Partial<UpstreamBillingFormValues>) => emit('update:modelValue', { ...props.modelValue, ...patch })
 const autoProbeEnabled = computed({
   get: () => props.modelValue.autoProbeEnabled,
-  set: (value: boolean) => update({ autoProbeEnabled: value, ...(value ? {} : { syncRateEnabled: false }) })
+  set: (value: boolean) => update({ autoProbeEnabled: value, ...(value ? {} : { syncRateEnabled: false, groupSyncEnabled: false }) })
 })
 const syncRateEnabled = computed({
   get: () => props.modelValue.syncRateEnabled,

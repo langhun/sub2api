@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	upstreambillingprobe "github.com/Wei-Shaw/sub2api/internal/custom/modules/upstream-billing-probe"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -38,6 +39,7 @@ func (s *AccountRepoSuite) TestListWithFilters_SortByPriorityDesc() {
 }
 
 func (s *AccountRepoSuite) TestListWithFilters_SortByUpstreamBillingRateWithMissingLast() {
+	s.T().Cleanup(service.RegisterAccountSortExpressionExtension(upstreambillingprobe.NewRateSortExpressionExtension()))
 	makeAccount := func(name, status string, rate any) {
 		extra := map[string]any{}
 		if rate != nil {
@@ -72,6 +74,7 @@ func (s *AccountRepoSuite) TestListWithFilters_SortByUpstreamBillingRateWithMiss
 }
 
 func (s *AccountRepoSuite) TestListWithFilters_SortByCurrentUpstreamBillingRateDuringPeak() {
+	s.T().Cleanup(service.RegisterAccountSortExpressionExtension(upstreambillingprobe.NewRateSortExpressionExtension()))
 	now := time.Now()
 	locations := []string{"UTC", "Asia/Shanghai", "America/New_York", "Europe/London"}
 	var timezone string

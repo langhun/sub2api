@@ -228,17 +228,26 @@ function Test-ExactReviewedUpstreamHotfix {
         [bool]$AgainstWorktree
     )
 
-    # A reviewed shared change is accepted only for its immutable review base
-    # and one exact final blob per path. Any later edit returns to shared.
+    # A reviewed shared change is accepted only against its immutable review
+    # commit or exact upstream file, and with one exact final blob per path.
     $reviewedBlobs = $null
+    $expectedTargetBlob = $null
     if ($Mode -eq 'OverlayBoundary' -and $script:BaselineCommit -eq $script:ReviewedUpstreamHotfixBase) {
         $reviewedBlobs = $script:ReviewedUpstreamHotfixBlobs
-    } elseif ($Mode -eq 'OverlayBoundary' -and $script:ReviewedOverlayHotfixBlobsByBase.ContainsKey($script:BaselineCommit)) {
-        $reviewedBlobs = $script:ReviewedOverlayHotfixBlobsByBase[$script:BaselineCommit]
+    } elseif ($Mode -eq 'OverlayBoundary' -and $script:ReviewedOverlayHotfixBlobPairs.ContainsKey($Path)) {
+        $reviewedPair = $script:ReviewedOverlayHotfixBlobPairs[$Path]
+        $upstreamBlob = [string](Invoke-Git @('ls-tree', '-r', '--format=%(objectname)', $script:BaselineCommit, '--', $Path))
+        if ($upstreamBlob -cne $reviewedPair.UpstreamBlob) {
+            return $false
+        }
+        $expectedTargetBlob = $reviewedPair.TargetBlob
     } elseif ($Mode -eq 'IncrementalOverlay' -and $script:BaselineCommit -eq $script:ReviewedIncrementalHotfixBase) {
         $reviewedBlobs = $script:ReviewedIncrementalHotfixBlobs
     }
-    if ($null -eq $reviewedBlobs -or -not $reviewedBlobs.ContainsKey($Path)) {
+    if ($null -ne $reviewedBlobs) {
+        $expectedTargetBlob = $reviewedBlobs[$Path]
+    }
+    if (-not $expectedTargetBlob) {
         return $false
     }
 
@@ -251,7 +260,7 @@ function Test-ExactReviewedUpstreamHotfix {
         $actualBlob = [string](Invoke-Git @('rev-parse', "$($script:TargetCommit):$Path"))
     }
 
-    return $actualBlob -eq $reviewedBlobs[$Path]
+    return $actualBlob -ceq $expectedTargetBlob
 }
 
 function Get-ChangedRows {
@@ -353,20 +362,17 @@ $script:ReviewedUpstreamHotfixBlobs = @{
     'backend/internal/repository/custom_group_usage_rollup_repo.go' = '1342478ab68e32dac4d1f8708a11decd6f31267a'
     'backend/internal/repository/dashboard_aggregation_repo.go' = '5266aef6f6fa4346619e882feb116d1284757105'
 }
-$script:ReviewedOverlayHotfixBlobsByBase = @{
-    # v0.2.22 merge compatibility: the upstream stream usage helper accepts a
-    # semantic output marker, not the returned error value.
-    '15871f904056f548dd874a1d069ffc6cdf777b78' = @{
-        'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
+$script:ReviewedOverlayHotfixBlobPairs = @{
+    # The streaming usage helper takes the semantic output marker in Bedrock.
+    'backend/internal/service/gateway_bedrock.go' = @{
+        UpstreamBlob = '196d9775790f01cd8f883149a0bff11f256756c1'
+        TargetBlob = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
     }
-    # v0.2.23 keeps the same upstream Bedrock blob; carry forward the reviewed
-    # compatibility adapter without turning the path into a broad allowlist.
-    '2af3f1e15c98c893a89255a037f551046883b8c0' = @{
-        'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
-    }
-    # v0.2.24 leaves gateway_bedrock.go unchanged upstream.
-    '328db26f450edbdf9f8d4344a3ea903ac6396842' = @{
-        'backend/internal/service/gateway_bedrock.go' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
+    # The native probe supplies the locked prior multiplier to an injected
+    # audit factory. Audit payload and policy remain in the custom module.
+    'backend/internal/service/upstream_billing_probe.go' = @{
+        UpstreamBlob = '55c07c17861ba004adb18a36fb10d74bcf06729b'
+        TargetBlob = '1fde7e8ad06159b3108f015ed524b8b5e5aea57e'
     }
 }
 $script:ReviewedIncrementalHotfixBase = '54dcc7eacebe5075077ce6ab5bfed18321e05c67'

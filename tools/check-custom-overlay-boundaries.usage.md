@@ -59,7 +59,7 @@ The gate reports the following ownership categories separately:
 | `verification-test` | Tests only; production behavior is still checked by the other categories. |
 | `published-immutable-migration` | A known migration that predates the chosen baseline. |
 | `historical-upstream-revert` | A shared path whose final content exactly matches the immutable upstream SHA for the current incremental baseline. |
-| `reviewed-upstream-hotfix` | A reviewed shared fix pinned to one immutable upstream or incremental base and exact final Git blob hashes. Any later edit is rejected as shared. |
+| `reviewed-upstream-hotfix` | A reviewed shared fix pinned to an immutable base commit and an exact final Git blob, or to exact upstream and final blobs. Changing a pinned value sends the path back to shared review. |
 
 The channel-monitor V2 Overlay uses three restricted backend ports for
 scheduling, result observation, and query-result extension, plus four fixed

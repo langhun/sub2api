@@ -203,6 +203,7 @@ export function createCustomAccountPageExtensionRuntime(options: unknown): Custo
 }
 
 export const customAccountFormExtensions: readonly CustomAccountFormExtension[] = [...upstreamBillingAccountFormExtensions]
+export { upstreamBillingGroupSyncModel } from './modules/upstream-billing-probe/accountExtension'
 export const customAccountCellExtensions: readonly CustomAccountCellExtension[] = [...upstreamBillingAccountCellExtensions]
 export const customAccountSortExtensions: readonly CustomAccountSortExtension[] = [...upstreamBillingAccountSortExtensions]
 export const customAccountRateHeaderExtensions: readonly { id: string; key: string; component: Component }[] = [

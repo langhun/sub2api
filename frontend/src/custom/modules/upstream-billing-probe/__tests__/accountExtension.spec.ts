@@ -7,7 +7,6 @@ import {
   customAccountCellExtensions,
   customAccountFormExtensions,
   customAccountSortExtensions,
-  loadCustomAccountFormValues,
   normalizeUpstreamBillingAccountPayload
 } from '../accountExtension'
 import { loadCustomAccountFormValues } from '@/custom/registry'
@@ -42,6 +41,19 @@ describe('upstream billing probe account Overlay', () => {
     })
   })
 
+  it('enables upstream probing when group sync is selected', () => {
+    expect(normalizeUpstreamBillingAccountPayload({ type: 'apikey' }, {
+      autoProbeEnabled: false,
+      syncRateEnabled: false,
+      groupSyncEnabled: true,
+      bulkEnabled: false,
+      bulkMode: 'enabled'
+    }, 'create')).toMatchObject({
+      upstream_billing_probe_enabled: true,
+      upstream_billing_group_sync_enabled: true
+    })
+  })
+
   it('declares the manual multiplier field managed only while rate sync is enabled', () => {
     const managesField = customAccountFormExtensions[0].managesField!
     expect(managesField('rate_multiplier', 'edit', { syncRateEnabled: true })).toBe(true)
@@ -53,12 +65,17 @@ describe('upstream billing probe account Overlay', () => {
     const values = loadCustomAccountFormValues({
       id: 7,
       type: 'apikey',
-      extra: { upstream_billing_probe_enabled: true, upstream_billing_rate_sync_enabled: true }
+      extra: {
+        upstream_billing_probe_enabled: true,
+        upstream_billing_rate_sync_enabled: true,
+        upstream_billing_group_sync_enabled: true
+      }
     } as never, 'edit', {})
 
     expect(values['upstream-billing-probe']).toEqual({
       autoProbeEnabled: true,
       syncRateEnabled: true,
+      groupSyncEnabled: true,
       bulkEnabled: false,
       bulkMode: 'enabled'
     })

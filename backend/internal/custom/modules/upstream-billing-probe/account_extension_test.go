@@ -23,7 +23,7 @@ func TestUpstreamBillingProbeAccountExtensionCreateCleansManagedExtraAndEnablesO
 	err := extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, account)
 	require.NoError(t, err)
 	require.Equal(t, "kept", account.Extra["custom"])
-	require.True(t, account.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
+	require.Equal(t, true, account.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 	require.NotContains(t, account.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
 	require.NotContains(t, account.Extra, service.UpstreamBillingProbeExtraKey)
 
@@ -33,7 +33,7 @@ func TestUpstreamBillingProbeAccountExtensionCreateCleansManagedExtraAndEnablesO
 	}
 	err = extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, typeSafe)
 	require.NoError(t, err)
-	require.True(t, typeSafe.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
+	require.Equal(t, true, typeSafe.Extra[service.UpstreamBillingProbeEnabledExtraKey])
 
 	invalid := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 	err = extension.Create(&service.CreateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: enabled}}, invalid)
@@ -70,15 +70,15 @@ func TestUpstreamBillingProbeAccountExtensionUpdatePreservesUnrelatedExtraAndInv
 	err := extension.Update(previous, &updated, &service.UpdateAccountInput{Extra: map[string]any{"custom": "after"}})
 	require.NoError(t, err)
 	require.Equal(t, "after", updated.Extra["custom"])
-	require.True(t, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
-	require.True(t, updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool))
+	require.Equal(t, true, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, true, updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey])
 	require.NotContains(t, updated.Extra, service.UpstreamBillingProbeExtraKey)
 
 	disabled := false
 	err = extension.Update(previous, &updated, &service.UpdateAccountInput{Extra: map[string]any{service.UpstreamBillingProbeEnabledExtraKey: disabled}})
 	require.NoError(t, err)
-	require.False(t, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
-	require.False(t, updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool))
+	require.Equal(t, false, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, false, updated.Extra[service.UpstreamBillingRateSyncEnabledExtraKey])
 }
 
 func TestUpstreamBillingProbeAccountExtensionRejectsManualRateAndBulkRateSyncConflict(t *testing.T) {
@@ -185,8 +185,6 @@ func TestUpstreamBillingProbeAccountExtensionValidatesTypedUpdateSettings(t *tes
 	}
 }
 
-func boolPointer(value bool) *bool { return &value }
-
 func TestUpstreamBillingProbeAccountExtensionReconcilesCRSExtraOnlyForMatchingIdentity(t *testing.T) {
 	extension := AccountConfigurationExtension()
 	existing := &service.Account{
@@ -205,15 +203,15 @@ func TestUpstreamBillingProbeAccountExtensionReconcilesCRSExtraOnlyForMatchingId
 	extra := map[string]any{"custom": "kept"}
 	extension.ReconcileExtra(existing, target, extra)
 	require.Equal(t, "kept", extra["custom"])
-	require.True(t, extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
-	require.True(t, extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool))
+	require.Equal(t, true, extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, true, extra[service.UpstreamBillingRateSyncEnabledExtraKey])
 	require.Equal(t, existing.Extra[service.UpstreamBillingProbeExtraKey], extra[service.UpstreamBillingProbeExtraKey])
 
 	target.Credentials = map[string]any{"api_key": "different"}
 	extra = map[string]any{"custom": "kept"}
 	extension.ReconcileExtra(existing, target, extra)
 	require.Equal(t, "kept", extra["custom"])
-	require.True(t, extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
-	require.True(t, extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool))
+	require.Equal(t, true, extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, true, extra[service.UpstreamBillingRateSyncEnabledExtraKey])
 	require.NotContains(t, extra, service.UpstreamBillingProbeExtraKey)
 }

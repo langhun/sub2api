@@ -41,8 +41,15 @@ var ProviderSet = wire.NewSet(
 	customsettings.ProviderSet,
 	platform.ProvideActivityWalletCapabilities,
 	codeformat.NewGenerator,
+	ProvideUpstreamBillingProbeAuditFactory,
 	ProvideRuntime,
 )
+
+// ProvideUpstreamBillingProbeAuditFactory wires Overlay auditing into the
+// native probe before its periodic worker starts.
+func ProvideUpstreamBillingProbeAuditFactory() service.UpstreamBillingProbeAuditFactory {
+	return upstreambillingprobe.NewNativeRateSyncAudit
+}
 
 // Runtime owns dependencies shared by custom modules as they are introduced.
 type Runtime struct {
@@ -63,11 +70,9 @@ type Runtime struct {
 	ChannelMonitorV2ActiveProbes *channelmonitorv2activeprobes.Module
 	XZNOAuthInvoice              *xznoauthinvoice.Module
 	UpstreamFinance              *upstreamfinance.Module
-	UpstreamBillingProbe         *upstreambillingprobe.Module
 	UsageQuerySettings           UsageQuerySettings
 	restoreRateObservation       func()
 	restoreAccountSort           func()
-	restoreAccountConfiguration  func()
 }
 
 // NewRuntime constructs the enabled custom modules at the composition root.
@@ -92,7 +97,6 @@ func NewRuntime(
 	channelMonitorV2Service *service.ChannelMonitorV2Service,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	settingService *service.SettingService,
-	accountTestService *service.AccountTestService,
 	redisClient *redis.Client,
 	cfg *config.Config,
 ) (*Runtime, error) {
@@ -201,15 +205,9 @@ func NewRuntime(
 	// legacy module available for historical data inspection/migration, but do
 	// not install it as an order extension or bonuses would be applied twice.
 	channelMonitorV2ActiveProbes := channelmonitorv2activeprobes.NewModule(db, customSettingsRegistry, channelMonitorRunner, settingService)
-	probeService := upstreambillingprobe.NewUpstreamBillingProbeService(
-		upstreambillingprobe.NewAccountAdapter(accountRepo),
-		upstreambillingprobe.NewAccountTestTransport(accountTestService),
-		upstreambillingprobe.NewSettingsAdapter(settingService),
-	)
+	// The upstream worker owns probe writes. Reuse its snapshots for local routing.
 	restoreRateObservation := service.RegisterRateObservationEvaluator(upstreambillingprobe.NewRateObservationEvaluator())
 	restoreAccountSort := service.RegisterAccountSortExpressionExtension(upstreambillingprobe.NewRateSortExpressionExtension())
-	restoreAccountConfiguration := service.RegisterAccountConfigurationExtension(upstreambillingprobe.AccountConfigurationExtension())
-	probeService.SetLeaderLock(upstreambillingprobe.NewLeaderLockAdapter(leaderLocks, db))
 	if channelMonitorService != nil {
 		channelMonitorService.SetCheckExtension(channelMonitorV2ActiveProbes)
 	}
@@ -234,10 +232,8 @@ func NewRuntime(
 		ChannelMonitorV2ActiveProbes: channelMonitorV2ActiveProbes,
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
 		UpstreamFinance:              upstreamfinance.NewModule(accountRepo, financeURLPolicy(cfg)),
-		UpstreamBillingProbe:         upstreambillingprobe.NewModule(probeService, adminService),
 		restoreRateObservation:       restoreRateObservation,
 		restoreAccountSort:           restoreAccountSort,
-		restoreAccountConfiguration:  restoreAccountConfiguration,
 		UsageQuerySettings:           customSettingsRegistry,
 	}, nil
 }

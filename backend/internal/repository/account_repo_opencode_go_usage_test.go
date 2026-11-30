@@ -68,17 +68,6 @@ func TestUpdateOpenCodeGoUsageSnapshotWritesSnapshotOnly(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// lockAndMergeAccountProbeExtra 的 SELECT 现在多出三列（opencode 组身份 / 开关 / 快照），
-// 供通用 Update 路径做 OpenCode 受管键的原子回填。
-func openCodeGoMergeMockColumns() []string {
-	return []string{
-		"identity_unchanged", "ollama_group_unchanged", "ollama_proxy_unchanged",
-		"extra", "ollama_session", "ollama_auto", "ollama_snapshot",
-		"opencode_group_unchanged", "opencode_auto", "opencode_snapshot",
-		"grok_observed_models", "upstream_model_metadata",
-	}
-}
-
 func openCodeGoSnapshotJSON() string {
 	previousAttempt := time.Date(2026, time.August, 15, 8, 0, 0, 0, time.UTC)
 	raw, err := json.Marshal(&service.OpenCodeGoUsageSnapshot{
@@ -187,10 +176,10 @@ func TestLockAndMergeAccountProbeExtraPreservesOpenCodeGoManagedState(t *testing
 			require.NoError(t, err)
 			mock.ExpectQuery(`(?s)`+regexp.QuoteMeta("SELECT")+`.*`+regexp.QuoteMeta("FOR NO KEY UPDATE")).
 				WithArgs(tt.account.ID, tt.account.Platform, tt.account.Type, string(credentials), nil).
-				WillReturnRows(sqlmock.NewRows(openCodeGoMergeMockColumns()).
-					AddRow(false, false, tt.proxyUnchanged, `{}`, nil, nil, nil, tt.groupUnchanged, tt.databaseAuto, tt.databaseSnapshot, nil, nil))
+				WillReturnRows(sqlmock.NewRows(lockAccountProbeExtraMockColumns()).
+					AddRow(false, false, tt.proxyUnchanged, nil, nil, nil, nil, tt.groupUnchanged, tt.databaseAuto, tt.databaseSnapshot, nil, nil))
 
-			got, err := lockAndMergeAccountExtra(context.Background(), client, tt.account, nil)
+			got, err := lockAndMergeAccountProbeExtra(context.Background(), client, tt.account, service.AccountBillingSettingsUpdate{})
 			require.NoError(t, err)
 			if tt.wantAuto == nil {
 				require.NotContains(t, got, service.OpenCodeGoUsageAutoRefreshExtraKey)

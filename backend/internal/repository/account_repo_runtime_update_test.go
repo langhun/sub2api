@@ -65,7 +65,7 @@ func TestAccountUpdateDoesNotWriteStaleRuntimeCooldown(t *testing.T) {
 			mock.ExpectCommit()
 
 			repo := newAccountRepositoryWithSQL(client, db, nil)
-			_, err = repo.updateLockedAccount(context.Background(), client, account, nil, nil)
+			_, err = repo.updateLockedAccount(context.Background(), client, account, service.AccountBillingSettingsUpdate{})
 			require.NoError(t, err)
 			require.NoError(t, mock.ExpectationsWereMet())
 			require.NotEmpty(t, updateSQL)

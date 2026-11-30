@@ -133,9 +133,10 @@ func TestDiscoveryResourcesNeverReturnSPAFallback(t *testing.T) {
 	for _, path := range []string{"/favicon.ico", "/sitemap.xml", "/robots.txt"} {
 		head := request(t, h, http.MethodHead, path)
 		want := 200
-		if path == "/favicon.ico" {
+		switch path {
+		case "/favicon.ico":
 			want = http.StatusFound
-		} else if path == "/sitemap.xml" {
+		case "/sitemap.xml":
 			want = 404
 		}
 		require.Equal(t, want, head.Code)

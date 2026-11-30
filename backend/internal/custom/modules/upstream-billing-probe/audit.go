@@ -8,21 +8,47 @@ import (
 
 const rateSyncAuditAction = "admin.accounts.upstream_billing_probe.rate_sync"
 
+// NewNativeRateSyncAudit builds the audit event for the upstream-owned probe
+// service without making the repository depend on this custom module.
+func NewNativeRateSyncAudit(
+	account *service.Account,
+	snapshot *service.UpstreamBillingProbeSnapshot,
+	previousRate float64,
+	nextRate *float64,
+) *service.AuditLog {
+	if account == nil || snapshot == nil || snapshot.Status != service.UpstreamBillingProbeStatusOK ||
+		!upstreamBillingRateSyncEnabled(account) {
+		return nil
+	}
+
+	outcome := "rejected"
+	reason := "invalid_multiplier"
+	if nextRate != nil {
+		outcome = "success"
+		reason = ""
+	}
+	return buildRateSyncAudit(account.ID, snapshot.ReceivedAt, previousRate, nextRate, outcome, reason)
+}
+
 func newRateSyncAudit(account *Account, snapshot *UpstreamBillingProbeSnapshot, nextRate *float64, outcome, reason string) *service.AuditLog {
 	if account == nil || snapshot == nil {
 		return nil
 	}
+	return buildRateSyncAudit(account.ID, snapshot.ReceivedAt, account.BillingRateMultiplier(), nextRate, outcome, reason)
+}
+
+func buildRateSyncAudit(accountID int64, receivedAt *time.Time, previousRate float64, nextRate *float64, outcome, reason string) *service.AuditLog {
 	observedAt := time.Time{}
-	if snapshot.ReceivedAt != nil {
-		observedAt = snapshot.ReceivedAt.UTC()
+	if receivedAt != nil {
+		observedAt = receivedAt.UTC()
 	}
 	extra := map[string]any{
-		"account_id":   account.ID,
-		"previous_rate": account.BillingRateMultiplier(),
-		"observed_at":  observedAt,
-		"outcome":      outcome,
-		"reason":       reason,
-		"source":       upstreamBillingRateObservationSource,
+		"account_id":    accountID,
+		"previous_rate": previousRate,
+		"observed_at":   observedAt,
+		"outcome":       outcome,
+		"reason":        reason,
+		"source":        upstreamBillingRateObservationSource,
 	}
 	if nextRate != nil {
 		extra["new_rate"] = *nextRate
