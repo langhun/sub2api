@@ -97,6 +97,9 @@ func SetupRouter(
 
 	// 注册路由
 	custom.RegisterRoutes(r, customRuntime, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter)
+	if customRuntime != nil && customRuntime.GroupPlatformRouting != nil {
+		compositeResolver.SetGroupRoutingPolicy(customRuntime.GroupPlatformRouting.Enabled)
+	}
 	registerRoutes(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, redisClient, panelRateLimiter)
 
 	return r

@@ -258,6 +258,11 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
+	if groupID, overridden := service.GroupPlatformOverride(parent); overridden {
+		if platform, resolved := service.ResolvedTargetPlatformFromContext(parent); resolved {
+			base = service.WithGroupPlatformOverride(service.WithResolvedTargetPlatform(base, platform), groupID)
+		}
+	}
 	return base
 }
 

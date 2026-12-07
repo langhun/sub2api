@@ -10,6 +10,22 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+type groupPlatformOverrideKey struct{}
+
+// WithGroupPlatformOverride records the original group that explicitly permits
+// a different provider; it does not change the API key's owning group.
+func WithGroupPlatformOverride(ctx context.Context, groupID int64) context.Context {
+	return context.WithValue(ctx, groupPlatformOverrideKey{}, groupID)
+}
+
+func GroupPlatformOverride(ctx context.Context) (int64, bool) {
+	if ctx != nil {
+		id, ok := ctx.Value(groupPlatformOverrideKey{}).(int64)
+		return id, ok && id > 0
+	}
+	return 0, false
+}
+
 // WithResolvedTargetPlatform stores the concrete provider chosen for a request
 // made through a composite group.
 func WithResolvedTargetPlatform(ctx context.Context, platform string) context.Context {

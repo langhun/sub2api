@@ -474,6 +474,48 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_DefaultDisabledUsesLega
 	require.False(t, decision.StickyPreviousHit)
 }
 
+func TestConcreteGroupRoutingKeepsGPTInTheAuthenticatedGroup(t *testing.T) {
+	group := &Group{ID: 36003, Platform: PlatformGemini, Status: StatusActive, SubscriptionType: SubscriptionTypeStandard}
+	otherGroup := &Group{ID: 36004, Platform: PlatformGemini, Status: StatusActive, SubscriptionType: SubscriptionTypeStandard}
+	key := &APIKey{ID: 36005, Group: group, GroupID: &group.ID}
+	resolver := &smartRoutingSequenceResolver{decisions: []*SmartRouteDecision{{GroupID: otherGroup.ID}}}
+	account := Account{
+		ID: 36006, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
+		Schedulable: true, Concurrency: 1, GroupIDs: []int64{group.ID},
+	}
+	otherOpenAI := account
+	otherOpenAI.ID, otherOpenAI.GroupIDs = 36007, []int64{otherGroup.ID}
+	gemini := account
+	gemini.ID, gemini.Platform = 36008, PlatformGemini
+	svc := &OpenAIGatewayService{
+		accountRepo: schedulerGroupAwareOpenAIAccountRepo{schedulerTestOpenAIAccountRepo{accounts: []Account{otherOpenAI, gemini, account}}},
+		channelService: &ChannelService{groupRepo: smartRoutingRetryGroupRepo{
+			groups: map[int64]*Group{group.ID: group, otherGroup.ID: otherGroup},
+		}},
+		smartRoutingResolver: resolver,
+		cfg:                  &config.Config{RunMode: config.RunModeStandard},
+	}
+	svc.channelService.cache.Store(populateChannelCache(nil, nil))
+	ctx := WithAPIKeyContext(context.Background(), key)
+	ctx = WithGroupPlatformOverride(WithResolvedTargetPlatform(ctx, PlatformOpenAI), group.ID)
+	selectGPT := func(excluded map[int64]struct{}) (*AccountSelectionResult, error) {
+		selection, _, err := svc.SelectAccountWithSchedulerForCapability(ctx, key.GroupID,
+			"", "", "gpt-5", excluded, OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityResponses,
+			false, false, true, PlatformOpenAI)
+		return selection, err
+	}
+
+	selection, err := selectGPT(nil)
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.Equal(t, account.ID, selection.Account.ID)
+	require.Equal(t, group.ID, *key.GroupID)
+	require.Zero(t, resolver.index, "a per-model platform override must not switch groups")
+
+	_, err = selectGPT(map[int64]struct{}{account.ID: {}})
+	require.ErrorIs(t, err, ErrNoAvailableAccounts)
+}
+
 // Regression: the legacy load-batch path had two bare ErrNoAvailableAccounts
 // exits that bypassed the diagnostics added for both the advanced scheduler and
 // the non-batched legacy selector. This is the default path when load batching

@@ -36,6 +36,7 @@ func (d CompositeRouteDecision) AmbiguousMessage() string {
 type CompositeRouteResolver struct {
 	repo                   CompositeModelRouteRepository
 	modelOwnershipResolver CompositeModelOwnershipResolver
+	groupRoutingPolicy     func(context.Context, int64) bool
 }
 
 func NewCompositeRouteResolver(repo CompositeModelRouteRepository) *CompositeRouteResolver {
@@ -46,6 +47,31 @@ func (r *CompositeRouteResolver) SetModelOwnershipResolver(resolver CompositeMod
 	if r != nil {
 		r.modelOwnershipResolver = resolver
 	}
+}
+
+// SetGroupRoutingPolicy installs the optional policy for concrete groups during startup.
+func (r *CompositeRouteResolver) SetGroupRoutingPolicy(policy func(context.Context, int64) bool) {
+	if r != nil {
+		r.groupRoutingPolicy = policy
+	}
+}
+
+func (r *CompositeRouteResolver) AllowsGroupPlatformRouting(ctx context.Context, group *Group) bool {
+	return r != nil && r.groupRoutingPolicy != nil && group != nil && group.ID > 0 &&
+		domain.IsConcretePlatform(group.Platform) && !group.ClaudeCodeOnly &&
+		r.groupRoutingPolicy(ctx, group.ID)
+}
+
+// ResolveConcreteGroup uses account mappings and the detector without consulting
+// the explicit route registry, which is reserved for composite groups.
+func (r *CompositeRouteResolver) ResolveConcreteGroup(ctx context.Context, group *Group, model, endpoint string) (CompositeRouteDecision, error) {
+	decision, err := r.resolveAccountOrDetector(ctx, CompositeRouteDecision{
+		GroupID: group.ID, PublicModel: strings.TrimSpace(model), Endpoint: normalizeCompositeRouteEndpoint(endpoint),
+	})
+	if decision.TargetPlatform == group.Platform {
+		decision.Matched = false
+	}
+	return decision, err
 }
 
 // ListExactPublicModels returns enabled, concrete route IDs suitable for a model catalog.
@@ -130,6 +156,11 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 		}
 	}
 
+	return r.resolveAccountOrDetector(ctx, decision)
+}
+
+func (r *CompositeRouteResolver) resolveAccountOrDetector(ctx context.Context, decision CompositeRouteDecision) (CompositeRouteDecision, error) {
+	groupID, model, endpoint := decision.GroupID, decision.PublicModel, decision.Endpoint
 	if r != nil && r.modelOwnershipResolver != nil && groupID > 0 {
 		ownership, err := r.modelOwnershipResolver(ctx, groupID, model)
 		if err != nil {

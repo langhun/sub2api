@@ -458,6 +458,21 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('saves a Gemini group on an OpenAI account', async () => {
+    authIsSimpleMode.value = false
+    const account = buildAccount()
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account, true)
+    await wrapper.setProps({ groups: [
+      { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
+    ] as any })
+    await wrapper.get<HTMLInputElement>('[data-tour="account-form-groups"] input[value="17"]').setValue(true)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [17] }))
+    wrapper.unmount()
+  })
+
   it('allows removing assigned inactive groups and undoing the selection before saving', async () => {
     authIsSimpleMode.value = false
     const account = buildAccount()

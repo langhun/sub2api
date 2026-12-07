@@ -177,6 +177,12 @@ func (s *GeminiMessagesCompatService) resolvePlatformAndSchedulingMode(ctx conte
 		return forcePlatform, false, true, nil
 	}
 
+	if platform, resolved := ResolvedTargetPlatformFromContext(ctx); resolved {
+		if id, overridden := GroupPlatformOverride(ctx); overridden && groupID != nil && *groupID == id {
+			return platform, platform == PlatformGemini, false, nil
+		}
+	}
+
 	if groupID != nil {
 		// 根据分组 platform 决定查询哪种账号
 		var group *Group

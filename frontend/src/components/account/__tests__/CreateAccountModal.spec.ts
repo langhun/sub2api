@@ -146,7 +146,7 @@ const ModelWhitelistSelectorStub = defineComponent({
   >models</button>`,
 })
 
-function mountModal(groups: any[] = []) {
+function mountModal(groups: any[] = [], useRealGroupSelector = false) {
   return mount(CreateAccountModal, {
     props: { show: true, proxies: [], groups },
     global: {
@@ -159,7 +159,7 @@ function mountModal(groups: any[] = []) {
         PlatformIcon: true,
         ProxySelector: true,
         ProxyAdBanner: true,
-        GroupSelector: GroupSelectorStub,
+        ...(useRealGroupSelector ? {} : { GroupSelector: GroupSelectorStub }),
         ModelWhitelistSelector: ModelWhitelistSelectorStub,
         QuotaLimitCard: true,
       },
@@ -243,6 +243,26 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.get<HTMLInputElement>('[data-tour="account-form-name"]').element.value).toBe('标准组')
     expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('共享账号')
     expect(createAccountMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('creates an OpenAI upstream account in a Gemini group from the admin form', async () => {
+    authIsSimpleMode.value = false
+    const wrapper = mountModal([
+      { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 18, name: 'OpenAI group', platform: 'openai', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
+    ], true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('GPT upstream')
+    await wrapper.get('form input[type="password"]').setValue('synthetic-key')
+    await wrapper.get('[data-tour="account-form-groups"] input[value="17"]').setValue(true)
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'openai',
+      group_ids: [17],
+    }))
     wrapper.unmount()
   })
 
