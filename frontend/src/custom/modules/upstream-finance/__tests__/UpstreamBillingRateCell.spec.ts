@@ -25,6 +25,53 @@ function options(id: number, overrides: Partial<Account> = {}) {
 describe('Upstream finance account cells', () => {
   afterEach(() => get.mockReset())
 
+  it('reads pending balances again without requesting a force refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    get.mockResolvedValueOnce({ data: { items: [{ account_id: 120, upstream: 'unknown', status: 'pending' }] } })
+      .mockResolvedValueOnce({ data: { items: [{ account_id: 120, upstream: 'sub2api', status: 'ok', amount: 20 }] } })
+    const wallet = mount(BalanceCell, options(120))
+    try {
+      await flushPromises()
+      expect(wallet.get('[data-testid="upstream-balance-value"]').text()).toBe('读取中…')
+      await vi.advanceTimersByTimeAsync(2_000)
+      await flushPromises()
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(get).toHaveBeenLastCalledWith('/custom/admin/upstream-finance/balances', { params: { account_ids: '120' } })
+      expect(wallet.get('[data-testid="upstream-balance-value"]').text()).toBe('20')
+    } finally {
+      wallet.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('updates all rows for the refreshed wallet and keeps other wallets unchanged', async () => {
+    const previous = { upstream: 'sub2api', status: 'ok', amount: 12, updated_at: '2026-12-07T01:00:00Z' }
+    get.mockResolvedValueOnce({ data: { items: [
+      { ...previous, account_id: 121, wallet_id: 'shared' },
+      { ...previous, account_id: 122, wallet_id: 'shared' },
+      { ...previous, account_id: 123, wallet_id: 'other' }
+    ] } }).mockResolvedValueOnce({ data: {
+      ...previous, account_id: 121, wallet_id: 'shared', amount: 18, updated_at: '2026-12-07T01:05:00Z'
+    } })
+    const first = mount(BalanceCell, options(121))
+    const duplicate = mount(BalanceCell, options(122))
+    const other = mount(BalanceCell, options(123))
+    try {
+      await flushPromises()
+      await first.get('button').trigger('click')
+      await flushPromises()
+      expect(first.get('[data-testid="upstream-balance-value"]').text()).toBe('18')
+      expect(duplicate.get('[data-testid="upstream-balance-value"]').text()).toBe('18')
+      expect(other.get('[data-testid="upstream-balance-value"]').text()).toBe('12')
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(duplicate.get('[data-testid="upstream-balance-value"]').attributes('title')).toContain('上次读取时间')
+    } finally {
+      first.unmount()
+      duplicate.unmount()
+      other.unmount()
+    }
+  })
+
   it('batches mounted accounts, preserves wallet zero, and only reads logs on demand', async () => {
     get.mockResolvedValueOnce({ data: { items: [
       { account_id: 101, upstream: 'newapi', status: 'ok', amount: 0, currency_symbol: '$' },

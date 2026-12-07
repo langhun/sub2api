@@ -5,6 +5,7 @@ export const upstreamFinanceLocaleMessages = {
         columns: { upstreamBalance: 'Upstream balance' },
         upstreamFinance: {
           refresh: 'Refresh upstream balance', loading: 'Loading…', notLoaded: 'Not loaded',
+          updatedAt: 'Last read: {time}', refreshFailed: 'Refresh failed. Showing the last balance.',
           unavailable: 'Unavailable', failed: 'Read failed', source: 'Source', multiplier: 'Multiplier',
           wallet: 'Upstream wallet balance', walletUnavailable: 'Wallet balance unavailable',
           walletPermission: 'If supported, enable Allow querying user quota in the upstream key settings.',
@@ -30,6 +31,7 @@ export const upstreamFinanceLocaleMessages = {
         columns: { upstreamBalance: '上游余额' },
         upstreamFinance: {
           refresh: '刷新上游余额', loading: '读取中…', notLoaded: '未读取',
+          updatedAt: '上次读取时间：{time}', refreshFailed: '刷新失败，当前显示上次读取的余额。',
           unavailable: '无法读取', failed: '读取失败', source: '余额来源', multiplier: '上游倍率',
           wallet: '上游钱包余额', walletUnavailable: '未能读取上游钱包余额',
           walletPermission: '若上游版本支持，请在上游 Key 设置中开启「允许查询用户额度」。',

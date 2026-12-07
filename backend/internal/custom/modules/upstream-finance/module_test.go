@@ -88,8 +88,8 @@ func TestFinanceBalanceSharedAcrossDuplicateKeysWithoutFetchingLogs(t *testing.T
 	if _, err := m.lookup(context.Background(), 1, true); err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 4 {
-		t.Fatalf("refresh did not fetch again: %d", calls.Load())
+	if calls.Load() != 3 {
+		t.Fatalf("refresh must fetch the key balance and reuse public status: %d", calls.Load())
 	}
 }
 
@@ -190,14 +190,17 @@ func TestFinanceBalanceRefreshRespectsCooldown(t *testing.T) {
 	}
 }
 
-func TestFinanceBalanceCacheSeparatesChangedProxyURL(t *testing.T) {
+func TestFinanceNewAPIBalanceSeparatesChangedProxyURL(t *testing.T) {
 	newProxy := func(balance int) (*httptest.Server, *service.Proxy) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/v1/usage" {
+			switch r.URL.Path {
+			case "/api/usage/token/":
+				_, _ = fmt.Fprintf(w, `{"code":true,"data":{"object":"token_usage","user_quota":{"total_available":%d}}}`, balance)
+			case "/api/status":
+				_, _ = fmt.Fprint(w, `{"success":true,"data":{"quota_per_unit":1,"quota_display_type":"USD"}}`)
+			default:
 				http.NotFound(w, r)
-				return
 			}
-			_, _ = fmt.Fprintf(w, `{"mode":"unrestricted","balance":%d}`, balance)
 		}))
 		t.Cleanup(server.Close)
 		parsed, err := url.Parse(server.URL)
@@ -503,24 +506,12 @@ func TestFinanceBatchFindsSub2APIBehindBlockedNewAPIPath(t *testing.T) {
 	m := NewModule(financeAccounts{server.URL + "/v1/"}, localFinancePolicy)
 	router := gin.New()
 	m.RegisterRoutes(router.Group("/admin"))
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/upstream-finance/balances?account_ids=3,7", nil))
-	if recorder.Code != http.StatusOK || recorder.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("unexpected response: %d, %s", recorder.Code, recorder.Body)
-	}
-	var result struct {
-		Data struct {
-			Items []BalanceResponse `json:"items"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Data.Items) != 2 || usageCalls.Load() != 1 {
-		t.Fatalf("unexpected results: %#v, usage calls %d", result.Data.Items, usageCalls.Load())
+	items := waitForTestBalanceBatch(t, router, "3,7")
+	if len(items) != 2 || usageCalls.Load() != 1 {
+		t.Fatalf("unexpected results: %#v, usage calls %d", items, usageCalls.Load())
 	}
 	for i, id := range []int64{3, 7} {
-		item := result.Data.Items[i]
+		item := items[i]
 		if item.AccountID != id || item.Upstream != "sub2api" || item.Amount == nil || *item.Amount != 12.5 {
 			t.Fatalf("unexpected balance result: %#v", item)
 		}

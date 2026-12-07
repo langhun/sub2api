@@ -1,4 +1,4 @@
-import { computed, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 import type { AccountListItem } from '@/types'
 import { getUpstreamBalance, getUpstreamBalances, getUpstreamRate, type NewAPIRateObservation, type UpstreamBalanceResponse } from './api'
 
@@ -10,6 +10,8 @@ interface Entry {
   rate: Ref<NewAPIRateObservation | null>
   rateLoading: Ref<boolean>
   pending?: Promise<void>
+  retry?: ReturnType<typeof setTimeout>
+  users: number
   loadedAt: number
 }
 // Page-session memory only. Both cells observe the same refresh; never persist
@@ -17,7 +19,8 @@ interface Entry {
 const entries = new Map<string, Entry>()
 const ttl = 300_000
 const failureTTL = 15_000
-const batchSize = 8
+const batchSize = 100
+const pendingPollDelay = 2_000
 interface BalanceRequest {
   id: number
   promise: Promise<UpstreamBalanceResponse>
@@ -63,6 +66,63 @@ async function flushBalanceQueue() {
   draining = false
 }
 
+function clearRetry(target: Entry) {
+  if (target.retry === undefined) return
+  clearTimeout(target.retry)
+  target.retry = undefined
+}
+
+function acceptBalance(target: Entry, result: UpstreamBalanceResponse) {
+  const previous = target.result.value
+  if (previous && previous.wallet_id === result.wallet_id
+    && Date.parse(previous.checked_at ?? previous.updated_at) > Date.parse(result.checked_at ?? result.updated_at)) return
+  target.result.value = result
+  if (result.upstream === 'newapi') target.provider.value = 'newapi'
+  else if (result.upstream === 'sub2api' && (result.status === 'ok'
+    || (result.status === 'unavailable' && result.source))) target.provider.value = 'sub2api'
+  target.failed.value = result.status === 'failed'
+  target.loadedAt = result.status === 'pending' ? 0 : Date.now()
+}
+
+function requestBalance(target: Entry, key: string, id: number, force: boolean) {
+  if (target.pending) return target.pending
+  if (!force && target.loadedAt && Date.now() - target.loadedAt < (target.failed.value ? failureTTL : ttl)) return
+  clearRetry(target)
+  target.loading.value = true
+  target.pending = (async () => {
+    try {
+      const result = await (force ? getUpstreamBalance(id, true) : queueBalance(key, id))
+      acceptBalance(target, result)
+      if (result.status === 'pending' && target.users > 0) {
+        target.retry = setTimeout(() => {
+          target.retry = undefined
+          if (target.users > 0) void requestBalance(target, key, id, false)
+        }, pendingPollDelay)
+      } else if (force && result.wallet_id) {
+        for (const related of entries.values()) {
+          const previous = related.result.value
+          if (related !== target && previous?.wallet_id === result.wallet_id) {
+            acceptBalance(related, { ...result, account_id: previous.account_id })
+          }
+        }
+      }
+    } catch {
+      const previous = target.result.value
+      if (previous?.status === 'ok') {
+        target.result.value = { ...previous, refresh_failed: true }
+      } else {
+        target.result.value = null
+        target.failed.value = true
+      }
+      target.loadedAt = Date.now()
+    } finally {
+      target.loading.value = false
+      target.pending = undefined
+    }
+  })()
+  return target.pending
+}
+
 export function useUpstreamFinance(account: () => AccountListItem) {
   const eligible = computed(() => account().type === 'apikey' && !account().parent_account_id)
   const entry = shallowRef<Entry | null>(null)
@@ -75,28 +135,8 @@ export function useUpstreamFinance(account: () => AccountListItem) {
   async function load(force = false) {
     const target = entry.value
     if (!eligible.value || !target) return
-    if (target.pending) return target.pending
-    if (!force && target.loadedAt && Date.now() - target.loadedAt < (target.failed.value ? failureTTL : ttl)) return
     const { id, updated_at } = account()
-    target.loading.value = true
-    target.pending = (async () => {
-      try {
-        const result = await (force ? getUpstreamBalance(id, true) : queueBalance(`${id}:${updated_at}`, id))
-        target.result.value = result
-        if (result.upstream === 'newapi') target.provider.value = 'newapi'
-        else if (result.upstream === 'sub2api' && (result.status === 'ok'
-          || (result.status === 'unavailable' && result.source))) target.provider.value = 'sub2api'
-        target.failed.value = result.status === 'failed'
-      } catch {
-        target.result.value = null
-        target.failed.value = true
-      } finally {
-        target.loadedAt = Date.now()
-        target.loading.value = false
-        target.pending = undefined
-      }
-    })()
-    return target.pending
+    return requestBalance(target, `${id}:${updated_at}`, id, force)
   }
 
   async function loadRate() {
@@ -112,19 +152,35 @@ export function useUpstreamFinance(account: () => AccountListItem) {
     }
   }
 
-  watch(() => [account().id, account().updated_at, eligible.value] as const, () => {
+  function detach() {
+    const target = entry.value
+    if (target && --target.users === 0) clearRetry(target)
+    entry.value = null
+  }
+  onScopeDispose(detach)
+
+  watch([() => account().id, () => account().updated_at, eligible], () => {
+    detach()
     if (!eligible.value) { entry.value = null; return }
     const key = `${account().id}:${account().updated_at}`
     let target = entries.get(key)
     if (!target) {
-      if (entries.size >= 256) entries.delete(entries.keys().next().value!)
+      if (entries.size >= 256) {
+        for (const [oldKey, oldEntry] of entries) {
+          if (oldEntry.users === 0) {
+            entries.delete(oldKey)
+            break
+          }
+        }
+      }
       target = {
         result: shallowRef(null), loading: shallowRef(false), failed: shallowRef(false),
-        provider: shallowRef(null), rate: shallowRef(null), rateLoading: shallowRef(false), loadedAt: 0
+        provider: shallowRef(null), rate: shallowRef(null), rateLoading: shallowRef(false), users: 0, loadedAt: 0
       }
       entries.set(key, target)
     }
     entry.value = target
+    target.users++
     void load()
   }, { immediate: true })
 

@@ -20,7 +20,7 @@ func TestParseSub2APISubscriptionIsNotWallet(t *testing.T) {
 }
 
 func TestParseNewAPIKeepsRawZeroWalletWhenStatusUnavailable(t *testing.T) {
-	result, err := parseNewAPIBalance([]byte(`{"data":{"total_available":7,"user_quota":{"total_available":0}}}`), nil)
+	result, err := parseNewAPIBalance([]byte(`{"data":{"total_available":7,"user_quota":{"total_available":0}}}`), newAPIStatus{})
 	if err != nil || result.Status != balanceStatusOK || result.Source != "user_quota" || result.Amount != 0 || result.DisplayType != "TOKENS" {
 		t.Fatalf("unexpected wallet result: %#v, %v", result, err)
 	}
@@ -37,7 +37,7 @@ func TestParseSub2APIQuotaLimitedIsNotWalletBalance(t *testing.T) {
 }
 
 func TestParseNewAPIRequiresUserQuota(t *testing.T) {
-	result, err := parseNewAPIBalance([]byte(`{"data":{"total_available":99,"unlimited_quota":false}}`), nil)
+	result, err := parseNewAPIBalance([]byte(`{"data":{"total_available":99,"unlimited_quota":false}}`), newAPIStatus{})
 	if err != nil {
 		t.Fatalf("parse balance: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestParseNewAPIRequiresUserQuota(t *testing.T) {
 
 func TestParseNewAPIUserQuotaKeepsRawQuotaAndConversion(t *testing.T) {
 	status := []byte(`{"data":{"quota_per_unit":500000,"quota_display_type":"USD","custom_currency_symbol":"$","custom_currency_exchange_rate":1,"data":{"unused":true}}}`)
-	result, err := parseNewAPIBalance([]byte(`{"data":{"user_quota":{"total_available":1500000,"total_used":10}}}`), status)
+	result, err := parseNewAPIBalance([]byte(`{"data":{"user_quota":{"total_available":1500000,"total_used":10}}}`), parseNewAPIStatus(status))
 	if err != nil {
 		t.Fatalf("parse balance: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestParseNewAPIDisplayUnits(t *testing.T) {
 		{"TOKENS", "", `{"data":{"quota_display_type":"TOKENS","quota_per_unit":500000}}`, 1000000},
 		{"TOKENS", "", `{"data":{"quota_display_type":"CNY","quota_per_unit":500000}}`, 1000000},
 	} {
-		got, err := parseNewAPIBalance(body, []byte(tt.status))
+		got, err := parseNewAPIBalance(body, parseNewAPIStatus([]byte(tt.status)))
 		if err != nil || got.Status != balanceStatusOK || got.DisplayType != tt.mode || got.CurrencySymbol != tt.symbol || got.Amount != tt.want || got.KeyQuota == nil || *got.KeyQuota != 0 {
 			t.Errorf("mode %s: got %#v, err %v", tt.mode, got, err)
 		}
@@ -89,7 +89,7 @@ func TestParseSub2APIRejectsNonFiniteWallet(t *testing.T) {
 func TestParseNewAPIDropsOnlyKeyQuotaWhenItsConversionOverflows(t *testing.T) {
 	body := []byte(`{"data":{"total_available":1e308,"user_quota":{"total_available":10}}}`)
 	status := []byte(`{"data":{"quota_display_type":"CNY","quota_per_unit":1,"usd_exchange_rate":7}}`)
-	got, err := parseNewAPIBalance(body, status)
+	got, err := parseNewAPIBalance(body, parseNewAPIStatus(status))
 	if err != nil || got.Status != balanceStatusOK || got.DisplayType != "CNY" || got.Amount != 70 || got.KeyQuota != nil {
 		t.Fatalf("invalid key quota conversion must not break wallet balance: %#v, %v", got, err)
 	}

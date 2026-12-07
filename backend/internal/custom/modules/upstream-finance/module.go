@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	cacheTTL               = 5 * time.Minute
 	failureCacheTTL        = 15 * time.Second
 	balanceRefreshThrottle = 30 * time.Second
 	rateObservationTTL     = 5 * time.Minute
@@ -41,25 +40,19 @@ type AccountStore interface {
 }
 
 type Module struct {
-	accounts     AccountStore
-	urlPolicy    config.URLAllowlistConfig
-	mu           sync.Mutex
-	cache        map[string]cachedBalance
-	flight       singleflight.Group
-	rateCache    map[string]cachedRate
-	rateFlight   singleflight.Group
-	rateRefresh  map[string]time.Time
-	requestSlots chan struct{}
-}
-
-type cachedBalance struct {
-	value       BalanceResponse
-	expiresAt   time.Time
-	refreshedAt time.Time
-}
-
-func (entry cachedBalance) reusable(now time.Time, force bool) bool {
-	return now.Before(entry.expiresAt) && (!force || entry.value.Status == balanceStatusFailed || now.Sub(entry.refreshedAt) < balanceRefreshThrottle)
+	accounts       AccountStore
+	urlPolicy      config.URLAllowlistConfig
+	mu             sync.Mutex
+	cache          map[string]cachedBalance
+	balanceJobs    map[string]*balanceJob
+	balanceQueue   []*balanceJob
+	backgroundJobs int
+	statusCache    map[string]cachedNewAPIStatus
+	statusFlight   singleflight.Group
+	rateCache      map[string]cachedRate
+	rateFlight     singleflight.Group
+	rateRefresh    map[string]time.Time
+	requestSlots   chan struct{}
 }
 
 type cachedRate struct {
@@ -70,8 +63,10 @@ type cachedRate struct {
 
 type BalanceResponse struct {
 	AccountID        int64     `json:"account_id"`
+	WalletID         string    `json:"wallet_id,omitempty"`
 	Upstream         string    `json:"upstream"`
 	Status           string    `json:"status"`
+	RefreshFailed    bool      `json:"refresh_failed,omitempty"`
 	Source           string    `json:"source,omitempty"`
 	Amount           *float64  `json:"amount,omitempty"`
 	RawQuota         *float64  `json:"raw_quota,omitempty"`
@@ -81,13 +76,20 @@ type BalanceResponse struct {
 	KeyQuota         *float64  `json:"key_quota,omitempty"`
 	KeyUnlimited     bool      `json:"key_unlimited,omitempty"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	CheckedAt        time.Time `json:"checked_at"`
 	MultiplierStatus string    `json:"multiplier_status"`
 	Multiplier       *float64  `json:"multiplier,omitempty"`
 	Message          string    `json:"message,omitempty"`
 }
 
 func NewModule(accounts AccountStore, policy config.URLAllowlistConfig) *Module {
-	return &Module{accounts: accounts, urlPolicy: policy, cache: make(map[string]cachedBalance), rateCache: make(map[string]cachedRate), rateRefresh: make(map[string]time.Time), requestSlots: make(chan struct{}, financeConcurrency)}
+	return &Module{
+		accounts: accounts, urlPolicy: policy,
+		cache: make(map[string]cachedBalance), balanceJobs: make(map[string]*balanceJob),
+		statusCache: make(map[string]cachedNewAPIStatus),
+		rateCache:   make(map[string]cachedRate), rateRefresh: make(map[string]time.Time),
+		requestSlots: make(chan struct{}, financeConcurrency),
+	}
 }
 
 func noFinanceRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -96,12 +98,15 @@ func financeCacheKey(base, apiKey string, account *service.Account) (string, boo
 	if account.ProxyID != nil && (account.Proxy == nil || account.Proxy.ID != *account.ProxyID) {
 		return "", false
 	}
-	key := normalizeUpstreamKey(base, apiKey)
+	return normalizeUpstreamKey(base, apiKey) + financeProxySuffix(account), true
+}
+
+func financeProxySuffix(account *service.Account) string {
 	if account.Proxy != nil {
 		digest := sha256.Sum256([]byte(account.Proxy.URL()))
-		key += "#proxy=" + hex.EncodeToString(digest[:])
+		return "#proxy=" + hex.EncodeToString(digest[:])
 	}
-	return key, true
+	return ""
 }
 
 func (m *Module) validateURL(raw string) (string, error) {
@@ -150,31 +155,18 @@ func (m *Module) getBalances(c *gin.Context) {
 	}
 	byID := make(map[int64]*service.Account, len(accounts))
 	for _, account := range accounts {
-		byID[account.ID] = account
+		if account != nil {
+			byID[account.ID] = account
+		}
 	}
 	items := make([]BalanceResponse, len(ids))
-	jobs := make(chan int, len(ids))
-	for i := range ids {
-		jobs <- i
+	for i, id := range ids {
+		if account := byID[id]; account != nil {
+			items[i] = m.listBalance(account)
+		} else {
+			items[i] = localBalance(account, balanceStatusFailed, "unknown", "account lookup failed").forAccount(id)
+		}
 	}
-	close(jobs)
-	var workers sync.WaitGroup
-	for range min(financeConcurrency, len(ids)) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for i := range jobs {
-				if account := byID[ids[i]]; account != nil {
-					if item, err := m.lookupAccount(ctx, account, false); err == nil {
-						items[i] = item
-						continue
-					}
-				}
-				items[i] = BalanceResponse{AccountID: ids[i], Status: "failed", MultiplierStatus: "not_exposed", Message: "upstream balance lookup failed", UpdatedAt: time.Now()}
-			}
-		}()
-	}
-	workers.Wait()
 	response.Success(c, gin.H{"items": items})
 }
 
@@ -211,7 +203,7 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 		return unavailable
 	}
 	root := normalizeUpstreamBase(validatedRoot)
-	key, ok := financeCacheKey(root, apiKey, account)
+	key, ok := financeCacheKey(validatedRoot, apiKey, account)
 	if !ok {
 		return RateObservation{Status: "unavailable", Reason: "request_failed"}
 	}
@@ -342,87 +334,6 @@ func (m *Module) lookup(ctx context.Context, accountID int64, force bool) (Balan
 	return m.lookupAccount(ctx, account, force)
 }
 
-func (m *Module) lookupAccount(ctx context.Context, account *service.Account, force bool) (BalanceResponse, error) {
-	if account.Type != service.AccountTypeAPIKey || account.ParentAccountID != nil {
-		return BalanceResponse{AccountID: account.ID, Status: "unavailable", Upstream: "unsupported", MultiplierStatus: "not_exposed", Message: "only primary API key accounts are supported", UpdatedAt: time.Now()}, nil
-	}
-	apiKey := strings.TrimSpace(account.GetCredential("api_key"))
-	rawBase := strings.TrimSpace(account.GetCredential("base_url"))
-	if apiKey == "" || rawBase == "" {
-		return BalanceResponse{AccountID: account.ID, Status: "unavailable", Upstream: "unsupported", MultiplierStatus: "not_exposed", Message: "account base URL or API key is missing", UpdatedAt: time.Now()}, nil
-	}
-	validated, err := m.validateURL(rawBase)
-	if err != nil {
-		return BalanceResponse{AccountID: account.ID, Status: "unavailable", Upstream: "unsupported", MultiplierStatus: "not_exposed", Message: "account base URL is not allowed by the outbound URL policy", UpdatedAt: time.Now()}, nil
-	}
-	base := normalizeUpstreamBase(validated)
-	key, ok := financeCacheKey(base, apiKey, account)
-	if !ok {
-		return BalanceResponse{AccountID: account.ID, Status: balanceStatusFailed, Upstream: "unknown", MultiplierStatus: "not_exposed", Message: "account proxy is unavailable", UpdatedAt: time.Now()}, nil
-	}
-	m.mu.Lock()
-	if cached, ok := m.cache[key]; ok && cached.reusable(time.Now(), force) {
-		value := cached.value
-		value.AccountID = account.ID
-		m.mu.Unlock()
-		return value, nil
-	}
-	m.mu.Unlock()
-
-	result, err, _ := m.flight.Do(key, func() (any, error) {
-		m.mu.Lock()
-		if cached, ok := m.cache[key]; ok && cached.reusable(time.Now(), force) {
-			m.mu.Unlock()
-			return cached.value, nil
-		}
-		m.mu.Unlock()
-		value, fetchErr := m.fetch(ctx, account, base, apiKey)
-		if err := ctx.Err(); err != nil {
-			return BalanceResponse{}, err
-		}
-		storedAt := time.Now()
-		if fetchErr != nil {
-			value = BalanceResponse{Status: balanceStatusFailed, Upstream: "unknown", MultiplierStatus: "not_exposed", Message: "upstream balance lookup failed", UpdatedAt: storedAt}
-		}
-		m.mu.Lock()
-		// Bound retained credential fingerprints, including accounts removed or
-		// rotated since their last lookup.
-		if _, exists := m.cache[key]; !exists && len(m.cache) >= 512 {
-			for k, entry := range m.cache {
-				if !storedAt.Before(entry.expiresAt) {
-					delete(m.cache, k)
-				}
-			}
-			if len(m.cache) >= 512 {
-				for k := range m.cache {
-					delete(m.cache, k)
-					break
-				}
-			}
-		}
-		ttl := cacheTTL
-		if value.Status == balanceStatusFailed {
-			ttl = failureCacheTTL
-		}
-		entry := cachedBalance{value: value, expiresAt: storedAt.Add(ttl)}
-		if force {
-			entry.refreshedAt = storedAt
-		}
-		m.cache[key] = entry
-		m.mu.Unlock()
-		return value, nil
-	})
-	if err != nil {
-		return BalanceResponse{}, err
-	}
-	value, ok := result.(BalanceResponse)
-	if !ok {
-		return BalanceResponse{}, fmt.Errorf("invalid upstream finance result")
-	}
-	value.AccountID = account.ID
-	return value, nil
-}
-
 func (m *Module) fetch(ctx context.Context, account *service.Account, base, apiKey string) (BalanceResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -486,14 +397,7 @@ func (m *Module) fetchNewAPI(ctx context.Context, root string, headers map[strin
 	if !isNewAPITokenUsage(body) {
 		return BalanceResponse{}, false, nil
 	}
-	var statusBody []byte
-	statusCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	metadata, code, requestErr := m.request(statusCtx, root+"/api/status", nil, account)
-	if requestErr == nil && code >= 200 && code < 300 {
-		statusBody = metadata
-	}
-	parsed, err := parseNewAPIBalance(body, statusBody)
+	parsed, err := parseNewAPIBalance(body, m.newAPIStatus(ctx, root, account))
 	if err != nil {
 		parsed = balanceResult{Status: balanceStatusFailed, Message: "unable to read NewAPI wallet balance"}
 	}

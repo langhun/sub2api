@@ -63,7 +63,26 @@ func parseSub2APIBalance(body []byte) (balanceResult, error) {
 	return balanceResult{Status: balanceStatusUnavailable, Message: "upstream did not return a balance"}, nil
 }
 
-func parseNewAPIBalance(body, statusBody []byte) (balanceResult, error) {
+type newAPIStatus struct {
+	QuotaPerUnit         float64 `json:"quota_per_unit"`
+	QuotaDisplayType     string  `json:"quota_display_type"`
+	CurrencySymbol       string  `json:"custom_currency_symbol"`
+	CurrencyExchangeRate float64 `json:"custom_currency_exchange_rate"`
+	USDExchangeRate      float64 `json:"usd_exchange_rate"`
+}
+
+func parseNewAPIStatus(body []byte) newAPIStatus {
+	var payload struct {
+		Success *bool        `json:"success"`
+		Data    newAPIStatus `json:"data"`
+	}
+	if json.Unmarshal(body, &payload) != nil || (payload.Success != nil && !*payload.Success) || payload.Data.QuotaPerUnit <= 0 {
+		return newAPIStatus{}
+	}
+	return payload.Data
+}
+
+func parseNewAPIBalance(body []byte, status newAPIStatus) (balanceResult, error) {
 	var payload struct {
 		Data struct {
 			TotalAvailable *float64 `json:"total_available"`
@@ -88,29 +107,19 @@ func parseNewAPIBalance(body, statusBody []byte) (balanceResult, error) {
 		result.RawQuota = *payload.Data.UserQuota.TotalAvailable
 		result.Amount = result.RawQuota
 	}
-	var status struct {
-		Success *bool `json:"success"`
-		Data    struct {
-			QuotaPerUnit         float64 `json:"quota_per_unit"`
-			QuotaDisplayType     string  `json:"quota_display_type"`
-			CurrencySymbol       string  `json:"custom_currency_symbol"`
-			CurrencyExchangeRate float64 `json:"custom_currency_exchange_rate"`
-			USDExchangeRate      float64 `json:"usd_exchange_rate"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(statusBody, &status) != nil || (status.Success != nil && !*status.Success) || status.Data.QuotaPerUnit <= 0 {
+	if status.QuotaPerUnit <= 0 {
 		return result, nil
 	}
 	var rate float64
 	var symbol string
-	displayType := strings.ToUpper(status.Data.QuotaDisplayType)
+	displayType := strings.ToUpper(status.QuotaDisplayType)
 	switch displayType {
 	case "USD":
 		rate, symbol = 1, "$"
 	case "CNY":
-		rate, symbol = status.Data.USDExchangeRate, "¥"
+		rate, symbol = status.USDExchangeRate, "¥"
 	case "CUSTOM":
-		rate, symbol = status.Data.CurrencyExchangeRate, strings.TrimSpace(status.Data.CurrencySymbol)
+		rate, symbol = status.CurrencyExchangeRate, strings.TrimSpace(status.CurrencySymbol)
 		if symbol == "" {
 			symbol = "¤"
 		}
@@ -118,12 +127,12 @@ func parseNewAPIBalance(body, statusBody []byte) (balanceResult, error) {
 	if rate <= 0 {
 		return result, nil
 	}
-	amount := result.RawQuota / status.Data.QuotaPerUnit * rate
+	amount := result.RawQuota / status.QuotaPerUnit * rate
 	if !finite(amount) {
 		return result, nil
 	}
 	if result.KeyQuota != nil {
-		converted := *result.KeyQuota / status.Data.QuotaPerUnit * rate
+		converted := *result.KeyQuota / status.QuotaPerUnit * rate
 		if finite(converted) {
 			result.KeyQuota = &converted
 		} else {
@@ -132,7 +141,7 @@ func parseNewAPIBalance(body, statusBody []byte) (balanceResult, error) {
 	}
 	result.DisplayType = displayType
 	result.CurrencySymbol = symbol
-	result.QuotaPerUnit = status.Data.QuotaPerUnit
+	result.QuotaPerUnit = status.QuotaPerUnit
 	result.Amount = amount
 	return result, nil
 }

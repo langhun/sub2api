@@ -2,8 +2,10 @@ import { apiClient } from '@/api/client'
 
 export interface UpstreamBalanceResponse {
   account_id: number
+  wallet_id?: string
   upstream: string
-  status: 'ok' | 'unavailable' | 'failed'
+  status: 'ok' | 'unavailable' | 'failed' | 'pending'
+  refresh_failed?: boolean
   source?: string
   amount?: number
   raw_quota?: number
@@ -13,6 +15,7 @@ export interface UpstreamBalanceResponse {
   key_quota?: number
   key_unlimited?: boolean
   updated_at: string
+  checked_at?: string
   multiplier_status: 'not_exposed' | 'ok'
   multiplier?: number
   message?: string
