@@ -69,6 +69,17 @@ func TestResolveOpenAIImageIntentHintUsesHandlerSeed(t *testing.T) {
 	}
 }
 
+func TestClearOpenAIImageIntentHintReclassifiesMappedRequest(t *testing.T) {
+	c := newOpenAIImageIntentHintTestContext(OpenAIClientTransportHTTP)
+	SetOpenAIImageIntentHint(c, false)
+
+	ClearOpenAIImageIntentHint(c)
+	var calls atomic.Int64
+	body := []byte(`{"model":"gpt-image-2","input":"draw"}`)
+	require.True(t, resolveOpenAIImageIntentHint(c, "gpt-image-2", body, countingOpenAIImageIntentClassifier(&calls)))
+	require.Equal(t, int64(1), calls.Load())
+}
+
 func TestResolveOpenAIPassthroughImageIntentReusesCanonicalAcrossFailover(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c := newOpenAIImageIntentHintTestContext(OpenAIClientTransportHTTP)

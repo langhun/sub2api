@@ -420,7 +420,7 @@ func (s *OpenAIGatewayService) RecheckAccountSchedulableLatest(
 	if contract.RequiredCapability == "" {
 		contract.RequiredCapability = OpenAIEndpointCapabilityChatCompletions
 	}
-	if (contract.GroupID != nil && !openAIStickyAccountMatchesGroup(latest, contract.GroupID)) ||
+	if (contract.GroupID != nil && !latest.matchesSchedulingGroup(contract.GroupID)) ||
 		(s.openAIGroupRequiresPrivacySet(ctx, contract.GroupID) && !latest.IsPrivacySet()) ||
 		!isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, latest, contract.Platform, requestedModel, contract.RequireCompact, contract.RequiredCapability) ||
 		(contract.RequiredImageCapability != "" && !latest.SupportsOpenAIImageCapability(contract.RequiredImageCapability)) ||

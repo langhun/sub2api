@@ -36,7 +36,6 @@ func (s *OpenAIGatewayService) doOpenAIUpstreamWithRedirectBudget(
 			return response, err
 		}
 	}
-
 	// The in-process HTTP client invokes this callback before each redirected
 	// send. Plugins receive the original request and may use a different
 	// transport, so their redirect behavior is not covered by this hook.
@@ -48,6 +47,11 @@ func (s *OpenAIGatewayService) doOpenAIUpstreamWithRedirectBudget(
 				return reserve(redirectCtx, accountID)
 			},
 		))
+	}
+	// Compress only what goes over the wire, after every step that reads or
+	// rewrites the body (including plugins) has run.
+	if err := applyCodexRequestCompression(request, account); err != nil {
+		return nil, err
 	}
 	return s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
 }

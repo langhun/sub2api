@@ -15,6 +15,13 @@ func SetOpenAIImageIntentHint(c *gin.Context, imageIntent bool) {
 	c.Set(openAIImageIntentHintContextKey, imageIntent)
 }
 
+// ClearOpenAIImageIntentHint makes Forward reclassify a channel-mapped request.
+func ClearOpenAIImageIntentHint(c *gin.Context) {
+	if c != nil && GetOpenAIClientTransport(c) == OpenAIClientTransportHTTP {
+		c.Set(openAIImageIntentHintContextKey, nil)
+	}
+}
+
 func getOpenAIImageIntentHint(c *gin.Context) (imageIntent bool, known bool) {
 	if c == nil || GetOpenAIClientTransport(c) != OpenAIClientTransportHTTP {
 		return false, false
