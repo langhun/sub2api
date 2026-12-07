@@ -86,17 +86,40 @@ export interface RegistrationRiskGroup {
   latest_evidence_at?: string | null
 }
 
+export interface RegistrationRiskGroupSummary {
+  total_groups: number
+  cluster_groups: number
+  singleton_groups: number
+  exact_groups: number
+  pending_accounts: number
+}
+
+export type RegistrationRiskGroupTypeFilter = 'all' | 'cluster' | 'singleton'
+
+export interface RegistrationRiskGroupQuery {
+  limit?: number
+  offset?: number
+  search?: string
+  category?: string
+  group_type?: RegistrationRiskGroupTypeFilter
+  pending_only?: boolean
+}
+
 export interface RegistrationRiskGroupPage {
   groups: RegistrationRiskGroup[]
   has_more: boolean
   partial: boolean
   snapshot_at: string
+  summary?: RegistrationRiskGroupSummary
+  filtered_total?: number
 }
+
+export type RegistrationRiskGroupAction = 'lock' | 'unlock' | 'checkin_block' | 'checkin_unblock'
 
 export interface RegistrationRiskGroupActionRequest {
   group_id: string
   user_ids: number[]
-  actions: ('lock' | 'checkin_block')[]
+  actions: RegistrationRiskGroupAction[]
   reason: string
   request_id: string
 }
@@ -112,6 +135,23 @@ export interface RegistrationRiskOverrideResponse {
   action: RegistrationRiskAction | string
 }
 
+export interface RegistrationRiskAuditItem {
+  id: number
+  user_id: number
+  action: string
+  reason: string
+  risk_score: number
+  signals: string[]
+  group_id: string
+  request_id: string
+  created_at: string
+}
+
+export interface RegistrationRiskInspectResponse {
+  item: RegistrationRiskItem
+  audit: RegistrationRiskAuditItem[]
+}
+
 export async function listRegistrationRisk(limit = 100, offset = 0): Promise<RegistrationRiskListResponse> {
   const { data } = await apiClient.get<RegistrationRiskListResponse>('/custom/admin/registration-risk', {
     params: { limit, ...(offset > 0 ? { offset } : {}) },
@@ -119,10 +159,40 @@ export async function listRegistrationRisk(limit = 100, offset = 0): Promise<Reg
   return data
 }
 
-export async function listRegistrationRiskGroups(limit = 25, offset = 0): Promise<RegistrationRiskGroupPage> {
-  const { data } = await apiClient.get<RegistrationRiskGroupPage>('/custom/admin/registration-risk/groups', {
-    params: { limit, ...(offset > 0 ? { offset } : {}) },
+export async function listRegistrationRiskGroups(
+  limitOrQuery: number | RegistrationRiskGroupQuery = 25,
+  offset = 0,
+): Promise<RegistrationRiskGroupPage> {
+  const query: RegistrationRiskGroupQuery = typeof limitOrQuery === 'number'
+    ? { limit: limitOrQuery, offset }
+    : limitOrQuery
+  const params: Record<string, string | number | boolean> = {
+    limit: query.limit ?? 25,
+  }
+  if ((query.offset ?? 0) > 0) params.offset = query.offset!
+  if (query.search?.trim()) params.search = query.search.trim()
+  if (query.category?.trim()) params.category = query.category.trim()
+  if (query.group_type && query.group_type !== 'all') params.group_type = query.group_type
+  if (query.pending_only) params.pending_only = true
+  const { data } = await apiClient.get<RegistrationRiskGroupPage>('/custom/admin/registration-risk/groups', { params })
+  return data
+}
+
+export async function inspectRegistrationRiskUser(query: string): Promise<RegistrationRiskInspectResponse> {
+  const { data } = await apiClient.get<RegistrationRiskInspectResponse>('/custom/admin/registration-risk/inspect', {
+    params: { query },
   })
+  return data
+}
+
+export async function listRegistrationRiskAudit(
+  userID: number,
+  limit = 50,
+): Promise<{ user_id: number; items: RegistrationRiskAuditItem[] }> {
+  const { data } = await apiClient.get<{ user_id: number; items: RegistrationRiskAuditItem[] }>(
+    `/custom/admin/registration-risk/${userID}/audit`,
+    { params: { limit } },
+  )
   return data
 }
 
@@ -184,6 +254,8 @@ const registrationRiskAPI = {
   searchUser: searchRegistrationRiskUser,
   manualBlockCheckin,
   manualUnblockCheckin,
+  inspectUser: inspectRegistrationRiskUser,
+  listAudit: listRegistrationRiskAudit,
 }
 
 export default registrationRiskAPI

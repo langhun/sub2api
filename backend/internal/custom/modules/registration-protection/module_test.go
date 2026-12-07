@@ -274,7 +274,7 @@ func TestRiskOverrideRequiresDurableAudit(t *testing.T) {
 			db, mock := newFingerprintSQLMock(t)
 			defer func() { _ = db.Close() }()
 			mock.ExpectBegin()
-			mock.ExpectExec("UPDATE custom_registration_risk_profiles").WithArgs(int64(986), tc.action, "reviewed duplicate").WillReturnResult(sqlmock.NewResult(0, tc.rows))
+			mock.ExpectExec("INSERT INTO custom_registration_risk_profiles").WithArgs(int64(986), tc.action, "reviewed duplicate").WillReturnResult(sqlmock.NewResult(0, tc.rows))
 			if tc.rows > 0 {
 				audit := mock.ExpectExec("INSERT INTO custom_registration_risk_audit").WithArgs(int64(986), tc.action, "reviewed duplicate")
 				if tc.auditErr {
@@ -388,5 +388,116 @@ func TestManualRiskSearchFindsUserByID(t *testing.T) {
 	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/search?query=986", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.JSONEq(t, `{"user_id":986,"email":"user@example.com","manual_checkin_blocked":false,"manual_checkin_reason":""}`, rec.Body.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskGroupListAppliesServerFiltersAndSummaryBeforePagination(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(maxRiskGroupCandidates+1, 0).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(11, "one@example.com", 0, "none", `[]`, nil, false, false, "", `[{"user_id":12,"email":"two@example.com","signal_types":["exact_fingerprint"]}]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`).
+			AddRow(12, "two@example.com", 5, "high", `["exact_fingerprint_repeat"]`, nil, false, false, "", `[{"user_id":11,"email":"one@example.com","signal_types":["exact_fingerprint"]}]`, true, false, `[]`, `{"fingerprint_repeats":1,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`).
+			AddRow(13, "solo@example.com", 0, "none", `[]`, nil, false, false, "", `[]`, true, false, `[]`, `{"fingerprint_repeats":0,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`))
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/groups?group_type=cluster&pending_only=true&search=two", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var response struct {
+		Groups        []riskGroup      `json:"groups"`
+		FilteredTotal int              `json:"filtered_total"`
+		Summary       riskGroupSummary `json:"summary"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Len(t, response.Groups, 1)
+	require.Equal(t, 1, response.FilteredTotal)
+	require.Equal(t, riskGroupSummary{
+		TotalGroups:     2,
+		ClusterGroups:   1,
+		SingletonGroups: 1,
+		ExactGroups:     1,
+		PendingAccounts: 1,
+	}, response.Summary)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRiskGroupActionsRejectConflictingActionsAndSupportAllLifecycleActions(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/groups/actions", strings.NewReader(
+		`{"group_id":"g1","user_ids":[11],"actions":["lock","unlock"],"reason":"conflict","request_id":"req-conflict"}`,
+	)))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	db2, mock2 := newFingerprintSQLMock(t)
+	defer func() { _ = db2.Close() }()
+	mock2.ExpectQuery("WITH successful_checkins AS").WithArgs(maxRiskGroupCandidates+1, 0).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(11, "one@example.com", 0, "none", `[]`, nil, false, false, "", `[]`, false, true, `["fingerprint_repeat"]`, `{"fingerprint_repeats":1,"cluster_registrations":0,"checkin_pair_days":0}`, nil, `[]`))
+	groups := buildRiskGroups([]riskListItem{{UserID: 11, Email: "one@example.com", EventOnly: true}}, false)
+	groupID := groups[0].GroupID
+
+	mock2.ExpectQuery("SELECT payload_hash, response FROM custom_registration_risk_group_requests").
+		WithArgs("req-unlock-unblock").WillReturnError(sql.ErrNoRows)
+	mock2.ExpectExec("INSERT INTO custom_registration_risk_group_requests").
+		WithArgs("req-unlock-unblock", groupID, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock2.ExpectBegin()
+	mock2.ExpectExec("INSERT INTO custom_registration_risk_profiles").
+		WithArgs(int64(11), false, "").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock2.ExpectExec("INSERT INTO custom_registration_risk_audit").
+		WithArgs(int64(11), "manual_checkin_unblock", "verified customer", groupID, "req-unlock-unblock").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock2.ExpectExec("INSERT INTO custom_registration_risk_profiles").
+		WithArgs(int64(11), RiskActionManualUnlock, "verified customer").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock2.ExpectExec("INSERT INTO custom_registration_risk_audit").
+		WithArgs(int64(11), RiskActionManualUnlock, "verified customer", groupID, "req-unlock-unblock").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock2.ExpectCommit()
+	mock2.ExpectExec("UPDATE custom_registration_risk_group_requests").
+		WithArgs("req-unlock-unblock", sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+
+	rec2 := httptest.NewRecorder()
+	riskTestRouter(db2).ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/admin/registration-risk/groups/actions", strings.NewReader(
+		`{"group_id":"`+groupID+`","user_ids":[11],"actions":["checkin_unblock","unlock"],"reason":"verified customer","request_id":"req-unlock-unblock"}`,
+	)))
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+	require.Contains(t, rec2.Body.String(), `"ok":true`)
+	require.NoError(t, mock2.ExpectationsWereMet())
+}
+
+func TestInspectUserAndAuditTimeline(t *testing.T) {
+	db, mock := newFingerprintSQLMock(t)
+	defer func() { _ = db.Close() }()
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	mock.ExpectQuery("SELECT id FROM users WHERE LOWER\\(email\\)").WithArgs("alice@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(88)))
+	mock.ExpectQuery("WITH successful_checkins AS").WithArgs(int64(88)).
+		WillReturnRows(sqlmock.NewRows(riskListColumns()).
+			AddRow(88, "alice@example.com", 3, "medium", `["cluster_6h"]`, nil, false, false, "", `[]`, true, false, `["network_ua_cluster"]`, `{"fingerprint_repeats":0,"cluster_registrations":3,"checkin_pair_days":0}`, now, `[]`))
+	mock.ExpectQuery("SELECT id, COALESCE\\(user_id, 0\\), action, reason").WithArgs(int64(88), 50).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "action", "reason", "risk_score", "signals", "group_id", "request_id", "created_at"}).
+			AddRow(int64(5), int64(88), "manual_lock", "reviewed cluster", 3, `["cluster_6h"]`, "g1", "req-1", now))
+
+	rec := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/inspect?query=alice@example.com", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var inspectResp struct {
+		Item  riskListTestItem `json:"item"`
+		Audit []riskAuditItem  `json:"audit"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inspectResp))
+	require.Equal(t, int64(88), inspectResp.Item.UserID)
+	require.Equal(t, "medium", inspectResp.Item.Action)
+	require.Len(t, inspectResp.Audit, 1)
+	require.Equal(t, "manual_lock", inspectResp.Audit[0].Action)
+	require.Equal(t, "reviewed cluster", inspectResp.Audit[0].Reason)
+
+	mock.ExpectQuery("SELECT id, COALESCE\\(user_id, 0\\), action, reason").WithArgs(int64(88), 20).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "action", "reason", "risk_score", "signals", "group_id", "request_id", "created_at"}).
+			AddRow(int64(5), int64(88), "manual_lock", "reviewed cluster", 3, `["cluster_6h"]`, "g1", "req-1", now))
+	recAudit := httptest.NewRecorder()
+	riskTestRouter(db).ServeHTTP(recAudit, httptest.NewRequest(http.MethodGet, "/admin/registration-risk/88/audit?limit=20", nil))
+	require.Equal(t, http.StatusOK, recAudit.Code, recAudit.Body.String())
+	require.Contains(t, recAudit.Body.String(), `"manual_lock"`)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

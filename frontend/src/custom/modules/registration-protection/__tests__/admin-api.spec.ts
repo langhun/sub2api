@@ -10,7 +10,11 @@ vi.mock('@/api/client', () => ({
 }))
 
 import {
+  applyRegistrationRiskGroupActions,
+  inspectRegistrationRiskUser,
   listRegistrationRisk,
+  listRegistrationRiskAudit,
+  listRegistrationRiskGroups,
   lockRegistrationRisk,
   manualBlockCheckin,
   manualUnblockCheckin,
@@ -36,6 +40,56 @@ describe('registration risk admin API', () => {
 
     await expect(listRegistrationRisk(100, 100)).resolves.toEqual({ items: [], has_more: false })
     expect(get).toHaveBeenCalledWith('/custom/admin/registration-risk', { params: { limit: 100, offset: 100 } })
+  })
+
+  it('passes server-side group filters and pagination parameters', async () => {
+    get.mockResolvedValue({ data: { groups: [], has_more: false, partial: false, snapshot_at: '' } })
+
+    await listRegistrationRiskGroups({
+      limit: 25,
+      offset: 25,
+      search: 'alice@example.com',
+      category: 'exact',
+      group_type: 'cluster',
+      pending_only: true,
+    })
+
+    expect(get).toHaveBeenCalledWith('/custom/admin/registration-risk/groups', {
+      params: {
+        limit: 25,
+        offset: 25,
+        search: 'alice@example.com',
+        category: 'exact',
+        group_type: 'cluster',
+        pending_only: true,
+      },
+    })
+  })
+
+  it('supports inspecting an account, listing audit logs, and submitting full lifecycle group actions', async () => {
+    get.mockResolvedValueOnce({ data: { item: { user_id: 88 }, audit: [] } })
+      .mockResolvedValueOnce({ data: { user_id: 88, items: [] } })
+    post.mockResolvedValueOnce({ data: { group_id: 'g1', results: [{ user_id: 88, ok: true }] } })
+
+    await inspectRegistrationRiskUser('alice@example.com')
+    await listRegistrationRiskAudit(88, 20)
+    await applyRegistrationRiskGroupActions({
+      group_id: 'g1',
+      user_ids: [88],
+      actions: ['unlock', 'checkin_unblock'],
+      reason: 'verified user',
+      request_id: 'req-1',
+    })
+
+    expect(get).toHaveBeenNthCalledWith(1, '/custom/admin/registration-risk/inspect', { params: { query: 'alice@example.com' } })
+    expect(get).toHaveBeenNthCalledWith(2, '/custom/admin/registration-risk/88/audit', { params: { limit: 20 } })
+    expect(post).toHaveBeenCalledWith('/custom/admin/registration-risk/groups/actions', {
+      group_id: 'g1',
+      user_ids: [88],
+      actions: ['unlock', 'checkin_unblock'],
+      reason: 'verified user',
+      request_id: 'req-1',
+    })
   })
 
   it('submits a required review reason for both override actions', async () => {

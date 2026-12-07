@@ -64,3 +64,49 @@ func TestBuildRiskGroupsSerializesEmptyEvidenceAsArray(t *testing.T) {
 	require.Len(t, result, 1)
 	require.JSONEq(t, `[]`, string(result[0].Evidence))
 }
+
+func TestSummarizeAndFilterRiskGroups(t *testing.T) {
+	groups := []riskGroup{
+		{
+			GroupID:           "g-cluster-exact",
+			MemberCount:       2,
+			StrongestCategory: "exact",
+			Members: []riskListItem{
+				{UserID: 101, Email: "alpha@example.com", Action: "observe"},
+				{UserID: 102, Email: "beta@example.com", Action: RiskActionHigh},
+			},
+		},
+		{
+			GroupID:           "g-singleton-observe",
+			MemberCount:       1,
+			StrongestCategory: "none",
+			Members: []riskListItem{
+				{UserID: 103, Email: "gamma@example.com", Action: "observe"},
+			},
+		},
+		{
+			GroupID:           "g-singleton-event",
+			MemberCount:       1,
+			StrongestCategory: "none",
+			Members: []riskListItem{
+				{UserID: 104, Email: "delta@example.com", EventOnly: true, Action: "observe"},
+			},
+		},
+	}
+
+	summary := summarizeRiskGroups(groups)
+	require.Equal(t, riskGroupSummary{
+		TotalGroups:     3,
+		ClusterGroups:   1,
+		SingletonGroups: 2,
+		ExactGroups:     1,
+		PendingAccounts: 2,
+	}, summary)
+
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{GroupType: "cluster"}), 1)
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{GroupType: "singleton"}), 2)
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{Category: "exact"}), 1)
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{PendingOnly: true}), 2)
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{Search: "GAMMA"}), 1)
+	require.Len(t, filterRiskGroups(groups, riskGroupFilter{Search: "102"}), 1)
+}

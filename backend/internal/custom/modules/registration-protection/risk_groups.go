@@ -32,6 +32,103 @@ type riskGroup struct {
 	LatestEvidenceAt  *time.Time         `json:"latest_evidence_at,omitempty"`
 }
 
+type riskGroupSummary struct {
+	TotalGroups     int `json:"total_groups"`
+	ClusterGroups   int `json:"cluster_groups"`
+	SingletonGroups int `json:"singleton_groups"`
+	ExactGroups     int `json:"exact_groups"`
+	PendingAccounts int `json:"pending_accounts"`
+}
+
+type riskGroupFilter struct {
+	Search      string
+	Category    string
+	GroupType   string
+	PendingOnly bool
+}
+
+func riskMemberNeedsAttention(item riskListItem) bool {
+	if item.EventOnly || item.ManualCheckinBlocked {
+		return true
+	}
+	switch item.Action {
+	case RiskActionMedium, RiskActionHigh, RiskActionManualLock:
+		return true
+	default:
+		return false
+	}
+}
+
+func summarizeRiskGroups(groups []riskGroup) riskGroupSummary {
+	summary := riskGroupSummary{
+		TotalGroups: len(groups),
+	}
+	for _, group := range groups {
+		if group.MemberCount > 1 {
+			summary.ClusterGroups++
+		} else {
+			summary.SingletonGroups++
+		}
+		if group.StrongestCategory == "exact" {
+			summary.ExactGroups++
+		}
+		for _, member := range group.Members {
+			if riskMemberNeedsAttention(member) {
+				summary.PendingAccounts++
+			}
+		}
+	}
+	return summary
+}
+
+func filterRiskGroups(groups []riskGroup, filter riskGroupFilter) []riskGroup {
+	query := strings.ToLower(strings.TrimSpace(filter.Search))
+	category := strings.TrimSpace(filter.Category)
+	groupType := strings.TrimSpace(filter.GroupType)
+	filtered := make([]riskGroup, 0, len(groups))
+	for _, group := range groups {
+		switch groupType {
+		case "cluster":
+			if group.MemberCount <= 1 {
+				continue
+			}
+		case "singleton":
+			if group.MemberCount != 1 {
+				continue
+			}
+		}
+		if category != "" && group.StrongestCategory != category {
+			continue
+		}
+		if filter.PendingOnly {
+			hasPending := false
+			for _, member := range group.Members {
+				if riskMemberNeedsAttention(member) {
+					hasPending = true
+					break
+				}
+			}
+			if !hasPending {
+				continue
+			}
+		}
+		if query != "" {
+			matched := false
+			for _, member := range group.Members {
+				if strings.Contains(fmt.Sprint(member.UserID), query) || strings.Contains(strings.ToLower(member.Email), query) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		filtered = append(filtered, group)
+	}
+	return filtered
+}
+
 func buildRiskGroups(items []riskListItem, partialSnapshot bool) []riskGroup {
 	byID := make(map[int64]riskListItem, len(items))
 	parent := make(map[int64]int64, len(items))

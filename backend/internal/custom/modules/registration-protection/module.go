@@ -34,6 +34,8 @@ func (m *Module) RegisterRoutes(admin *gin.RouterGroup) {
 	group.GET("/groups", m.listGroups)
 	group.POST("/groups/actions", m.groupActions)
 	group.GET("/search", m.searchUser)
+	group.GET("/inspect", m.inspectUser)
+	group.GET("/:user_id/audit", m.listAudit)
 	group.POST("/manual-checkin-block", m.manualCheckinBlock)
 	group.POST("/:user_id/manual-checkin-unblock", m.removeManualCheckinBlock)
 	group.POST("/:user_id/unlock", m.unlock)
@@ -94,6 +96,18 @@ type riskGroupActionResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
+type riskAuditItem struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Action    string    `json:"action"`
+	Reason    string    `json:"reason"`
+	RiskScore int       `json:"risk_score"`
+	Signals   []string  `json:"signals"`
+	GroupID   string    `json:"group_id"`
+	RequestID string    `json:"request_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 func (m *Module) groupActions(c *gin.Context) {
 	if m == nil || m.db == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "registration risk store unavailable"})
@@ -111,7 +125,7 @@ func (m *Module) groupActions(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "group_id, user_ids, reason and request_id are required"})
 		return
 	}
-	allowed := map[string]bool{"lock": true, "checkin_block": true}
+	allowed := map[string]bool{"lock": true, "unlock": true, "checkin_block": true, "checkin_unblock": true}
 	seenActions := make(map[string]bool, len(request.Actions))
 	for _, action := range request.Actions {
 		if !allowed[action] || seenActions[action] {
@@ -122,6 +136,10 @@ func (m *Module) groupActions(c *gin.Context) {
 	}
 	if len(seenActions) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one action is required"})
+		return
+	}
+	if (seenActions["lock"] && seenActions["unlock"]) || (seenActions["checkin_block"] && seenActions["checkin_unblock"]) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "conflicting actions cannot be submitted together"})
 		return
 	}
 	items, err := m.loadRiskItems(c, maxRiskGroupCandidates+1, 0)
@@ -213,11 +231,6 @@ func (m *Module) groupActions(c *gin.Context) {
 }
 
 func (m *Module) applyGroupActions(c *gin.Context, item riskListItem, actions []string, reason, groupID, requestID string) error {
-	for _, action := range actions {
-		if action == "lock" && item.EventOnly {
-			return errors.New("event-only observation cannot be locked")
-		}
-	}
 	tx, err := m.db.BeginTx(c.Request.Context(), nil)
 	if err != nil {
 		return err
@@ -225,8 +238,21 @@ func (m *Module) applyGroupActions(c *gin.Context, item riskListItem, actions []
 	defer func() { _ = tx.Rollback() }()
 	for _, action := range actions {
 		switch action {
-		case "lock":
-			result, err := tx.ExecContext(c.Request.Context(), `UPDATE custom_registration_risk_profiles SET risk_action = $2, admin_override = $2, override_reason = $3, risk_expires_at = NULL, updated_at = NOW() WHERE user_id = $1`, item.UserID, RiskActionManualLock, reason)
+		case "lock", "unlock":
+			targetAction := RiskActionManualLock
+			if action == "unlock" {
+				targetAction = RiskActionManualUnlock
+			}
+			result, err := tx.ExecContext(c.Request.Context(), `
+				INSERT INTO custom_registration_risk_profiles (user_id, risk_action, admin_override, override_reason, risk_expires_at, updated_at)
+				SELECT id, $2, $2, $3, NULL, NOW() FROM users WHERE id = $1 AND deleted_at IS NULL
+				ON CONFLICT (user_id) DO UPDATE SET
+					risk_action = EXCLUDED.risk_action,
+					admin_override = EXCLUDED.admin_override,
+					override_reason = EXCLUDED.override_reason,
+					risk_expires_at = NULL,
+					updated_at = NOW()`,
+				item.UserID, targetAction, reason)
 			if err != nil {
 				return err
 			}
@@ -237,11 +263,22 @@ func (m *Module) applyGroupActions(c *gin.Context, item riskListItem, actions []
 			if count == 0 {
 				return sql.ErrNoRows
 			}
-			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, RiskActionManualLock, reason, groupID, requestID); err != nil {
+			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, targetAction, reason, groupID, requestID); err != nil {
 				return err
 			}
-		case "checkin_block":
-			result, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_profiles (user_id, manual_checkin_blocked, manual_checkin_reason, updated_at) SELECT id, TRUE, $2, NOW() FROM users WHERE id = $1 AND deleted_at IS NULL ON CONFLICT (user_id) DO UPDATE SET manual_checkin_blocked = TRUE, manual_checkin_reason = EXCLUDED.manual_checkin_reason, updated_at = NOW()`, item.UserID, reason)
+		case "checkin_block", "checkin_unblock":
+			blocked := action == "checkin_block"
+			checkinReason := ""
+			if blocked {
+				checkinReason = reason
+			}
+			result, err := tx.ExecContext(c.Request.Context(), `
+				INSERT INTO custom_registration_risk_profiles (user_id, manual_checkin_blocked, manual_checkin_reason, updated_at)
+				SELECT id, $2, $3, NOW() FROM users WHERE id = $1 AND deleted_at IS NULL
+				ON CONFLICT (user_id) DO UPDATE SET
+					manual_checkin_blocked = EXCLUDED.manual_checkin_blocked,
+					manual_checkin_reason = EXCLUDED.manual_checkin_reason,
+					updated_at = NOW()`, item.UserID, blocked, checkinReason)
 			if err != nil {
 				return err
 			}
@@ -252,7 +289,7 @@ func (m *Module) applyGroupActions(c *gin.Context, item riskListItem, actions []
 			if count == 0 {
 				return sql.ErrNoRows
 			}
-			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, "manual_checkin_block", reason, groupID, requestID); err != nil {
+			if _, err := tx.ExecContext(c.Request.Context(), `INSERT INTO custom_registration_risk_audit (user_id, action, reason, group_id, request_id) VALUES ($1, $2, $3, $4, $5)`, item.UserID, "manual_"+action, reason, groupID, requestID); err != nil {
 				return err
 			}
 		}
@@ -318,6 +355,54 @@ func (m *Module) list(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items, "has_more": hasMore})
 }
 
+func scanRiskItem(scanner interface{ Scan(dest ...any) error }) (riskListItem, error) {
+	var item riskListItem
+	var raw, relatedRaw, eventSourcesRaw, eventCountsRaw, checkinRaw []byte
+	if err := scanner.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw, &item.ProfilePresent, &item.EventOnly, &eventSourcesRaw, &eventCountsRaw, &item.LastEventAt, &checkinRaw); err != nil {
+		return riskListItem{}, err
+	}
+	var signals []string
+	if err := json.Unmarshal(raw, &signals); err != nil {
+		return riskListItem{}, err
+	}
+	seen := make(map[string]bool, len(signals))
+	for _, signal := range signals {
+		if !seen[signal] {
+			item.Signals = append(item.Signals, signal)
+			seen[signal] = true
+		}
+	}
+	if item.Signals == nil {
+		item.Signals = []string{}
+	}
+	item.Evidence = evidenceForSignals(item.Signals)
+	if err := json.Unmarshal(relatedRaw, &item.RelatedAccounts); err != nil {
+		return riskListItem{}, err
+	}
+	if err := json.Unmarshal(eventSourcesRaw, &item.EventSources); err != nil {
+		return riskListItem{}, err
+	}
+	if err := json.Unmarshal(eventCountsRaw, &item.EventCounts); err != nil {
+		return riskListItem{}, err
+	}
+	if err := json.Unmarshal(checkinRaw, &item.CheckinCorrelations); err != nil {
+		return riskListItem{}, err
+	}
+	if item.EventSources == nil {
+		item.EventSources = []string{}
+	}
+	if item.CheckinCorrelations == nil {
+		item.CheckinCorrelations = []checkinCorrelation{}
+	}
+	if item.RelatedAccounts == nil {
+		item.RelatedAccounts = []riskRelatedAccount{}
+	}
+	if item.Action == RiskActionNone {
+		item.Action = "observe"
+	}
+	return item, nil
+}
+
 func (m *Module) loadRiskItems(c *gin.Context, limit, offset int) ([]riskListItem, error) {
 	rows, err := m.db.QueryContext(c.Request.Context(), riskListQuery, limit, offset)
 	if err != nil {
@@ -326,46 +411,9 @@ func (m *Module) loadRiskItems(c *gin.Context, limit, offset int) ([]riskListIte
 	defer func() { _ = rows.Close() }()
 	items := make([]riskListItem, 0)
 	for rows.Next() {
-		var item riskListItem
-		var raw, relatedRaw, eventSourcesRaw, eventCountsRaw, checkinRaw []byte
-		if err := rows.Scan(&item.UserID, &item.Email, &item.Score, &item.Action, &raw, &item.ExpiresAt, &item.PaymentOpen, &item.ManualCheckinBlocked, &item.ManualCheckinReason, &relatedRaw, &item.ProfilePresent, &item.EventOnly, &eventSourcesRaw, &eventCountsRaw, &item.LastEventAt, &checkinRaw); err != nil {
+		item, err := scanRiskItem(rows)
+		if err != nil {
 			return nil, err
-		}
-		var signals []string
-		if err := json.Unmarshal(raw, &signals); err != nil {
-			return nil, err
-		}
-		seen := make(map[string]bool, len(signals))
-		for _, signal := range signals {
-			if !seen[signal] {
-				item.Signals = append(item.Signals, signal)
-				seen[signal] = true
-			}
-		}
-		item.Evidence = evidenceForSignals(item.Signals)
-		if err := json.Unmarshal(relatedRaw, &item.RelatedAccounts); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(eventSourcesRaw, &item.EventSources); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(eventCountsRaw, &item.EventCounts); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(checkinRaw, &item.CheckinCorrelations); err != nil {
-			return nil, err
-		}
-		if item.EventSources == nil {
-			item.EventSources = []string{}
-		}
-		if item.CheckinCorrelations == nil {
-			item.CheckinCorrelations = []checkinCorrelation{}
-		}
-		if item.RelatedAccounts == nil {
-			item.RelatedAccounts = []riskRelatedAccount{}
-		}
-		if item.Action == RiskActionNone {
-			item.Action = "observe"
 		}
 		items = append(items, item)
 	}
@@ -405,17 +453,32 @@ func (m *Module) listGroups(c *gin.Context) {
 		items = items[:maxRiskGroupCandidates]
 	}
 	groups := buildRiskGroups(items, partial)
-	if offset >= len(groups) {
-		groups = []riskGroup{}
-	} else {
-		groups = groups[offset:]
+	summary := summarizeRiskGroups(groups)
+	pendingRaw := strings.ToLower(strings.TrimSpace(c.Query("pending_only")))
+	filter := riskGroupFilter{
+		Search:      strings.TrimSpace(c.Query("search")),
+		Category:    strings.TrimSpace(c.Query("category")),
+		GroupType:   strings.TrimSpace(c.Query("group_type")),
+		PendingOnly: pendingRaw == "true" || pendingRaw == "1",
 	}
-	hasMore := len(groups) > limit
+	filtered := filterRiskGroups(groups, filter)
+	filteredTotal := len(filtered)
+	if offset >= len(filtered) {
+		filtered = []riskGroup{}
+	} else {
+		filtered = filtered[offset:]
+	}
+	hasMore := len(filtered) > limit
 	if hasMore {
-		groups = groups[:limit]
+		filtered = filtered[:limit]
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"groups": groups, "has_more": hasMore, "partial": partial, "snapshot_at": time.Now().UTC(),
+		"groups":         filtered,
+		"has_more":       hasMore,
+		"partial":        partial,
+		"snapshot_at":    time.Now().UTC(),
+		"summary":        summary,
+		"filtered_total": filteredTotal,
 	})
 }
 
@@ -493,6 +556,124 @@ func (m *Module) searchUser(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, user)
+}
+
+func (m *Module) resolveActiveUserID(c *gin.Context, query string) (int64, error) {
+	if userID, parseErr := strconv.ParseInt(query, 10, 64); parseErr == nil {
+		if userID <= 0 {
+			return 0, errors.New("invalid user_id")
+		}
+		var foundID int64
+		err := m.db.QueryRowContext(c.Request.Context(), `SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(&foundID)
+		return foundID, err
+	}
+	var foundID int64
+	err := m.db.QueryRowContext(c.Request.Context(), `SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL`, query).Scan(&foundID)
+	return foundID, err
+}
+
+func (m *Module) loadRiskAudit(c *gin.Context, userID int64, limit int) ([]riskAuditItem, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := m.db.QueryContext(c.Request.Context(), `
+		SELECT id, COALESCE(user_id, 0), action, reason, risk_score, COALESCE(signals, '[]'::jsonb), group_id, request_id, created_at
+		FROM custom_registration_risk_audit
+		WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC
+		LIMIT $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]riskAuditItem, 0)
+	for rows.Next() {
+		var entry riskAuditItem
+		var rawSignals []byte
+		var action string
+		var groupID, requestID string
+		if err := rows.Scan(&entry.ID, &entry.UserID, &action, &entry.Reason, &entry.RiskScore, &rawSignals, &groupID, &requestID, &entry.CreatedAt); err != nil {
+			return nil, err
+		}
+		entry.Action = action
+		entry.GroupID = groupID
+		entry.RequestID = requestID
+		if len(rawSignals) > 0 {
+			_ = json.Unmarshal(rawSignals, &entry.Signals)
+		}
+		if entry.Signals == nil {
+			entry.Signals = []string{}
+		}
+		items = append(items, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (m *Module) inspectUser(c *gin.Context) {
+	if m == nil || m.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "registration risk store unavailable"})
+		return
+	}
+	query := strings.TrimSpace(c.Query("query"))
+	if query == "" || utf8.RuneCountInString(query) > 254 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "query must contain 1 to 254 characters"})
+		return
+	}
+	userID, err := m.resolveActiveUserID(c, query)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+			return
+		}
+		if err.Error() == "invalid user_id" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
+			return
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to search user"})
+		return
+	}
+	item, err := scanRiskItem(m.db.QueryRowContext(c.Request.Context(), riskInspectQuery, userID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+			return
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk profile"})
+		return
+	}
+	audit, err := m.loadRiskAudit(c, userID, 50)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk audit"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"item": item, "audit": audit})
+}
+
+func (m *Module) listAudit(c *gin.Context) {
+	if m == nil || m.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "registration risk store unavailable"})
+		return
+	}
+	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || userID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
+		return
+	}
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed > 0 && parsed <= 100 {
+			limit = parsed
+		}
+	}
+	items, err := m.loadRiskAudit(c, userID, limit)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to load registration risk audit"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user_id": userID, "items": items})
 }
 
 func (m *Module) manualCheckinBlock(c *gin.Context) {
@@ -635,9 +816,14 @@ func (m *Module) updateOverride(c *gin.Context, action string) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(c.Request.Context(), `
-		UPDATE custom_registration_risk_profiles
-		SET risk_action = $2, admin_override = $2, override_reason = $3, risk_expires_at = NULL, updated_at = NOW()
-		WHERE user_id = $1`, userID, action, body.Reason)
+		INSERT INTO custom_registration_risk_profiles (user_id, risk_action, admin_override, override_reason, risk_expires_at, updated_at)
+		SELECT id, $2, $2, $3, NULL, NOW() FROM users WHERE id = $1 AND deleted_at IS NULL
+		ON CONFLICT (user_id) DO UPDATE SET
+			risk_action = EXCLUDED.risk_action,
+			admin_override = EXCLUDED.admin_override,
+			override_reason = EXCLUDED.override_reason,
+			risk_expires_at = NULL,
+			updated_at = NOW()`, userID, action, body.Reason)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to update registration risk profile"})
 		return
