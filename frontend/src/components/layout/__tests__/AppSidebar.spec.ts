@@ -70,6 +70,12 @@ describe('AppSidebar header styles', () => {
   })
 })
 
+describe('AppSidebar version visibility', () => {
+  it('only mounts the version badge for an administrator on an admin route', () => {
+    expect(componentSource).toMatch(/<VersionBadge\s+v-if="isAdmin && route\.meta\.requiresAdmin === true"\s+:version="siteVersion"/)
+  })
+})
+
 describe('AppSidebar label sizing', () => {
   it('lets labels use the available width before truncating', () => {
     expect(componentSource).toContain('flex: 1 1 auto;')

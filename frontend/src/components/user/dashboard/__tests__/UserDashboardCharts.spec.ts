@@ -21,7 +21,8 @@ describe('UserDashboardCharts', () => {
   it('keeps the date menu container above the chart cards', () => {
     const wrapper = mount(UserDashboardCharts, {
       props: {
-        loading: false,
+        loadingTrend: false,
+        loadingModels: false,
         startDate: '2026-09-20',
         endDate: '2026-09-21',
         granularity: 'hour',
