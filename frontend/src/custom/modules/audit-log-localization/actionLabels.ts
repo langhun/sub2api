@@ -55,6 +55,7 @@ const exactLabels: Record<string, string> = {
   'admin.accounts.models.sync_upstream.create': '同步上游模型列表',
   'admin.accounts.models.sync_upstream_preview.create': '预览上游模型同步结果',
   'admin.accounts.upstream_billing_probe.batch.create': '批量检测上游计费倍率',
+  'admin.accounts.upstream_billing_probe.rate_sync': '同步账号的上游计费倍率',
   'admin.accounts.upstream_billing_probe.settings.update': '修改上游计费检测设置',
   'admin.backups.s3_config.test.create': '测试备份存储连接',
   'admin.backups.schedule.update': '修改备份计划',

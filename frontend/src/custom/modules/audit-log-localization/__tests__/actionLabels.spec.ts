@@ -17,6 +17,7 @@ admin.accounts.schedulable.create
 admin.accounts.test.create
 admin.accounts.today_stats.batch.create
 admin.accounts.upstream_billing_probe.batch.create
+admin.accounts.upstream_billing_probe.rate_sync
 admin.accounts.upstream_billing_probe.settings.update
 admin.accounts.usage.batch.create
 admin.announcements.create
@@ -68,6 +69,7 @@ describe('formatAuditAction', () => {
     ['admin.accounts.today_stats.batch.create', '批量创建账号今日统计'],
     ['usage.dashboard.api_keys_usage.create', '创建 API 密钥用量记录'],
     ['auth.send_verify_code.create', '发送验证码'],
+    ['admin.accounts.upstream_billing_probe.rate_sync', '同步账号的上游计费倍率'],
   ])('translates known action %s', (action, label) => {
     expect(formatAuditAction(action)).toEqual({ label })
   })
@@ -97,8 +99,7 @@ describe('formatAuditAction', () => {
   })
 
   it.each(capturedProductionActions)('translates every captured production action %s into a specific label', (action) => {
-    expect(formatAuditAction(action).label).not.toBe('执行其他管理操作')
-    expect(formatAuditAction(action).label).not.toMatch(/未识别|其他管理操作/)
+    expect(formatAuditAction(action).label).not.toMatch(/未识别|其他管理操作|说明待补充|说明暂缺/)
   })
 
   it('keeps unknown source code out of the visible label', () => {
