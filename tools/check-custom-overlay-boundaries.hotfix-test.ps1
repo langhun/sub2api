@@ -55,6 +55,13 @@ $script:upstreamBlob = 'f8f966e5fca5a12c5b8122c8d1e266afc6b38ca0'
 $script:targetBlob = '4e34f07ce8f94e33db496b655af16c4ac202a638'
 if (-not (Test-ExactReviewedUpstreamHotfix -Path $script:path)) { throw 'Reviewed image intent cache invalidation rejected' }
 if (Test-ExactReviewedUpstreamHotfix -Path 'backend/internal/service/other.go') { throw 'Unreviewed shared path accepted' }
+$script:path = 'backend/internal/securityaudit/prompt_service.go'
+$script:upstreamBlob = '5f04322b1d1257fe815127a85ade8b6f72c702b6'
+$script:targetBlob = '27617cc329d7e1ec49ad30b112818dd6953ecb32'
+if (-not (Test-ExactReviewedUpstreamHotfix -Path $script:path)) { throw 'Reviewed composite audit scope rejected' }
+$script:targetBlob = '3333333333333333333333333333333333333333'
+if (Test-ExactReviewedUpstreamHotfix -Path $script:path) { throw 'Changed composite audit scope accepted' }
+$script:targetBlob = '27617cc329d7e1ec49ad30b112818dd6953ecb32'
 $Mode = 'IncrementalOverlay'
 if (Test-ExactReviewedUpstreamHotfix -Path $script:path) { throw 'OverlayBoundary reviewed blobs leaked into IncrementalOverlay' }
 Write-Output 'PASS: exact upstream and downstream hotfix blobs; changed blobs rejected'

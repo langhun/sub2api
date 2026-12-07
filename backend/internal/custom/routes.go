@@ -60,14 +60,6 @@ func RegisterRoutes(
 		v1.Use(middleware.AdminComplianceGuard(settingService))
 		runtime.UpstreamFinance.RegisterRoutes(v1)
 	}
-	if runtime.GroupPlatformRouting != nil {
-		admin := r.Group("/api/v1/custom/admin")
-		admin.Use(gin.HandlerFunc(adminAuth), gin.HandlerFunc(auditLog), middleware.AdminComplianceGuard(settingService))
-		if panelRateLimiter != nil {
-			admin.Use(panelRateLimiter.Global())
-		}
-		runtime.GroupPlatformRouting.RegisterRoutes(admin)
-	}
 	if runtime.RegistrationRisk != nil {
 		v1 := r.Group("/api/v1/custom/admin")
 		v1.Use(gin.HandlerFunc(adminAuth))

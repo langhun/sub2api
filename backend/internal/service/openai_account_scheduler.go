@@ -2277,9 +2277,8 @@ func (s *OpenAIGatewayService) resolveSmartRoutingGroup(ctx context.Context, gro
 	if s == nil || groupID == nil || s.smartRoutingResolver == nil {
 		return groupID
 	}
-	// A platform override is authorized only by the group that owns the key.
-	if id, overridden := GroupPlatformOverride(ctx); overridden {
-		return &id
+	if state := SmartRoutingStateFromContext(ctx); state != nil && state.NativeGroupDispatch {
+		return groupID
 	}
 	if s.channelService == nil || s.channelService.groupRepo == nil {
 		// Confirm profile activation before the final scheduler gate. The

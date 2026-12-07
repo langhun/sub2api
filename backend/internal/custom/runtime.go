@@ -19,7 +19,6 @@ import (
 	docsmodule "github.com/Wei-Shaw/sub2api/internal/custom/modules/docs"
 	gamehall "github.com/Wei-Shaw/sub2api/internal/custom/modules/game-hall"
 	gmpayedge "github.com/Wei-Shaw/sub2api/internal/custom/modules/gmpay-edge"
-	groupplatformrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/group-platform-routing"
 	logincaptcha "github.com/Wei-Shaw/sub2api/internal/custom/modules/login-captcha"
 	openairt "github.com/Wei-Shaw/sub2api/internal/custom/modules/openai-rt"
 	rechargepromotions "github.com/Wei-Shaw/sub2api/internal/custom/modules/recharge-promotions"
@@ -68,7 +67,6 @@ type Runtime struct {
 	SupportContacts              *supportcontacts.Module
 	CheckinUserAccess            *checkinuseraccess.Module
 	SmartRouting                 *smartrouting.Module
-	GroupPlatformRouting         *groupplatformrouting.Module
 	ChannelMonitorV2ActiveProbes *channelmonitorv2activeprobes.Module
 	XZNOAuthInvoice              *xznoauthinvoice.Module
 	UpstreamFinance              *upstreamfinance.Module
@@ -231,7 +229,6 @@ func NewRuntime(
 		SupportContacts:              supportcontacts.NewModule(db),
 		CheckinUserAccess:            checkinUserAccess,
 		SmartRouting:                 smartRouting,
-		GroupPlatformRouting:         groupplatformrouting.NewModule(db, groupRepo, cfg != nil && cfg.RunMode == config.RunModeSimple),
 		ChannelMonitorV2ActiveProbes: channelMonitorV2ActiveProbes,
 		XZNOAuthInvoice:              xznoauthinvoice.NewModule(db, invoiceConfig(cfg)),
 		UpstreamFinance:              upstreamfinance.NewModule(accountRepo, financeURLPolicy(cfg)),

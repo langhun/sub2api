@@ -76,10 +76,10 @@ func (s *BillingCacheService) checkGroupRPMOnly(ctx context.Context, user *User,
 		return nil
 	}
 	var override *int
-	// The auth snapshot's override belongs to the primary group. A candidate
-	// may have a different user×group override, so never reuse that snapshot
-	// here; resolve the selected group's value explicitly.
-	if s.userGroupRateRepo != nil {
+	// The authentication snapshot is authoritative only for its own group.
+	if user.UserGroupRPMOverrideGroupID == group.ID {
+		override = user.UserGroupRPMOverride
+	} else if s.userGroupRateRepo != nil {
 		value, err := s.userGroupRateRepo.GetRPMOverrideByUserAndGroup(ctx, user.ID, group.ID)
 		if err == nil {
 			override = value

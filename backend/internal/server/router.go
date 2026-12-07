@@ -97,10 +97,11 @@ func SetupRouter(
 
 	// 注册路由
 	custom.RegisterRoutes(r, customRuntime, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter)
-	if customRuntime != nil && customRuntime.GroupPlatformRouting != nil {
-		compositeResolver.SetGroupRoutingPolicy(customRuntime.GroupPlatformRouting.Enabled)
+	var beforeComposite []gin.HandlerFunc
+	if customRuntime != nil && customRuntime.SmartRouting != nil {
+		beforeComposite = append(beforeComposite, customRuntime.SmartRouting.GatewayMiddleware(compositeResolver, subscriptionService, cfg))
 	}
-	registerRoutes(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, redisClient, panelRateLimiter)
+	registerRoutes(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, redisClient, panelRateLimiter, beforeComposite...)
 
 	return r
 }
@@ -123,6 +124,7 @@ func registerRoutes(
 	cfg *config.Config,
 	redisClient *redis.Client,
 	panelRateLimiter *middleware2.PanelRateLimiter,
+	beforeComposite ...gin.HandlerFunc,
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
@@ -137,7 +139,7 @@ func registerRoutes(
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
-	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
+	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, beforeComposite...)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)

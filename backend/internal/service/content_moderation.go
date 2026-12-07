@@ -329,6 +329,7 @@ type ContentModerationCheckInput struct {
 	APIKeyID           int64
 	APIKeyName         string
 	GroupID            *int64
+	PrimaryGroupID     int64 // Optional authenticated group to include in policy scope.
 	GroupName          string
 	Endpoint           string
 	Provider           string
@@ -977,7 +978,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"protocol", input.Protocol)
 		return allow, nil
 	}
-	if !runtimeSnapshot.includesGroup(input.GroupID) {
+	if !runtimeSnapshot.includesRequestGroup(input) {
 		slog.Debug("content_moderation.skip_group_out_of_scope",
 			"user_id", input.UserID,
 			"api_key_id", input.APIKeyID,
@@ -1545,7 +1546,7 @@ func (s *ContentModerationService) worker(id int) {
 			if !cfg.Enabled || cfg.Mode == ContentModerationModeOff || len(cfg.apiKeys()) == 0 {
 				return
 			}
-			if !runtimeSnapshot.includesGroup(task.input.GroupID) {
+			if !runtimeSnapshot.includesRequestGroup(task.input) {
 				return
 			}
 			if !runtimeSnapshot.includesModel(task.input.Model) {

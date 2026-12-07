@@ -1798,7 +1798,7 @@ func (s *OpenAIGatewayService) bindHTTPResponseAccount(ctx context.Context, c *g
 	groupID := getOpenAIGroupIDFromContext(c)
 	ttl := s.openAIWSResponseStickyTTL()
 	if routes, ok := s.smartRoutingResolver.(SmartRoutingResponseRoutes); ok {
-		if state := SmartRoutingStateFromContext(bindCtx); state != nil && state.SmartRoutingActive {
+		if state := SmartRoutingStateFromContext(bindCtx); state != nil && (state.SmartRoutingActive || state.NativeGroupDispatch) {
 			if key, found := APIKeyFromContext(bindCtx); found {
 				if err := routes.BindRoutingResponse(bindCtx, key, state.MainGroupID, groupID, account.ID, responseID, ttl); err != nil {
 					logger.L().Warn("smart_routing.response_owner_bind_failed", zap.Error(err))
@@ -1829,7 +1829,7 @@ func (s *OpenAIGatewayService) bindHTTPResponseAccount(ctx context.Context, c *g
 	// an owner-only alias under the primary group so tenant authorization does
 	// not reject a valid continuation before the router can restore its sticky
 	// selected group. Account binding remains scoped to the selected group.
-	if state := SmartRoutingStateFromContext(c.Request.Context()); state != nil && state.MainGroupID > 0 && state.MainGroupID != groupID && ownerUserID > 0 && ownerAPIKeyID > 0 {
+	if state := SmartRoutingStateFromContext(c.Request.Context()); state != nil && !state.NativeGroupDispatch && state.MainGroupID > 0 && state.MainGroupID != groupID && ownerUserID > 0 && ownerAPIKeyID > 0 {
 		if err := s.BindOpenAIHTTPResponseOwner(bindCtx, state.MainGroupID, responseID, ownerUserID, ownerAPIKeyID); err != nil {
 			logger.L().Debug("openai.http_bind_primary_response_owner_alias_failed", zap.Error(err))
 		}

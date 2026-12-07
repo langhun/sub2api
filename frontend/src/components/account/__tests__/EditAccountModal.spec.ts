@@ -458,18 +458,23 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
-  it('saves a Gemini group on an OpenAI account', async () => {
+  it('saves same-platform and composite groups, but does not offer Gemini groups for an OpenAI account', async () => {
     authIsSimpleMode.value = false
     const account = buildAccount()
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account, true)
     await wrapper.setProps({ groups: [
-      { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
+      { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 18, name: 'OpenAI group', platform: 'openai', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 19, name: 'Composite group', platform: 'composite', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
     ] as any })
-    await wrapper.get<HTMLInputElement>('[data-tour="account-form-groups"] input[value="17"]').setValue(true)
+    const groups = wrapper.get('[data-tour="account-form-groups"]')
+    expect(groups.find('input[value="17"]').exists()).toBe(false)
+    await groups.get('input[value="18"]').setValue(true)
+    await groups.get('input[value="19"]').setValue(true)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
-    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [17] }))
+    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [18, 19] }))
     wrapper.unmount()
   })
 

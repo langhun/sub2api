@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GroupPlatform } from '@/types'
 import GroupSelector from '../GroupSelector.vue'
 
 const authState = { isSimpleMode: false }
@@ -12,11 +13,14 @@ vi.mock('vue-i18n', async () => {
 
 const groups = [
   { id: 1, name: 'Basic', platform: 'anthropic', status: 'active' },
-  { id: 2, name: 'Composite', platform: 'composite', status: 'active' }
+  { id: 2, name: 'Composite', platform: 'composite', status: 'active' },
+  { id: 3, name: 'Gemini', platform: 'gemini', status: 'active' },
+  { id: 4, name: 'Antigravity', platform: 'antigravity', status: 'active' },
+  { id: 5, name: 'OpenAI', platform: 'openai', status: 'active' }
 ] as any
 
-const mountSelector = (modelValue: number[] = []) => mount(GroupSelector, {
-  props: { modelValue, groups },
+const mountSelector = (modelValue: number[] = [], filter: { platform?: GroupPlatform; mixedScheduling?: boolean } = {}) => mount(GroupSelector, {
+  props: { modelValue, groups, ...filter },
   global: { stubs: { GroupBadge: { props: ['name'], template: '<span>{{ name }}</span>' }, Icon: true } }
 })
 
@@ -39,5 +43,13 @@ describe('GroupSelector simple-mode binding policy', () => {
     authState.isSimpleMode = true
     const wrapper = mountSelector([1, 2])
     expect(wrapper.emitted('update:modelValue')).toEqual([[[1]]])
+  })
+
+  it.each([
+    { mixedScheduling: false, ids: ['2', '4'] },
+    { mixedScheduling: true, ids: ['1', '2', '3', '4'] }
+  ])('offers the native Antigravity groups with mixed scheduling set to $mixedScheduling', ({ mixedScheduling, ids }) => {
+    const wrapper = mountSelector([], { platform: 'antigravity', mixedScheduling })
+    expect(wrapper.findAll<HTMLInputElement>('input[type="checkbox"]').map(input => input.element.value)).toEqual(ids)
   })
 })

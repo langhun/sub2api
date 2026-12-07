@@ -76,6 +76,11 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 		}
 	}
 	legacyInput := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
+	if cacheCompletion {
+		if state := service.SmartRoutingStateFromContext(c.Request.Context()); state != nil && state.NativeGroupDispatch {
+			legacyInput.PrimaryGroupID = state.MainGroupID
+		}
+	}
 	if strings.TrimSpace(stage) == "subsequent_turn" {
 		legacyInput.AccountID = boundAccountIDFromGinContext(c)
 	}
@@ -174,7 +179,8 @@ func buildSecurityAuditRequestFromLegacy(apiKey *service.APIKey, legacy service.
 	request := securityaudit.Request{
 		RequestID: legacy.RequestID, AccountID: legacy.AccountID, UserID: legacy.UserID, UserEmail: legacy.UserEmail,
 		APIKeyID: legacy.APIKeyID, APIKeyName: legacy.APIKeyName, GroupID: cloneSecurityAuditGroupID(legacy.GroupID),
-		GroupName: legacy.GroupName, Provider: legacy.Provider, Endpoint: legacy.Endpoint,
+		PrimaryGroupID: legacy.PrimaryGroupID,
+		GroupName:      legacy.GroupName, Provider: legacy.Provider, Endpoint: legacy.Endpoint,
 		Protocol: legacy.Protocol, Model: legacy.Model, Body: body, Stage: strings.TrimSpace(stage),
 	}
 	if apiKey != nil && apiKey.User != nil {

@@ -39,10 +39,19 @@ func (m *Module) BindRoutingResponse(ctx context.Context, key *service.APIKey, p
 }
 
 func (m *Module) LookupRoutingResponse(ctx context.Context, key *service.APIKey, responseID string) (int64, int64, error) {
+	if key != nil && key.Group != nil && key.Group.Platform == service.PlatformComposite {
+		// The selected group is already in the gateway context. Its original
+		// owner/account checks still run in the native handler.
+		return 0, 0, nil
+	}
+	return m.lookupRoutingResponse(ctx, key, responseID, false)
+}
+
+func (m *Module) lookupRoutingResponse(ctx context.Context, key *service.APIKey, responseID string, allowComposite bool) (int64, int64, error) {
 	if key == nil || key.GroupID == nil {
 		return 0, 0, nil
 	}
-	p, err := m.repo.Get(ctx, key.ID)
+	p, err := m.requestProfile(ctx, key.ID)
 	if err != nil {
 		// A profile-store outage must not break ordinary single-group response
 		// chains. A known routed response, however, cannot safely lose its owner.
@@ -123,7 +132,9 @@ func (m *Module) LookupRoutingResponse(ctx context.Context, key *service.APIKey,
 	if err != nil {
 		return 0, 0, err
 	}
-	if !service.SmartRoutingGroupsCompatible(primary, group) || !service.SmartRoutingPrimaryContractMatches(key.Group, primary, *key.GroupID) {
+	compatible := service.SmartRoutingGroupsCompatible(primary, group) || (allowComposite && compositeGroupCompatible(primary, group))
+	if !compatible ||
+		!service.SmartRoutingPrimaryContractMatches(key.Group, primary, *key.GroupID) {
 		return 0, 0, errors.New("response route contract changed")
 	}
 	if route.GroupID != *key.GroupID {

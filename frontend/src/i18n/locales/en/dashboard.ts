@@ -167,7 +167,7 @@ export default {
     routingActiveGroups: 'Groups in the routing pool',
     routingMetricsTitle: 'Selection follows recent performance',
     routingMetricsHint: 'Speed uses the recent P50 for the same model and endpoint (TTFT for streaming). Scores use the current weights; sparse samples stay neutral instead of deciding from one request.',
-    routingCandidatesHint: 'Only groups with the same platform and billing type are shown. Selection order breaks scoring ties.',
+    routingCandidatesHint: 'Candidates must use the same billing type and may include one composite group. Selection order breaks scoring ties.',
     routingCandidatesEmpty: 'No candidate groups yet. Select one below.',
     routingCandidatesRequired: 'Smart routing requires at least two groups.',
     routingCandidatesLimit: 'You can select up to 8 candidate groups.',

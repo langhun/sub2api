@@ -98,8 +98,7 @@ type channelCache struct {
 	mappingByGroupModel     map[channelModelKey]string                          // (groupID, platform, model) → 映射目标
 	wildcardMappingByGP     map[channelGroupPlatformKey][]*wildcardMappingEntry // (groupID, platform) → 通配符映射（按配置顺序，先匹配先使用）
 	channelByGroupID        map[int64]*Channel                                  // groupID → 渠道
-	crossPlatformByChannel  map[int64]*channelCache
-	groupPlatform           map[int64]string // groupID → platform
+	groupPlatform           map[int64]string                                    // groupID → platform
 
 	// 冷路径（CRUD 操作）
 	byID     map[int64]*Channel
@@ -221,7 +220,6 @@ func newEmptyChannelCache() *channelCache {
 		mappingByGroupModel:     make(map[channelModelKey]string),
 		wildcardMappingByGP:     make(map[channelGroupPlatformKey][]*wildcardMappingEntry),
 		channelByGroupID:        make(map[int64]*Channel),
-		crossPlatformByChannel:  make(map[int64]*channelCache),
 		groupPlatform:           make(map[int64]string),
 		byID:                    make(map[int64]*Channel),
 	}
@@ -343,12 +341,6 @@ func populateChannelCache(channels []Channel, groupPlatforms map[int64]string) *
 		channels[i].normalizeBillingModelSource()
 		ch := &channels[i]
 		cache.byID[ch.ID] = ch
-		if len(ch.GroupIDs) != 0 && (len(ch.ModelPricing) != 0 || len(ch.ModelMapping) != 0) {
-			providerIndex := newEmptyChannelCache()
-			expandPricingToCache(providerIndex, ch, ch.ID, PlatformComposite)
-			expandMappingToCache(providerIndex, ch, ch.ID, PlatformComposite)
-			cache.crossPlatformByChannel[ch.ID] = providerIndex
-		}
 		for _, gid := range ch.GroupIDs {
 			cache.channelByGroupID[gid] = ch
 			platform := groupPlatforms[gid]
@@ -551,7 +543,6 @@ type channelLookup struct {
 	cache    *channelCache
 	channel  *Channel
 	platform string
-	indexID  int64
 }
 
 // lookupGroupChannel 加载缓存并查找分组对应的渠道信息（公共热路径前置逻辑）。
@@ -565,18 +556,10 @@ func (s *ChannelService) lookupGroupChannel(ctx context.Context, groupID int64) 
 	if !ok || !ch.IsActive() {
 		return nil, nil
 	}
-	if id, overridden := GroupPlatformOverride(ctx); overridden && id == groupID {
-		if platform, resolved := ResolvedTargetPlatformFromContext(ctx); resolved {
-			if index := cache.crossPlatformByChannel[ch.ID]; index != nil {
-				return &channelLookup{cache: index, channel: ch, platform: platform, indexID: ch.ID}, nil
-			}
-		}
-	}
 	return &channelLookup{
 		cache:    cache,
 		channel:  ch,
 		platform: channelLookupPlatform(ctx, cache.groupPlatform[groupID]),
-		indexID:  groupID,
 	}, nil
 }
 
@@ -593,7 +576,7 @@ func (s *ChannelService) GetChannelModelPricing(ctx context.Context, groupID int
 	}
 
 	modelLower := strings.ToLower(model)
-	pricing := lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, modelLower)
+	pricing := lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower)
 	if pricing == nil {
 		return nil
 	}
@@ -634,14 +617,14 @@ func (s *ChannelService) CheckSmartRoutingPricingComparable(ctx context.Context,
 	// model, the handler may terminate before it gets a chance to try another
 	// group. Apply the same precheck for request/mapped billing sources; an
 	// upstream-sourced channel still requires the existing per-account check.
-	billingModel := billingModelForRestriction(lk.channel.BillingModelSource, model, resolveMapping(lk, model).MappedModel)
-	if billingModel != "" && lk.channel.RestrictModels && checkRestricted(lk, billingModel) {
+	billingModel := billingModelForRestriction(lk.channel.BillingModelSource, model, resolveMapping(lk, groupID, model).MappedModel)
+	if billingModel != "" && lk.channel.RestrictModels && checkRestricted(lk, groupID, billingModel) {
 		return false, nil
 	}
-	if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, model) != nil {
+	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, model) != nil {
 		return false, nil
 	}
-	if resolveMapping(lk, model).Mapped {
+	if resolveMapping(lk, groupID, model).Mapped {
 		return false, nil
 	}
 	return true, nil
@@ -657,7 +640,7 @@ func (s *ChannelService) ResolveChannelMapping(ctx context.Context, groupID int6
 	if lk == nil {
 		return ChannelMappingResult{MappedModel: model}
 	}
-	return resolveMapping(lk, model)
+	return resolveMapping(lk, groupID, model)
 }
 
 // IsModelRestricted 检查模型是否被渠道限制。
@@ -671,7 +654,7 @@ func (s *ChannelService) IsModelRestricted(ctx context.Context, groupID int64, m
 	if lk == nil {
 		return false
 	}
-	return checkRestricted(lk, model)
+	return checkRestricted(lk, groupID, model)
 }
 
 // ResolveChannelMappingAndRestrict 解析渠道映射。
@@ -685,12 +668,12 @@ func (s *ChannelService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 	if lk == nil {
 		return ChannelMappingResult{MappedModel: model}, false
 	}
-	return resolveMapping(lk, model), false
+	return resolveMapping(lk, *groupID, model), false
 }
 
 // resolveMapping 基于已查找的渠道信息解析模型映射。
 // antigravity 分组依次尝试所有匹配平台，确保跨平台同名映射各自独立。
-func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
+func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappingResult {
 	// lk.channel 来自已装填的缓存，BillingModelSource 已在 populateChannelCache 阶段归一化，
 	// 这里无需重复兜底。
 	result := ChannelMappingResult{
@@ -700,7 +683,7 @@ func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
 	}
 
 	modelLower := strings.ToLower(model)
-	if mapped := lookupMappingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, modelLower); mapped != "" {
+	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower); mapped != "" {
 		result.MappedModel = mapped
 		result.Mapped = true
 	}
@@ -711,21 +694,21 @@ func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
 // checkRestricted 基于已查找的渠道信息检查模型是否被限制。
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
 // （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
-func checkRestricted(lk *channelLookup, model string) bool {
+func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
 	if !lk.channel.RestrictModels {
 		return false
 	}
 	modelLower := strings.ToLower(strings.TrimSpace(model))
-	if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, modelLower) != nil {
+	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower) != nil {
 		return false
 	}
 	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, strings.ToLower(normalized)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(normalized)) != nil {
 			return false
 		}
 	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, strings.ToLower(stripped)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(stripped)) != nil {
 			return false
 		}
 	}

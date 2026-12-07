@@ -1667,6 +1667,7 @@ const routingPoolGroupIds = computed({
   get: () => routingPool(formData.value.group_id, formData.value.routing_group_ids),
   set: (ids: number[]) => {
     const pool = splitRoutingPool(ids)
+    if (groups.value.some(group => group.id === pool.primary && group.platform === 'composite')) return
     formData.value.group_id = pool.primary
     formData.value.routing_group_ids = pool.candidates
   }
@@ -1682,9 +1683,10 @@ const isRoutingCompatibleGroup = (group: Group) => {
   return Boolean(
     primary &&
     group.status === 'active' &&
-    group.platform !== 'composite' &&
     primary.platform !== 'composite' &&
-    group.platform === primary.platform &&
+    (group.platform === primary.platform ||
+      ((primary.platform === 'openai' || primary.platform === 'anthropic') &&
+        group.platform === 'composite' && !primary.claude_code_only && !group.claude_code_only)) &&
     group.subscription_type === primary.subscription_type
   )
 }
@@ -1712,9 +1714,14 @@ const routingGroupOptions = computed<RoutingGroupOption[]>(() =>
     }))
 )
 
-const availableRoutingGroupOptions = computed(() =>
-  routingGroupOptions.value.filter((option) => !routingPoolGroupIds.value.includes(option.value))
-)
+const selectedCompositeCandidates = computed(() => routingGroupOptions.value.filter(
+  option => option.platform === 'composite' && formData.value.routing_group_ids.includes(option.value)
+))
+
+const availableRoutingGroupOptions = computed(() => routingGroupOptions.value.filter(
+  option => !routingPoolGroupIds.value.includes(option.value) &&
+    (option.platform !== 'composite' || selectedCompositeCandidates.value.length === 0)
+))
 
 const selectedRoutingGroups = computed(() =>
   routingPoolGroupIds.value.map((groupId) => {
@@ -1747,7 +1754,7 @@ const routingCandidateValidationError = computed(() => {
   if (routingLoading.value) return ''
   if (!formData.value.routing_group_ids.length) return t('keys.routingCandidatesRequired')
   if (routingPoolGroupIds.value.length > 8) return t('keys.routingCandidatesLimit')
-  if (selectedRoutingGroups.value.some((group) => !group.eligible)) return t('keys.routingCandidateInvalid')
+  if (selectedCompositeCandidates.value.length > 1 || selectedRoutingGroups.value.some((group) => !group.eligible)) return t('keys.routingCandidateInvalid')
   return ''
 })
 

@@ -776,6 +776,11 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 
 	// user × platform quota 仅在 standard（余额）模式生效；订阅模式豁免
 	if !isSubscriptionMode {
+		if primary := nativeDispatchPrimaryGroup(ctx, group); primary != nil && primary.Platform != platform {
+			if err := s.checkUserPlatformQuotaEligibility(ctx, user.ID, primary.Platform); err != nil {
+				return err
+			}
+		}
 		if err := s.checkUserPlatformQuotaEligibility(ctx, user.ID, platform); err != nil {
 			return err
 		}
@@ -789,11 +794,24 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	}
 
 	// RPM 限流：级联回落（Override → Group → User），放在最后以避免为注定失败的请求增加计数。
+	if primary := nativeDispatchPrimaryGroup(ctx, group); primary != nil {
+		if err := s.checkGroupRPMOnly(ctx, user, primary); err != nil {
+			return err
+		}
+	}
 	if err := s.checkRPM(ctx, user, group); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func nativeDispatchPrimaryGroup(ctx context.Context, group *Group) *Group {
+	state := SmartRoutingStateFromContext(ctx)
+	if state == nil || !state.NativeGroupDispatch || group == nil || group.ID == state.MainGroupID {
+		return nil
+	}
+	return state.PrimaryGroupSnapshot
 }
 
 // ReserveFixedCharge 为扣费前即可确定金额的费用（倍率后 USD，如显式缓存存储费）做准入并登记在途预留。

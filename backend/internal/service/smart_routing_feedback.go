@@ -253,7 +253,7 @@ func smartRoutingSuccessWeight(ctx context.Context) float64 {
 
 func ObserveSmartRoutingAttempt(ctx context.Context, account *Account, stream bool, duration time.Duration, firstTokenMs *int, err error) {
 	state := SmartRoutingStateFromContext(ctx)
-	if state == nil || !state.SmartRoutingActive || state.Observer == nil || account == nil || account.ID <= 0 || ctx.Err() != nil {
+	if state == nil || (!state.SmartRoutingActive && !state.NativeGroupDispatch) || state.Observer == nil || account == nil || account.ID <= 0 || ctx.Err() != nil {
 		return
 	}
 	// Keep the terminal outcome attributable even when the error is request
@@ -388,7 +388,7 @@ func smartRoutingFailureStatus(err error) int {
 // asynchronous/best effort and must never delay the client response.
 func RecordSmartRoutingOutcome(ctx context.Context, success bool, groupID, accountID int64, duration time.Duration) {
 	state := SmartRoutingStateFromContext(ctx)
-	if state == nil || !state.SmartRoutingActive || state.OutcomeRecorded {
+	if state == nil || (!state.SmartRoutingActive && !state.NativeGroupDispatch) || state.OutcomeRecorded {
 		return
 	}
 	state.OutcomeRecorded = true
@@ -409,10 +409,14 @@ func RecordSmartRoutingOutcome(ctx context.Context, success bool, groupID, accou
 	if !ok {
 		return
 	}
+	attempts := state.TotalAttempts
+	if state.NativeGroupDispatch {
+		attempts = state.Attempt
+	}
 	recorder.RecordRoutingOutcome(SmartRoutingOutcome{
 		RequestID: requestID, UsageRequestID: usageRequestID, APIKeyID: key.ID, FinalGroupID: state.FinalGroupID,
 		FinalAccountID: state.FinalAccountID, FinalSuccess: success, NoRoute: state.NoRoute,
-		Attempts: state.TotalAttempts, GroupSwitches: state.GroupSwitches,
+		Attempts: attempts, GroupSwitches: state.GroupSwitches,
 		DurationMs: duration.Milliseconds(), FirstTokenMs: state.FirstTokenMs,
 		ErrorStatus: state.FinalErrorStatus,
 	})

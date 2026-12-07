@@ -411,7 +411,6 @@ func TestValidateGroupsRejectsCrossPlatformAndSubscriptionCandidates(t *testing.
 	candidates := []service.Group{
 		{ID: 502, Platform: service.PlatformGemini, SubscriptionType: service.SubscriptionTypeStandard},
 		{ID: 503, Platform: service.PlatformAnthropic, SubscriptionType: service.SubscriptionTypeStandard},
-		{ID: 504, Platform: service.PlatformComposite, SubscriptionType: service.SubscriptionTypeStandard},
 		{ID: 505, Platform: service.PlatformOpenAI, SubscriptionType: service.SubscriptionTypeSubscription},
 	}
 	m := &Module{availableGroups: func(context.Context, int64) ([]service.Group, error) {
@@ -423,6 +422,36 @@ func TestValidateGroupsRejectsCrossPlatformAndSubscriptionCandidates(t *testing.
 		if err := m.validateGroups(&gin.Context{Request: httptest.NewRequest(http.MethodPut, "/", nil)}, key, req); err == nil {
 			t.Fatalf("candidate %d (%s/%s) was accepted", candidate.ID, candidate.Platform, candidate.SubscriptionType)
 		}
+	}
+}
+
+func TestValidateGroupsAcceptsOnlyOneAvailableCompositeCandidate(t *testing.T) {
+	const primaryID int64 = 510
+	primary := service.Group{ID: primaryID, Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	first := service.Group{ID: 511, Platform: service.PlatformComposite, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	second := first
+	second.ID = 512
+	m := &Module{availableGroups: func(context.Context, int64) ([]service.Group, error) {
+		return []service.Group{primary, first, second}, nil
+	}}
+	key := &service.APIKey{UserID: 7, GroupID: func() *int64 { id := primaryID; return &id }(), Group: &primary}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPut, "/", nil)
+	for _, tc := range []struct {
+		name string
+		ids  []int64
+		ok   bool
+	}{
+		{"one", []int64{511}, true},
+		{"two", []int64{511, 512}, false},
+		{"unavailable", []int64{513}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := m.validateGroups(c, key, &UpdateRequest{Mode: "smart", GroupIDs: tc.ids})
+			if (err == nil) != tc.ok {
+				t.Fatalf("validateGroups error = %v, want success %v", err, tc.ok)
+			}
+		})
 	}
 }
 

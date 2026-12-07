@@ -365,6 +365,10 @@ func (cfg ActiveConfig) IncludesGroup(groupID *int64) bool {
 	return i < len(cfg.GroupIDs) && cfg.GroupIDs[i] == *groupID
 }
 
+func (cfg ActiveConfig) includesRequestGroup(req Request) bool {
+	return cfg.IncludesGroup(req.GroupID) || (req.PrimaryGroupID > 0 && cfg.IncludesGroup(&req.PrimaryGroupID))
+}
+
 func (cfg ActiveConfig) EnabledEndpoints() []ActiveEndpoint {
 	result := make([]ActiveEndpoint, 0, len(cfg.Endpoints))
 	for _, ep := range cfg.Endpoints {

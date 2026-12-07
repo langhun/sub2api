@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,32 @@ func newBillingServiceForRPM(t *testing.T, cache UserRPMCache, rateRepo UserGrou
 	svc := NewBillingCacheService(nil, nil, nil, nil, cache, rateRepo, &config.Config{}, nil)
 	t.Cleanup(svc.Stop)
 	return svc
+}
+
+func TestBillingNativeGroupDispatchRetainsPrimaryRPMWithoutDoubleCountingUser(t *testing.T) {
+	for _, firstCount := range []int{1, 2} {
+		cache := &userRPMCacheStub{userGroupCounts: []int{firstCount, 1}}
+		selected := &Group{ID: 2, SubscriptionType: SubscriptionTypeSubscription, RPMLimit: 5}
+		subscription := &UserSubscription{ID: 8, UserID: 7, GroupID: selected.ID, Status: SubscriptionStatusActive, ExpiresAt: time.Now().Add(time.Hour)}
+		svc := newSmartRoutingBillingService(&smartRoutingBillingSubscriptionRepoStub{sub: subscription})
+		svc.userRPMCache = cache
+		primary := &Group{ID: 1, SubscriptionType: SubscriptionTypeSubscription, RPMLimit: 5}
+		override := 1
+		user := &User{ID: 7, RPMLimit: 1, UserGroupRPMOverride: &override, UserGroupRPMOverrideGroupID: primary.ID}
+		ctx := WithSmartRoutingState(context.Background(), &SmartRoutingRequestState{
+			NativeGroupDispatch: true, MainGroupID: primary.ID, PrimaryGroupSnapshot: primary,
+		})
+		err := svc.CheckBillingEligibility(ctx, user, &APIKey{ID: 3}, selected, subscription, "")
+		if firstCount > override {
+			require.ErrorIs(t, err, ErrGroupRPMExceeded)
+			require.EqualValues(t, 1, cache.userGroupCalls)
+			require.Zero(t, cache.userCalls)
+		} else {
+			require.NoError(t, err)
+			require.EqualValues(t, 2, cache.userGroupCalls)
+			require.EqualValues(t, 1, cache.userCalls)
+		}
+	}
 }
 
 func TestBillingCacheService_CheckRPM_OverrideTakesPrecedenceOverGroup(t *testing.T) {

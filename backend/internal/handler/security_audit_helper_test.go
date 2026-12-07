@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -23,6 +24,49 @@ func TestCachesSecurityAuditCompletionSkipsWebSocketStages(t *testing.T) {
 	require.True(t, isSecurityAuditWebSocketStage("first_turn"))
 	require.True(t, isSecurityAuditWebSocketStage("subsequent_turn"))
 	require.False(t, isSecurityAuditWebSocketStage("http"))
+}
+
+func TestNativeGroupDispatchHonorsPrimaryAndSelectedAudit(t *testing.T) {
+	for _, blockedGroup := range []int64{11, 22} {
+		engine := &groupBlockingAuditEngine{blockedGroup: blockedGroup}
+		coordinator := securityaudit.NewCoordinator(nil, engine)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		primary := &service.Group{ID: 11, Platform: service.PlatformOpenAI}
+		selected := &service.Group{ID: 22, Platform: service.PlatformComposite}
+		key := &service.APIKey{ID: 5, GroupID: &selected.ID, Group: selected}
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		rewrittenBody := []byte(`{"model":"provider-model"}`)
+		ctx := service.WithSmartRoutingState(req.Context(), &service.SmartRoutingRequestState{
+			NativeGroupDispatch: true, MainGroupID: primary.ID, PrimaryGroupSnapshot: primary,
+		})
+		c.Request = req.WithContext(ctx)
+		original := c.Request
+		decision := runSecurityAudit(c, nil, coordinator, nil, key, middleware2.AuthSubject{UserID: 7}, "openai_chat_completions", "provider-model", rewrittenBody, "http")
+		require.NotNil(t, decision)
+		require.False(t, decision.AllowNextStage)
+		require.Same(t, original, c.Request)
+		require.Len(t, engine.checked, 1)
+		require.Equal(t, selected.ID, *engine.checked[0].GroupID)
+		require.Equal(t, primary.ID, engine.checked[0].PrimaryGroupID)
+	}
+}
+
+type groupBlockingAuditEngine struct {
+	turnCountingEngine
+	blockedGroup int64
+	checked      []securityaudit.Request
+}
+
+func (e *groupBlockingAuditEngine) EffectiveMode() securityaudit.Mode {
+	return securityaudit.ModeBlocking
+}
+
+func (e *groupBlockingAuditEngine) Evaluate(_ context.Context, req securityaudit.Request) (*securityaudit.PromptDecision, error) {
+	e.checked = append(e.checked, req)
+	if (req.GroupID != nil && *req.GroupID == e.blockedGroup) || req.PrimaryGroupID == e.blockedGroup {
+		return &securityaudit.PromptDecision{Kind: securityaudit.DecisionBlock, AllowNextStage: false}, nil
+	}
+	return &securityaudit.PromptDecision{Kind: securityaudit.DecisionAllow, AllowNextStage: true}, nil
 }
 
 func TestRunSecurityAuditDoesNotSkipSubsequentWebSocketTurns(t *testing.T) {

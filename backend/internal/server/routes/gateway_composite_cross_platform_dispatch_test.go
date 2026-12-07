@@ -37,7 +37,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	smartrouting "github.com/Wei-Shaw/sub2api/internal/custom/modules/smart-routing"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -313,15 +315,44 @@ func (r *compositeDispatchAccountRepo) ListModelAvailabilityCandidates(_ context
 // compositeDispatchGroupRepo 满足通用调度器 resolveGatewayGroup 的分组读取。
 type compositeDispatchGroupRepo struct {
 	service.GroupRepository
-	group *service.Group
+	group   *service.Group
+	primary *service.Group
+	revoked bool
 }
 
-func (r *compositeDispatchGroupRepo) GetByID(context.Context, int64) (*service.Group, error) {
+func (r *compositeDispatchGroupRepo) GetByID(ctx context.Context, id int64) (*service.Group, error) {
+	return r.GetByIDLite(ctx, id)
+}
+
+func (r *compositeDispatchGroupRepo) GetByIDLite(_ context.Context, id int64) (*service.Group, error) {
+	if r.primary != nil && id == r.primary.ID {
+		return r.primary, nil
+	}
 	return r.group, nil
 }
 
-func (r *compositeDispatchGroupRepo) GetByIDLite(context.Context, int64) (*service.Group, error) {
-	return r.group, nil
+func (r *compositeDispatchGroupRepo) ListActive(context.Context) ([]service.Group, error) {
+	if r.revoked {
+		return []service.Group{*r.primary}, nil
+	}
+	return []service.Group{*r.primary, *r.group}, nil
+}
+
+type compositeDispatchUserRepo struct {
+	service.UserRepository
+	user *service.User
+}
+
+func (r compositeDispatchUserRepo) GetByID(context.Context, int64) (*service.User, error) {
+	return r.user, nil
+}
+
+type compositeDispatchSubscriptions struct {
+	service.UserSubscriptionRepository
+}
+
+func (compositeDispatchSubscriptions) ListActiveByUserID(context.Context, int64) ([]service.UserSubscription, error) {
+	return nil, nil
 }
 
 // compositeDispatchConcurrencyCache 放行用户/账号槽位并安全释放。
@@ -382,17 +413,34 @@ func (m *compositeDispatchConcurrencyCache) GetUserConcurrency(context.Context, 
 }
 
 func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream(t *testing.T) {
+	testCompositeChatCompletionsDispatch(t, false, false, false)
+}
+
+func TestGatewayGroupSelectionRunsBeforeNativeCompositeDispatch(t *testing.T) {
+	testCompositeChatCompletionsDispatch(t, true, false, false)
+}
+
+func TestGatewayGroupSelectionDoesNotUseRevokedCompositeCandidate(t *testing.T) {
+	testCompositeChatCompletionsDispatch(t, true, true, false)
+}
+
+func TestGatewayGroupSelectionUsesNativeAnthropicBridge(t *testing.T) {
+	testCompositeChatCompletionsDispatch(t, true, false, true)
+}
+
+func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, anthropicTarget bool) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	groupID := compositeDispatchGroupID
 	group := &service.Group{
-		ID:       groupID,
-		Platform: service.PlatformComposite,
-		Status:   service.StatusActive,
+		ID: groupID, Platform: service.PlatformComposite, Status: service.StatusActive,
+		SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true, RateMultiplier: 1,
 	}
 	user := &service.User{ID: 4103, Status: service.StatusActive}
 	apiKey := &service.APIKey{
 		ID:      4102,
+		UserID:  user.ID,
 		GroupID: &groupID,
 		User:    user,
 		Group:   group,
@@ -431,9 +479,31 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 
 	// 无显式 route：空 repo 的 resolver，经 NewGatewayService 绑定真实的
 	// resolveCompositeModelOwnership（账号归属判定），与生产装配同构。
-	compositeResolver := service.NewCompositeRouteResolver(nil)
+	var compositeResolver *service.CompositeRouteResolver
+	if anthropicTarget {
+		const anthropicID int64 = 4113
+		repo.accounts = append(repo.accounts, service.Account{
+			ID: anthropicID, Name: "claude-native",
+			Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
+			Status: service.StatusActive, Schedulable: true, Concurrency: 4, Priority: 1,
+			Credentials: map[string]any{
+				"api_key":  "test-claude-key",
+				"base_url": "https://claude-composite-fake.test",
+			},
+			GroupIDs:      []int64{groupID},
+			AccountGroups: []service.AccountGroup{{AccountID: anthropicID, GroupID: groupID, Priority: 1}},
+		})
+		compositeResolver = service.NewCompositeRouteResolver(compositeRouteRepoStub{routes: []service.CompositeModelRoute{{
+			GroupID: groupID, Enabled: true, MatchType: service.CompositeRouteMatchExact,
+			PublicModel: compositeDispatchPublicModel, Endpoint: service.CompositeRouteEndpointChatCompletions,
+			TargetPlatform: service.PlatformAnthropic, UpstreamModel: "claude-sonnet-4-5",
+		}}})
+	} else {
+		compositeResolver = service.NewCompositeRouteResolver(nil)
+	}
 
 	cfg := &config.Config{RunMode: config.RunModeSimple}
+	cfg.SimpleMode.GroupIsolation = true
 	cfg.Gateway.MaxBodySize = 1024 * 1024
 	cfg.Gateway.TextMaxBodySize = 1024 * 1024
 	cfg.Gateway.MaxAccountSwitches = 3
@@ -470,12 +540,66 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 	}
 
 	router := gin.New()
+	authenticatedKey := apiKey
+	var beforeComposite []gin.HandlerFunc
+	var effectiveGroupID int64
+	if selectGroup {
+		primaryID := groupID + 1
+		groupRepo.primary = &service.Group{
+			ID: primaryID, Platform: service.PlatformOpenAI, Status: service.StatusActive,
+			SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true, RateMultiplier: 2,
+		}
+		groupRepo.revoked = revoked
+		authenticatedKey = &service.APIKey{
+			ID: apiKey.ID, GroupID: &primaryID, User: user, UserID: user.ID, Group: groupRepo.primary,
+		}
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		mock.ExpectQuery("SELECT api_key_id").WithArgs(apiKey.ID).WillReturnRows(sqlmock.NewRows([]string{
+			"api_key_id", "enabled", "mode", "strategy", "price_weight", "speed_weight", "success_weight", "sticky_ttl_seconds", "exploration_rate", "version",
+		}).AddRow(apiKey.ID, true, "smart", "price", 100, 0, 0, 0, 0, 1))
+		mock.ExpectQuery("SELECT rg.group_id").WithArgs(apiKey.ID).WillReturnRows(sqlmock.NewRows([]string{
+			"group_id", "sort_order", "enabled", "name", "platform",
+		}).AddRow(groupID, 0, true, "composite", service.PlatformComposite))
+		statsCalls := []int64{primaryID}
+		if !revoked {
+			statsCalls = append(statsCalls, groupID)
+		}
+		for _, id := range statsCalls {
+			mock.ExpectQuery("FROM custom_route_attempts").WithArgs(id, compositeDispatchPublicModel, "chat_completions", false).WillReturnRows(sqlmock.NewRows([]string{
+				"samples", "success", "speed_samples", "speed", "p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_p90",
+			}).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+		}
+		permissions := service.NewAPIKeyService(nil, compositeDispatchUserRepo{user: user}, groupRepo, compositeDispatchSubscriptions{}, nil, nil, cfg)
+		module := smartrouting.NewModule(db, permissions, groupRepo, repo, genericGateway, openAIGateway, nil)
+		beforeComposite = []gin.HandlerFunc{module.GatewayMiddleware(compositeResolver, nil, cfg), func(c *gin.Context) {
+			effective, ok := servermiddleware.GetAPIKeyFromContext(c)
+			require.True(t, ok)
+			effectiveGroupID = *effective.GroupID
+			ctxKey, ok := service.APIKeyFromContext(c.Request.Context())
+			require.True(t, ok)
+			require.Same(t, effective, ctxKey)
+			if !revoked {
+				require.True(t, service.SmartRoutingStateFromContext(c.Request.Context()).NativeGroupDispatch)
+				require.NotSame(t, authenticatedKey, effective)
+			}
+			c.Next()
+		}}
+		t.Cleanup(func() { require.NoError(t, mock.ExpectationsWereMet()) })
+	}
 	RegisterGatewayRoutes(
 		router,
 		handlers,
 		servermiddleware.APIKeyAuthMiddleware(func(c *gin.Context) {
-			c.Set(string(servermiddleware.ContextKeyAPIKey), apiKey)
+			c.Set(string(servermiddleware.ContextKeyAPIKey), authenticatedKey)
 			c.Set(string(servermiddleware.ContextKeyUser), servermiddleware.AuthSubject{UserID: user.ID, Concurrency: 1})
+			ctx := service.WithAPIKeyContext(c.Request.Context(), authenticatedKey)
+			ctx = service.WithSmartRoutingState(ctx, &service.SmartRoutingRequestState{
+				MainGroupID: *authenticatedKey.GroupID, CurrentGroupID: *authenticatedKey.GroupID,
+				PrimaryGroupSnapshot: authenticatedKey.Group, EndpointType: "chat_completions",
+			})
+			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		}),
 		nil,
@@ -484,6 +608,7 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 		nil,
 		compositeResolver,
 		cfg,
+		beforeComposite...,
 	)
 
 	requestBody := `{"model":"` + compositeDispatchPublicModel + `","messages":[{"role":"user","content":"hi"}],"stream":false}`
@@ -494,6 +619,23 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 	router.ServeHTTP(w, req)
 
 	captured := upstream.snapshot()
+	if revoked {
+		require.Equal(t, groupRepo.primary.ID, effectiveGroupID)
+		require.Empty(t, captured)
+		return
+	}
+	if selectGroup {
+		require.Equal(t, groupID, effectiveGroupID)
+		require.Equal(t, groupRepo.primary.ID, *authenticatedKey.GroupID)
+	}
+	if anthropicTarget {
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Len(t, captured, 1)
+		require.Equal(t, "claude-composite-fake.test", captured[0].host)
+		require.Equal(t, "/v1/messages", captured[0].path)
+		require.Equal(t, "claude-sonnet-4-5", captured[0].model)
+		return
+	}
 	require.NotEmpty(t, captured,
 		"composite CC request must be forwarded to an upstream, got status=%d body=%s", w.Code, w.Body.String())
 

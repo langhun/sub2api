@@ -8,7 +8,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -29,6 +28,7 @@ func RegisterGatewayRoutes(
 	settingService *service.SettingService,
 	compositeResolver *service.CompositeRouteResolver,
 	cfg *config.Config,
+	beforeComposite ...gin.HandlerFunc,
 ) {
 	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)
@@ -210,6 +210,7 @@ func RegisterGatewayRoutes(
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
 	gateway.Use(groupModelAllowlist)
 	gateway.Use(rejectConflictingFields)
+	gateway.Use(beforeComposite...)
 	gateway.Use(compositeTarget)
 	gateway.Use(requireGroupAnthropic)
 	{
@@ -375,7 +376,9 @@ func RegisterGatewayRoutes(
 	// 根路径别名共用中间件链：白名单准入在 apiKeyAuth 之后、compositeTarget
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
-		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
+		chain := []gin.HandlerFunc{limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields}
+		chain = append(chain, beforeComposite...)
+		r.Handle(method, path, append(chain, compositeTarget, requireGroupAnthropic, handler)...)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
@@ -392,7 +395,9 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodGet, "/models/:model", bodyLimit, h.Gateway.Models)
 	rootRoute(http.MethodPost, "/messages/count_tokens", bodyLimit, countTokensHandler)
 	codexDirect := r.Group("/backend-api/codex")
-	codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)
+	codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields)
+	codexDirect.Use(beforeComposite...)
+	codexDirect.Use(compositeTarget, requireGroupAnthropic)
 	{
 		codexDirect.POST("/realtime/calls", h.OpenAIGateway.Live)
 		codexDirect.GET("/:call_id", h.OpenAIGateway.LiveSideband)
@@ -543,10 +548,8 @@ func getGroupPlatform(c *gin.Context) string {
 	if !ok || apiKey.Group == nil {
 		return ""
 	}
-	ctx := c.Request.Context()
-	overriddenGroupID, overridden := service.GroupPlatformOverride(ctx)
-	if apiKey.Group.Platform == service.PlatformComposite || (overridden && overriddenGroupID == apiKey.Group.ID) {
-		if platform, ok := service.ResolvedTargetPlatformFromContext(ctx); ok {
+	if apiKey.Group.Platform == service.PlatformComposite {
+		if platform, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok {
 			return platform
 		}
 	}
@@ -621,6 +624,10 @@ func isOpenAIResponsesCompatibleGatewayPlatform(c *gin.Context) bool {
 // 选中账号的协议能力分发转发，不信任「一定有 anthropic 能力」；单目标沿用
 // 既有族判断落通用网关。
 func dispatchOpenAICompatibleGateway(c *gin.Context, openAIHandler, genericHandler gin.HandlerFunc) {
+	if state := service.SmartRoutingStateFromContext(c.Request.Context()); state != nil && state.NativeGroupDispatch && state.ContinuityAccountID > 0 && !isOpenAIResponsesCompatibleGatewayPlatform(c) {
+		writeCompositeRouteAdmissionError(c, http.StatusBadRequest, "previous_response_id cannot be continued through this composite model route")
+		return
+	}
 	if candidates, ok := compositePoolCandidatePlatforms(c); ok {
 		if isCompositeOpenAIFamilyPool(candidates) {
 			openAIHandler(c)
@@ -665,18 +672,14 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 	}
 	return func(c *gin.Context) {
 		apiKey, ok := middleware.GetAPIKeyFromContext(c)
-		if !ok || apiKey == nil || apiKey.Group == nil || c.Request == nil || c.Request.Method == http.MethodGet {
+		if !ok || apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite {
 			c.Next()
 			return
 		}
-		group := apiKey.Group
-		composite := group.Platform == service.PlatformComposite
-		if !composite && (hasForcedRequestPlatform(c) || !supportsConcreteGroupTextRouting(c.FullPath()) ||
-			!resolver.AllowsGroupPlatformRouting(c.Request.Context(), group)) {
+		if c.Request == nil || c.Request.Method == http.MethodGet {
 			c.Next()
 			return
 		}
-		endpoint := compositeRouteEndpointForPath(c.Request.URL.Path)
 
 		body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
 		if err != nil {
@@ -692,13 +695,7 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 		routePath := c.FullPath()
 		model := requestmodel.FromBodyForRoute(routePath, c.GetHeader("Content-Type"), body)
 		if model != "" {
-			var decision service.CompositeRouteDecision
-			var err error
-			if composite {
-				decision, err = resolver.Resolve(c.Request.Context(), group.ID, model, endpoint)
-			} else {
-				decision, err = resolver.ResolveConcreteGroup(c.Request.Context(), group, model, endpoint)
-			}
+			decision, err := resolver.Resolve(c.Request.Context(), apiKey.Group.ID, model, compositeRouteEndpointForPath(c.Request.URL.Path))
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"type": "server_error", "message": "Failed to resolve composite model route"}})
 				c.Abort()
@@ -707,18 +704,9 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 			// 含 OAuth 账号的跨平台歧义是分组配置错误：拒绝而不是放行。否则未解析的
 			// 请求落到默认 Anthropic handler，handler 再按模型名前缀另猜平台，
 			// OAuth 凭据被送进不匹配的协议管线（如 ChatGPT token 发往 Anthropic）。
-			if decision.OAuthAmbiguous() || (!composite && decision.Reason == service.CompositeRouteReasonAmbiguous) {
+			if decision.OAuthAmbiguous() {
 				service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
-				message := decision.AmbiguousMessage()
-				if !composite {
-					message = "Model is mapped on multiple provider platforms in this group; use distinct model names"
-				}
-				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": message}})
-				return
-			}
-			if !composite && (!decision.Matched || !concreteGroupSupportsTextTarget(endpoint, decision.TargetPlatform)) {
-				requestmodel.ResetRequestBody(c.Request, body)
-				c.Next()
+				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": decision.AmbiguousMessage()}})
 				return
 			}
 			if !decision.Matched {
@@ -761,11 +749,7 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 					return
 				}
 			}
-			ctx := service.WithCompositeRouteDecision(c.Request.Context(), decision)
-			if !composite {
-				ctx = service.WithGroupPlatformOverride(ctx, group.ID)
-			}
-			c.Request = c.Request.WithContext(ctx)
+			c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
 			if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
 				if _, modelPath := requestmodel.JSONModelPathForRoute(routePath, body); modelPath != "" {
 					body = service.RewriteCompositeRequestModel(body, modelPath, upstreamModel)
@@ -777,44 +761,12 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 	}
 }
 
-func supportsConcreteGroupTextRouting(path string) bool {
-	switch path {
-	case "/v1/responses", "/v1/responses/*subpath", "/responses", "/responses/*subpath",
-		"/backend-api/codex/responses", "/backend-api/codex/responses/*subpath",
-		"/v1/chat/completions", "/chat/completions", "/v1/embeddings", "/embeddings":
-		return true
-	default:
-		return false
-	}
-}
-
-func hasForcedRequestPlatform(c *gin.Context) bool {
-	platform, _ := c.Request.Context().Value(ctxkey.ForcePlatform).(string)
-	return platform != ""
-}
-
-func concreteGroupSupportsTextTarget(endpoint, platform string) bool {
-	if endpoint == service.CompositeRouteEndpointEmbeddings {
-		return platform == service.PlatformOpenAI
-	}
-	return domain.UsesOpenAIGateway(platform) ||
-		platform == service.PlatformAnthropic || platform == service.PlatformGemini || platform == service.PlatformAntigravity
-}
-
 func compositeGeminiTargetPlatformMiddleware(resolver *service.CompositeRouteResolver) gin.HandlerFunc {
 	if resolver == nil {
 		resolver = service.NewCompositeRouteResolver(nil)
 	}
 	return func(c *gin.Context) {
 		apiKey, ok := middleware.GetAPIKeyFromContext(c)
-		if ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform != service.PlatformGemini &&
-			!hasForcedRequestPlatform(c) && strings.HasPrefix(c.FullPath(), "/v1beta/models") &&
-			resolver.AllowsGroupPlatformRouting(c.Request.Context(), apiKey.Group) {
-			// The native Gemini URL determines the protocol. Even a provider-
-			// looking alias must stay in the Gemini pool on this endpoint.
-			ctx := service.WithResolvedTargetPlatform(c.Request.Context(), service.PlatformGemini)
-			c.Request = c.Request.WithContext(service.WithGroupPlatformOverride(ctx, apiKey.Group.ID))
-		}
 		if ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
 			model := compositeGeminiModelFromParams(c)
 			if model != "" {

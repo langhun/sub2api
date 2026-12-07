@@ -884,7 +884,7 @@ describe('user KeysView column settings', () => {
     expect(wrapper.find('.routing-candidates-block .routing-validation-error').text()).toContain('Smart routing requires at least one candidate group.')
   })
 
-  it('strictly excludes cross-platform and composite groups from OpenAI routing', async () => {
+  it('offers one upstream composite candidate without offering other concrete platforms', async () => {
     const key = {
       ...createApiKey(),
       group_id: 42,
@@ -903,6 +903,7 @@ describe('user KeysView column settings', () => {
       { id: 45, name: 'Anthropic Candidate', status: 'active', platform: 'anthropic', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 46, name: 'Composite Candidate', status: 'active', platform: 'composite', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 47, name: 'OpenAI Subscription Candidate', status: 'active', platform: 'openai', subscription_type: 'subscription', rate_multiplier: 1 },
+      { id: 48, name: 'Second Composite Candidate', status: 'active', platform: 'composite', subscription_type: 'standard', rate_multiplier: 1 },
     ]
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     getAvailableGroups.mockResolvedValueOnce(groups)
@@ -928,11 +929,15 @@ describe('user KeysView column settings', () => {
 
     const candidateSelect = wrapper.findComponent({ name: 'RoutingCandidateOptions' })
     const options = candidateSelect.props('options') as Array<{ value: number; label: string }>
-    expect(options.map((option) => option.value)).toEqual([43])
-    expect(options.map((option) => option.label)).toEqual(['OpenAI Candidate'])
+    expect(options.map((option) => option.value)).toEqual([43, 46, 48])
     expect(wrapper.text()).not.toContain('Gemini Candidate')
     expect(wrapper.text()).not.toContain('Anthropic Candidate')
-    expect(wrapper.text()).not.toContain('Composite Candidate')
+    await candidateSelect.vm.$emit('select', 46)
+    await nextTick()
+    expect((candidateSelect.props('options') as Array<{ value: number }>).map((option) => option.value)).toEqual([43])
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateSmartRouting).toHaveBeenCalledWith(key.id, expect.objectContaining({ group_ids: [46] }))
   })
 
   it('blocks saving a stale cross-platform candidate from an OpenAI key', async () => {

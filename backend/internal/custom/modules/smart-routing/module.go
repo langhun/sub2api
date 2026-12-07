@@ -372,6 +372,7 @@ type Module struct {
 	accounts        service.AccountRepository
 	gateway         *service.GatewayService
 	openAI          *service.OpenAIGatewayService
+	composite       *service.CompositeRouteResolver
 	redis           *redis.Client
 	decisionCleanup sync.Once
 	metrics         *routingMetrics
@@ -518,6 +519,7 @@ func (m *Module) validateGroups(ctx *gin.Context, key *service.APIKey, req *Upda
 		allowedMap[g.ID] = g
 	}
 	main := key.Group
+	composites := 0
 	for _, gid := range req.GroupIDs {
 		if gid == main.ID {
 			return fmt.Errorf("group %d must differ from primary group", gid)
@@ -526,7 +528,12 @@ func (m *Module) validateGroups(ctx *gin.Context, key *service.APIKey, req *Upda
 		if !ok {
 			return fmt.Errorf("group %d is not available", gid)
 		}
-		if g.Platform != main.Platform || g.SubscriptionType != main.SubscriptionType || g.Platform == service.PlatformComposite {
+		if g.Platform == service.PlatformComposite {
+			composites++
+			if !compositeGroupCompatible(main, &g) || composites > 1 {
+				return fmt.Errorf("group %d is incompatible with primary group or exceeds the composite candidate limit", gid)
+			}
+		} else if g.Platform != main.Platform || g.SubscriptionType != main.SubscriptionType {
 			return fmt.Errorf("group %d is incompatible with primary group", gid)
 		}
 	}
@@ -576,7 +583,9 @@ func (m *Module) preview(c *gin.Context) {
 		}
 		previewCtx = service.WithSmartRoutingState(previewCtx, state)
 	}
-	ranked, err := m.rank(previewCtx, key, p, req.Model, map[int64]struct{}{})
+	ranked, err := m.rankWithComposite(previewCtx, key, p, req.Model, nil, func(primary, candidate *service.Group) string {
+		return m.compositeCandidateReason(previewCtx, primary, candidate, req.Model, endpoint)
+	})
 	if err != nil {
 		c.JSON(400, gin.H{"detail": err.Error()})
 		return
@@ -619,7 +628,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	if key == nil || key.GroupID == nil {
 		return nil, nil
 	}
-	p, err := m.repo.Get(ctx, key.ID)
+	p, err := m.requestProfile(ctx, key.ID)
 	if err != nil || p == nil || !p.Enabled || p.Mode != "smart" {
 		return nil, err
 	}
@@ -1188,6 +1197,10 @@ func (m *Module) resolveCandidateModel(ctx context.Context, groupID int64, model
 }
 
 func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, model string, excluded map[int64]struct{}) ([]Group, error) {
+	return m.rankWithComposite(ctx, key, p, model, excluded, nil)
+}
+
+func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *Profile, model string, excluded map[int64]struct{}, compositeReason func(primary, candidate *service.Group) string) ([]Group, error) {
 	startTime := time.Now()
 	defer func() {
 		if m.metrics != nil {
@@ -1311,6 +1324,7 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 	speedSamplesByGroup := make(map[int64]int64, len(candidates))
 	rankingSpeedByGroup := make(map[int64]float64, len(candidates))
 	sparseScoringEnabled := main.Platform == service.PlatformOpenAI
+	sawComposite := false
 	for _, g := range candidates {
 		if seen[g.GroupID] {
 			continue
@@ -1336,7 +1350,10 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 				out = append(out, g)
 				continue
 			}
-			if main.Status != service.StatusActive || !service.SmartRoutingGroupsCompatible(main, full) {
+			isComposite := full.Platform == service.PlatformComposite
+			compatible := service.SmartRoutingGroupsCompatible(main, full) ||
+				(isComposite && compositeReason != nil && compositeGroupCompatible(main, full))
+			if main.Status != service.StatusActive || !compatible {
 				g.Reason = "incompatible group"
 				out = append(out, g)
 				continue
@@ -1356,7 +1373,6 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 				out = append(out, g)
 				continue
 			}
-			candidateModel := m.dispatchModelForGroup(ctx, full, clientModel)
 			if permissionServiceUnavailable {
 				g.Reason = "permission service unavailable"
 				out = append(out, g)
@@ -1367,30 +1383,44 @@ func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, mode
 				out = append(out, g)
 				continue
 			}
-			// Candidate price is a scoring signal, not a hard eligibility gate.
-			// A more expensive Plus group must still be available as a failover
-			// when a discounted primary group is exhausted; actual billing uses
-			// the group that serves the request.
-			if m.accounts == nil {
-				g.Reason = "account scheduler unavailable"
-				out = append(out, g)
-				continue
-			}
-			candidateAccounts, known, capacity, _ := m.listEligibleModelAccounts(ctx, g.GroupID, main.Platform, candidateModel, rankExcludedAccounts(ctx, g.GroupID, excluded))
-			remaining := len(candidateAccounts)
-			if known {
-				eligibleByGroup[g.GroupID] = candidateAccounts
-			}
-			g.CapacityRatio = capacity
-			if !known {
-				g.Reason = "account availability unavailable"
-				out = append(out, g)
-				continue
-			}
-			if remaining == 0 {
-				g.Reason = "no schedulable accounts"
-				out = append(out, g)
-				continue
+			if isComposite {
+				if sawComposite {
+					g.Reason = "only one composite candidate is supported"
+				} else {
+					sawComposite = true
+					g.Reason = compositeReason(main, full)
+				}
+				if g.Reason != "" {
+					out = append(out, g)
+					continue
+				}
+			} else {
+				// Candidate price is a scoring signal, not a hard eligibility gate.
+				// A more expensive Plus group must still be available as a failover
+				// when a discounted primary group is exhausted; actual billing uses
+				// the group that serves the request.
+				if m.accounts == nil {
+					g.Reason = "account scheduler unavailable"
+					out = append(out, g)
+					continue
+				}
+				candidateModel := m.dispatchModelForGroup(ctx, full, clientModel)
+				candidateAccounts, known, capacity, _ := m.listEligibleModelAccounts(ctx, g.GroupID, main.Platform, candidateModel, rankExcludedAccounts(ctx, g.GroupID, excluded))
+				remaining := len(candidateAccounts)
+				if known {
+					eligibleByGroup[g.GroupID] = candidateAccounts
+				}
+				g.CapacityRatio = capacity
+				if !known {
+					g.Reason = "account availability unavailable"
+					out = append(out, g)
+					continue
+				}
+				if remaining == 0 {
+					g.Reason = "no schedulable accounts"
+					out = append(out, g)
+					continue
+				}
 			}
 			// Every hard eligibility check passed. Mark the candidate before
 			// collecting metrics so rank and Resolve can consider it.

@@ -867,28 +867,6 @@ func TestGetChannelModelPricing_PlatformFiltering(t *testing.T) {
 	require.Nil(t, result)
 }
 
-func TestCrossPlatformChannelPricingUsesTargetWithoutChangingOtherGroups(t *testing.T) {
-	channel := Channel{
-		ID: 1, Status: StatusActive, GroupIDs: []int64{10, 20}, RestrictModels: true,
-		ModelPricing: []ChannelModelPricing{
-			{Platform: PlatformGemini, Models: []string{"shared-alias"}, InputPrice: testPtrFloat64(4e-6)},
-			{Platform: PlatformOpenAI, Models: []string{"shared-alias"}, InputPrice: testPtrFloat64(8e-6)},
-		},
-		ModelMapping: map[string]map[string]string{
-			PlatformGemini: {"shared-alias": "gemini-2.5-pro"},
-			PlatformOpenAI: {"shared-alias": "gpt-5.1"},
-		},
-	}
-	svc := newTestChannelService(makeStandardRepo(channel, map[int64]string{10: PlatformGemini, 20: PlatformGemini}))
-	base := context.Background()
-	routed := WithGroupPlatformOverride(WithResolvedTargetPlatform(base, PlatformOpenAI), 10)
-	require.Equal(t, 8e-6, *svc.GetChannelModelPricing(routed, 10, "shared-alias").InputPrice)
-	require.Equal(t, "gpt-5.1", svc.ResolveChannelMapping(routed, 10, "shared-alias").MappedModel)
-	require.True(t, svc.IsModelRestricted(routed, 10, "unpriced-model"))
-	require.Equal(t, 4e-6, *svc.GetChannelModelPricing(base, 10, "shared-alias").InputPrice)
-	require.Equal(t, "gemini-2.5-pro", svc.ResolveChannelMapping(routed, 20, "shared-alias").MappedModel)
-}
-
 func TestGetChannelModelPricing_ReturnsCopy(t *testing.T) {
 	ch := Channel{
 		ID:       1,

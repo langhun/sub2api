@@ -376,6 +376,29 @@ $script:ReviewedOverlayHotfixBlobPairs = @{
     'backend/internal/service/openai_image_intent_hint.go' = @{
         'f8f966e5fca5a12c5b8122c8d1e266afc6b38ca0' = '4e34f07ce8f94e33db496b655af16c4ac202a638'
     }
+    # Native composite dispatch carries the authenticated group into both
+    # audit scopes without replacing the serving group in audit records.
+    'backend/internal/handler/security_audit_helper.go' = @{
+        '21e8f2a0354934721f14db67abbf9ea8272b3731' = '54cc403545273286dfe224547fddac51a4278288'
+    }
+    'backend/internal/securityaudit/coordinator_legacy.go' = @{
+        '280288431f1b2ef7dcb0d51adde218edc5f44e31' = 'e370dc0c5edca23a359956c9a10dd7de1d93de48'
+    }
+    'backend/internal/securityaudit/prompt_config.go' = @{
+        '92603d9ff456110e2218d1a0667a02f89a2bd896' = '17efbe03b3794fcd0602531715d1c0095fc43635'
+    }
+    'backend/internal/securityaudit/prompt_enqueue.go' = @{
+        '6336b477dd2975893f88cb53859b78042432045b' = '39b7d8a93bfa7c2ea8831c99c5ea0d2ac241f170'
+    }
+    'backend/internal/securityaudit/prompt_service.go' = @{
+        '5f04322b1d1257fe815127a85ade8b6f72c702b6' = '27617cc329d7e1ec49ad30b112818dd6953ecb32'
+    }
+    'backend/internal/securityaudit/prompt_types.go' = @{
+        'c63fa626a4adf7fff99a84e1004c1d590e059fc2' = '78e315794959808403ad3d0bdcf34049ec9cc38c'
+    }
+    'backend/internal/service/content_moderation_accounts.go' = @{
+        'c1efcde852183a7968a0b58295d4f154ba44dbb7' = 'ecbc2c23baade13fc53f5388279b7fc88ce0774f'
+    }
 }
 $script:ReviewedIncrementalHotfixBase = '54dcc7eacebe5075077ce6ab5bfed18321e05c67'
 $script:ReviewedIncrementalHotfixBlobs = @{

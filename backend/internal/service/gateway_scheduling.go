@@ -939,8 +939,8 @@ func (s *GatewayService) resolveSmartRoutingGroup(ctx context.Context, groupID *
 	if s == nil || groupID == nil || s.smartRoutingResolver == nil {
 		return groupID
 	}
-	if id, overridden := GroupPlatformOverride(ctx); overridden {
-		return &id
+	if state := SmartRoutingStateFromContext(ctx); state != nil && state.NativeGroupDispatch {
+		return groupID
 	}
 	if s.groupRepo == nil {
 		// Give the Overlay a chance to confirm whether this key is actively

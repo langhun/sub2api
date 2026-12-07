@@ -177,7 +177,10 @@ type SmartRoutingRequestState struct {
 	// pointer even when the primary group repository is temporarily unable to
 	// hydrate a fresh snapshot.
 	PrimaryGroupSnapshot *Group
-	TriedGroups          map[int64]struct{}
+	// NativeGroupDispatch means protocol selection has already consumed the
+	// routed group. Account scheduling and retries must now stay native.
+	NativeGroupDispatch bool
+	TriedGroups         map[int64]struct{}
 	// SmartRoutingSelectedGroups records candidate groups that were actually
 	// selected by the Overlay during this request. It is intentionally retained
 	// across failover attempts so an asynchronous usage snapshot can still

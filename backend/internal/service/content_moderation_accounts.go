@@ -156,10 +156,14 @@ func (s *ContentModerationService) ShouldDeferForAccountExclusion(ctx context.Co
 	if cfg == nil || !cfg.Enabled || cfg.Mode == ContentModerationModeOff {
 		return false
 	}
-	if !snapshot.includesGroup(input.GroupID) || !snapshot.includesModel(input.Model) {
+	if !snapshot.includesRequestGroup(input) || !snapshot.includesModel(input.Model) {
 		return false
 	}
 	return true
+}
+
+func (s *contentModerationRuntimeSnapshot) includesRequestGroup(input ContentModerationCheckInput) bool {
+	return s.includesGroup(input.GroupID) || (input.PrimaryGroupID > 0 && s.includesGroup(&input.PrimaryGroupID))
 }
 
 type moderationCompiledAPIKey struct {

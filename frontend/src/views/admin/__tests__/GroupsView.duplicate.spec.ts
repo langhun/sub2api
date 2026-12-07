@@ -29,12 +29,6 @@ const {
 }))
 
 const authState = vi.hoisted(() => ({ isSimpleMode: false }))
-const crossPlatform = vi.hoisted(() => ({
-  listCrossPlatformGroupIds: vi.fn(),
-  setCrossPlatformGroupEnabled: vi.fn()
-}))
-
-vi.mock('@/custom/modules/group-platform-routing/api', () => crossPlatform)
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
@@ -217,26 +211,21 @@ describe('GroupsView duplicate action', () => {
     getUsageSummary.mockResolvedValue([])
     getCapacitySummary.mockResolvedValue([])
     getLiveCapability.mockResolvedValue({ supported: false })
-    crossPlatform.listCrossPlatformGroupIds.mockReset().mockResolvedValue([])
-    crossPlatform.setCrossPlatformGroupEnabled.mockReset().mockResolvedValue(true)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('enables cross-platform routing for an existing group', async () => {
+  it('opens the existing group editor without a cross-platform routing control', async () => {
     const wrapper = mountView()
     await flushPromises()
     const edit = wrapper.findAll('button').find(button => button.text() === 'common.edit')
     await edit!.trigger('click')
     await flushPromises()
-    const setting = wrapper.get<HTMLInputElement>('#group-platform-routing-42')
-    expect(setting.element.checked).toBe(false)
-    await setting.setValue(true)
-    await flushPromises()
-    expect(crossPlatform.setCrossPlatformGroupEnabled).toHaveBeenCalledWith(42, true)
-    expect(setting.element.checked).toBe(true)
+    expect(wrapper.find('[data-tour="group-form-platform"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Cross-platform routing')
+    wrapper.unmount()
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {

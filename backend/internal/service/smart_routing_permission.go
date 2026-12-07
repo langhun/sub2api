@@ -12,6 +12,10 @@ import (
 // turn a permission revocation into an active billing bypass.
 var ErrSmartRoutingPermissionUnavailable = errors.New("smart routing permission check unavailable")
 
+func (s *APIKeyService) CheckSmartRoutingGroupPermission(ctx context.Context, userID int64, group *Group) (bool, error) {
+	return CheckSmartRoutingGroupPermission(ctx, s.userRepo, s.userSubRepo, userID, group)
+}
+
 // CheckSmartRoutingGroupPermission performs the final, request-time candidate
 // authorization check. The API-key authentication snapshot is intentionally
 // not used here because user allowed-groups and subscriptions may be revoked
