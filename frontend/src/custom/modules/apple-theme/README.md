@@ -8,7 +8,6 @@
 - **明暗模式**：支持浅色、深色和自动跟随系统
 - **玻璃态效果**：毛玻璃背景和半透明卡片
 - **🌊 WebGL 流体动画**：实时流体模拟背景特效
-- **鼠标交互**：跟随鼠标的流体扰动效果
 - **环境渐变**：动态背景渐变和呼吸动画
 - **性能优化**：30fps 限制、低功耗模式、响应式设计
 - **可访问性**：支持 prefers-reduced-motion
@@ -66,7 +65,7 @@ frontend/src/custom/modules/apple-theme/
 1. **🌊 WebGL 流体动画**
    - 完整的 WebGL2 流体模拟
    - 实时计算的流体物理
-   - 鼠标/触控交互响应
+   - 背景独立播放，不随鼠标或触控移动
    - 自动跟随系统主题切换配色
    - 性能优化：
      - 30fps 刷新率限制
@@ -111,7 +110,6 @@ frontend/src/custom/modules/apple-theme/
 - **Flow Shader**：流体物理模拟
   - 速度场传播
   - 衰减和扩散
-  - 鼠标/触控输入响应
 
 - **Display Shader**：视觉渲染
   - 噪声生成和扭曲
@@ -205,7 +203,7 @@ const { themeMode, themeStyle, effectiveMode, setThemeMode } = useTheme()
    - 低功耗模式（GPU 节能）
    - 流体模拟分辨率为显示分辨率的 1/4
    - 自动响应 prefers-reduced-motion
-   - 触摸设备和粗指针设备默认禁用鼠标跟随，Windows 桌面精确指针保持鼠标交互
+   - 窄屏和仅触摸设备使用静态环境底色
 
 2. **渲染优化**
    - 使用 CSS 变量避免重绘
@@ -243,8 +241,8 @@ export type ThemeStyle = 'default' | 'apple' | 'your-theme'
 
 ```typescript
 const LIGHT_PARAMS: FluidParams = {
-  mouseRadius: 0.22,      // 鼠标影响半径
-  mouseStrength: 1.1,     // 鼠标影响强度
+  mouseRadius: 0.22,      // 局部流场半径
+  mouseStrength: 1.1,     // 局部流场强度
   decay: 0.96,            // 衰减速度（越小衰减越快）
   speed: 18,              // 流体速度
   distortion: 22,         // 扭曲强度

@@ -137,6 +137,22 @@ describe('fluid shader lifecycle', () => {
     expect(frames.size).toBe(1)
   })
 
+  it('advances the ambient animation without following the mouse', () => {
+    reducedMotion = false
+    vi.spyOn(performance, 'now').mockReturnValue(0)
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600))
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 720, clientY: 120 }))
+
+    const [id, callback] = [...frames.entries()][0]
+    frames.delete(id)
+    callback(50)
+
+    expect(gl.uniform1f).toHaveBeenCalledWith('u_time', expect.closeTo(0.007))
+    expect(gl.uniform2f.mock.calls.filter(([name]) => name === 'u_mouse').at(-1))
+      .toEqual(['u_mouse', 0.5, 0.5])
+  })
+
   it('pauses background-tab draws and resumes at the previous animation position', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
@@ -221,7 +237,6 @@ describe('fluid shader lifecycle', () => {
     expect(disconnect).toHaveBeenCalledTimes(1)
     expect(removeMotionListener).toHaveBeenCalledWith('change', motionListener)
     expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function))
-    expect(removeListener).toHaveBeenCalledWith('mousemove', expect.any(Function))
     expect(removeVisibilityListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
     expect(frames.size).toBe(0)
 

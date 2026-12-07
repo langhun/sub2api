@@ -401,18 +401,6 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   let reducedMotion = motionQuery.matches
   const canAnimate = (): boolean => !disposed && !document.hidden && !reducedMotion
 
-  // Mouse input is disabled only for touch/coarse-pointer devices.
-  // Windows desktop browsers still receive precise pointer interaction.
-  const coarse = window.matchMedia('(hover: none), (pointer: coarse)').matches
-  const onMouseMove = (event: MouseEvent): void => {
-    if (!canAnimate()) return
-    const rect = canvas.getBoundingClientRect()
-    if (rect.width === 0 || rect.height === 0) return
-    pointer.x = (event.clientX - rect.left) / rect.width
-    pointer.y = 1 - (event.clientY - rect.top) / rect.height
-  }
-  if (!coarse) window.addEventListener('mousemove', onMouseMove)
-
   let raf: number | undefined
   let previous = performance.now()
   let animationTime = 0
@@ -577,7 +565,6 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
       if (disposed) return
       disposed = true
       if (raf !== undefined) cancelAnimationFrame(raf)
-      window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', syncPlayback)
       if (typeof motionQuery.removeEventListener === 'function') motionQuery.removeEventListener('change', onMotionChange)
