@@ -44,6 +44,16 @@ $script:path = 'backend/internal/service/upstream_billing_probe.go'
 $script:upstreamBlob = '55c07c17861ba004adb18a36fb10d74bcf06729b'
 $script:targetBlob = '1fde7e8ad06159b3108f015ed524b8b5e5aea57e'
 if (-not (Test-ExactReviewedUpstreamHotfix -Path $script:path)) { throw 'Reviewed native probe audit mount rejected' }
+$script:upstreamBlob = '46a898f4589a5e9fe6977b001b5c631ae6cf5344'
+$script:targetBlob = 'bfee51204d094ea572f85c6e8ce819e037658024'
+if (-not (Test-ExactReviewedUpstreamHotfix -Path $script:path)) { throw 'Reviewed v0.2.27 probe audit mount rejected' }
+$script:targetBlob = '1fde7e8ad06159b3108f015ed524b8b5e5aea57e'
+if (Test-ExactReviewedUpstreamHotfix -Path $script:path) { throw 'Probe audit accepted a target for a different upstream blob' }
+
+$script:path = 'backend/internal/service/openai_image_intent_hint.go'
+$script:upstreamBlob = 'f8f966e5fca5a12c5b8122c8d1e266afc6b38ca0'
+$script:targetBlob = '4e34f07ce8f94e33db496b655af16c4ac202a638'
+if (-not (Test-ExactReviewedUpstreamHotfix -Path $script:path)) { throw 'Reviewed image intent cache invalidation rejected' }
 if (Test-ExactReviewedUpstreamHotfix -Path 'backend/internal/service/other.go') { throw 'Unreviewed shared path accepted' }
 $Mode = 'IncrementalOverlay'
 if (Test-ExactReviewedUpstreamHotfix -Path $script:path) { throw 'OverlayBoundary reviewed blobs leaked into IncrementalOverlay' }

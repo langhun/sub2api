@@ -235,12 +235,11 @@ function Test-ExactReviewedUpstreamHotfix {
     if ($Mode -eq 'OverlayBoundary' -and $script:BaselineCommit -eq $script:ReviewedUpstreamHotfixBase) {
         $reviewedBlobs = $script:ReviewedUpstreamHotfixBlobs
     } elseif ($Mode -eq 'OverlayBoundary' -and $script:ReviewedOverlayHotfixBlobPairs.ContainsKey($Path)) {
-        $reviewedPair = $script:ReviewedOverlayHotfixBlobPairs[$Path]
         $upstreamBlob = [string](Invoke-Git @('ls-tree', '-r', '--format=%(objectname)', $script:BaselineCommit, '--', $Path))
-        if ($upstreamBlob -cne $reviewedPair.UpstreamBlob) {
+        if (-not $upstreamBlob) {
             return $false
         }
-        $expectedTargetBlob = $reviewedPair.TargetBlob
+        $expectedTargetBlob = $script:ReviewedOverlayHotfixBlobPairs[$Path][$upstreamBlob]
     } elseif ($Mode -eq 'IncrementalOverlay' -and $script:BaselineCommit -eq $script:ReviewedIncrementalHotfixBase) {
         $reviewedBlobs = $script:ReviewedIncrementalHotfixBlobs
     }
@@ -365,14 +364,17 @@ $script:ReviewedUpstreamHotfixBlobs = @{
 $script:ReviewedOverlayHotfixBlobPairs = @{
     # The streaming usage helper takes the semantic output marker in Bedrock.
     'backend/internal/service/gateway_bedrock.go' = @{
-        UpstreamBlob = '196d9775790f01cd8f883149a0bff11f256756c1'
-        TargetBlob = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
+        '196d9775790f01cd8f883149a0bff11f256756c1' = '9a2c98d629c330d6fa0302fa4c3b28290b813c80'
     }
     # The native probe supplies the locked prior multiplier to an injected
-    # audit factory. Audit payload and policy remain in the custom module.
+    # audit factory. The v0.2.27 upstream change is only an Ollama comment.
     'backend/internal/service/upstream_billing_probe.go' = @{
-        UpstreamBlob = '55c07c17861ba004adb18a36fb10d74bcf06729b'
-        TargetBlob = '1fde7e8ad06159b3108f015ed524b8b5e5aea57e'
+        '55c07c17861ba004adb18a36fb10d74bcf06729b' = '1fde7e8ad06159b3108f015ed524b8b5e5aea57e'
+        '46a898f4589a5e9fe6977b001b5c631ae6cf5344' = 'bfee51204d094ea572f85c6e8ce819e037658024'
+    }
+    # Channel mapping can invalidate the canonical image classification hint.
+    'backend/internal/service/openai_image_intent_hint.go' = @{
+        'f8f966e5fca5a12c5b8122c8d1e266afc6b38ca0' = '4e34f07ce8f94e33db496b655af16c4ac202a638'
     }
 }
 $script:ReviewedIncrementalHotfixBase = '54dcc7eacebe5075077ce6ab5bfed18321e05c67'
