@@ -2261,11 +2261,18 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	if messagesDispatch {
 		ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
 	} else if publicModel, _ := ctx.Value(openAIPublicSchedulingModelKey{}).(bool); publicModel && !openAICompositePoolActive(ctx) {
-		mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, groupID, requestedModel)
-		if mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
-			requestedModel = mapping.MappedModel
+		if apiKey, ok := APIKeyFromContext(ctx); ok && apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite &&
+			apiKey.Group.ID == derefGroupID(groupID) && requiredCapability == OpenAIEndpointCapabilityChatCompletions && !requireCompact {
+			var forwardModel string
+			requestedModel, forwardModel = s.channelService.compositeOpenAITextModels(ctx, groupID, routingModel, requestedModel)
+			ctx = WithOpenAIForwardModel(ctx, forwardModel, requireCompact)
+		} else {
+			mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, groupID, requestedModel)
+			if mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
+				requestedModel = mapping.MappedModel
+			}
+			ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
 		}
-		ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
 	}
 	platform := PlatformOpenAI
 	if len(platformOverride) > 0 {

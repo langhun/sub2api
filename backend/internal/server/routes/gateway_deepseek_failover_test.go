@@ -83,6 +83,7 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 		{name: "stream messages via responses", path: "/v1/messages", request: msgStream, failure: respStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "responses", success: respGood},
 		{name: "stream native messages", path: "/v1/messages", request: msgStream, failure: msgStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "anthropic", success: msgGood},
 		{name: "stream native messages empty block", path: "/v1/messages", request: msgStream, failure: msgStart + blockStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "anthropic", success: msgGood},
+		{name: "stream native messages validation", path: "/v1/messages", request: msgStream, failure: msgStart + badField, status: 200, wantStatus: 400, protocol: "anthropic"},
 		{name: "stream native messages truncated", path: "/v1/messages", request: msgStream, failure: msgStart, status: 200, wantStatus: 200, wantSecond: true, protocol: "anthropic", success: msgGood},
 		{name: "stream chat via messages", path: "/v1/chat/completions", request: stream, failure: msgStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "anthropic", success: msgGood},
 		{name: "stream chat via messages empty block", path: "/v1/chat/completions", request: stream, failure: msgStart + blockStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "anthropic", success: msgGood},

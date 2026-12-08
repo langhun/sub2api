@@ -543,7 +543,19 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
 				if isCCStreamError(trimmed) {
-					if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(trimmed)); failure != nil {
+					payload := []byte(trimmed)
+					if failure := newAnthropicStreamRequestRejection(payload); failure != nil &&
+						!s.canRetryDeepSeekAmbiguousBadRequest(account, failure.StatusCode, payload) {
+						if !GatewayStreamSemanticOutputStarted(c) {
+							return nil, failure
+						}
+						if inPartialEvent {
+							// Finish any preceding SSE field before the handler writes the error frame.
+							writeLine("")
+						}
+						return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), failure
+					}
+					if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, payload); failure != nil {
 						return nil, failure
 					}
 				}
@@ -565,12 +577,14 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			}
 
 			if holdPreamble {
-				pendingBytes += len(line) + 1
-				if pendingBytes <= 64*1024 && len(pending) < 64 {
+				inPartialEvent = line != ""
+				if len(pending) < compatibleStreamPreambleMaxItems && len(line)+1 <= compatibleStreamPreambleMaxBytes-pendingBytes {
+					pendingBytes += len(line) + 1
 					pending = append(pending, line)
 					continue
 				}
 				holdPreamble = false
+				MarkResponseCommitted(c)
 			}
 			for _, queued := range pending {
 				writeLine(queued)
@@ -603,7 +617,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if clientDisconnected {
 				continue
 			}
-			if inPartialEvent || holdPreamble {
+			if inPartialEvent {
 				resetKeepaliveTimer()
 				continue
 			}
@@ -612,11 +626,14 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				continue
 			}
 			writeHeaders()
-			if _, err := fmt.Fprint(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
+			written, err := io.WriteString(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n")
+			if err != nil {
 				clientDisconnected = true
 				logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during keepalive ping, continue draining upstream for usage: account=%d", account.ID)
 				continue
 			}
+			RecordGatewayStreamHeartbeat(c, written)
+			recordOpenAIStreamKeepaliveBytes(c, written)
 			flusher.Flush()
 			lastDataAt = time.Now()
 			resetKeepaliveTimer()

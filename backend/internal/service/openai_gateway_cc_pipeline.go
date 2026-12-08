@@ -87,9 +87,12 @@ func (s *OpenAIGatewayService) newCCStreamReader(body io.Reader, flush func()) (
 }
 
 func isCCStreamError(payload string) bool {
-	return gjson.Get(payload, "error").IsObject() ||
-		gjson.Get(payload, "type").String() == "error" ||
-		gjson.Get(payload, "type").String() == "response.failed"
+	switch gjson.Get(payload, "type").String() {
+	case "error", "response.failed":
+		return true
+	default:
+		return gjson.Get(payload, "error").IsObject()
+	}
 }
 
 // newStreamHeaderWriter 返回幂等的 SSE 响应头写入闭包：首次调用时透传过滤后的
@@ -401,7 +404,9 @@ func (s *OpenAIGatewayService) scanCCStream(
 			}
 			return st
 		}
-		terminal.ObserveDataLine(payload)
+		if !terminal.Terminated() {
+			terminal.ObserveDataLine(payload)
+		}
 		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
 		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止
 		// 事件与无类型 body 报告实际处理档位）。
@@ -421,13 +426,14 @@ func (s *OpenAIGatewayService) scanCCStream(
 			)
 			continue
 		}
-		roleOnly := isRawChatRoleOnlyPayload(payload)
+		roleOnly := (holdPreamble || st.FirstTokenMs == nil) && isRawChatRoleOnlyPayload(payload)
 		if holdPreamble && !terminal.Terminated() && roleOnly {
-			if pendingBytes+len(payload) <= 64*1024 && len(pending) < 64 {
+			if pendingBytes+len(payload) <= compatibleStreamPreambleMaxBytes && len(pending) < compatibleStreamPreambleMaxItems {
 				pendingBytes += len(payload)
 				pending = append(pending, &chunk)
+				continue
 			}
-			continue
+			MarkResponseCommitted(c)
 		}
 		if holdPreamble {
 			releasePreamble()
@@ -439,7 +445,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		emit(&chunk)
 	}
 
-	if err := scanErr; err != nil && !errors.Is(err, io.EOF) && !terminal.Terminated() {
+	if err := scanErr; err != nil && !errors.Is(err, io.EOF) {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn(logPrefix+": stream read error",
 				zap.Error(err),
@@ -448,7 +454,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 		st.Err = err
 	}
-	if !st.SawDone && !terminal.Terminated() {
+	if st.Err != nil || (!st.SawDone && !terminal.Terminated()) {
 		cause := st.Err
 		if cause == nil {
 			cause = ErrOpenAIUpstreamStreamTruncated

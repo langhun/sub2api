@@ -938,9 +938,13 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			if errors.As(err, &sseErr) {
 				// 上游 HTTP 200 + SSE 流体内出现 event:error 帧。
 				body := []byte(sseErr.RawData)
+				rejection := newAnthropicStreamRequestRejection(body)
 				semanticStatus := http.StatusForbidden
+				if rejection != nil {
+					semanticStatus = rejection.StatusCode
+				}
 				overloaded := gjson.GetBytes(body, "error.type").String() == "overloaded_error"
-				if overloaded {
+				if rejection == nil && overloaded {
 					semanticStatus = 529
 					syntheticResp := &http.Response{
 						StatusCode: semanticStatus,
@@ -983,7 +987,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				)
 
 				var failoverErr *UpstreamFailoverError
-				if GatewayStreamSemanticOutputStarted(c) {
+				if rejection != nil {
+					failoverErr = rejection
+				} else if GatewayStreamSemanticOutputStarted(c) {
 					failoverErr = NewPostOutputUpstreamFailoverError(
 						semanticStatus,
 						body,
@@ -1205,6 +1211,40 @@ func (s *GatewayService) isStickyAccountUpstreamRestricted(ctx context.Context, 
 		return false
 	}
 	return s.isUpstreamModelRestrictedByChannel(ctx, *groupID, account, requestedModel)
+}
+
+const AnthropicStreamRequestRejectedReason GatewayFailureReason = "anthropic_stream_request_rejected"
+
+func newAnthropicStreamRequestRejection(body []byte) *UpstreamFailoverError {
+	errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "error.type").String()))
+	code := strings.ToLower(extractUpstreamErrorCode(body))
+	message := strings.TrimSpace(extractUpstreamErrorMessage(body))
+	var status int
+	switch {
+	case code == "content_policy_violation" || code == "policy_violation":
+		status = http.StatusForbidden
+	case openAIStreamCredentialAuthFailure(body) || isOpenAIUpstreamAccessStateError(message, body):
+		return nil
+	case errType == "permission_error":
+		status = http.StatusForbidden
+	case errType == "invalid_request_error" && !shouldFailoverCompatibleStreamError(body, message):
+		status = http.StatusBadRequest
+	default:
+		return nil
+	}
+	if message == "" {
+		message = "Upstream rejected the request"
+	}
+	return &UpstreamFailoverError{
+		StatusCode:        status,
+		ResponseBody:      body,
+		Stage:             GatewayFailureStageRequestCompatibility,
+		Scope:             GatewayFailureScopeRequest,
+		Reason:            AnthropicStreamRequestRejectedReason,
+		NextAccountAction: NextAccountStop,
+		ClientStatusCode:  status,
+		ClientMessage:     sanitizeUpstreamErrorMessage(message),
+	}
 }
 
 // sseStreamErrorEventFailover 把上游 HTTP 200 + SSE 流体内的 event:error 帧转为

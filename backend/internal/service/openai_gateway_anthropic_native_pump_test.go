@@ -176,6 +176,52 @@ func TestAnthropicNativeLinePump_ClientGoneKeepsPumpReadable(t *testing.T) {
 	}
 }
 
+func TestAnthropicNativeLinePump_RearmsBeforeCurrentDeadline(t *testing.T) {
+	pump := &anthropicNativeLinePump{
+		events:   make(chan anthropicNativeLineEvent, 1),
+		done:     make(chan struct{}),
+		timer:    time.NewTimer(0),
+		interval: time.Second,
+		deadline: time.Now().Add(time.Second),
+	}
+	defer pump.stop()
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		pump.events <- anthropicNativeLineEvent{line: "data: {}"}
+	}()
+
+	if line, err := pump.next(); err != nil || line != "data: {}" {
+		t.Fatalf("expected line before current deadline, got %q err=%v", line, err)
+	}
+}
+
+func TestAnthropicNativeLinePump_ExpiresAfterDeliveringBufferedLine(t *testing.T) {
+	for range 16 {
+		pump := &anthropicNativeLinePump{
+			events:   make(chan anthropicNativeLineEvent, 1),
+			done:     make(chan struct{}),
+			timer:    time.NewTimer(0),
+			interval: time.Millisecond,
+		}
+		pump.events <- anthropicNativeLineEvent{line: "data: {}"}
+		_, firstErr := pump.next()
+		done := make(chan struct{})
+		go func() {
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				close(pump.events)
+			}
+		}()
+		_, idleErr := pump.next()
+		close(done)
+		pump.stop()
+		if firstErr != nil || idleErr != errAnthropicNativeStreamIdle {
+			t.Fatalf("expected a buffered line followed by idle timeout, got %v then %v", firstErr, idleErr)
+		}
+	}
+}
+
 func TestAnthropicNativeLinePump_EnableIntervalBoundsDisabledPump(t *testing.T) {
 	pr, _ := io.Pipe()
 	scanner := bufio.NewScanner(pr)

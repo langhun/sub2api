@@ -194,8 +194,8 @@ func TestAntigravityNativeStreamReadFailureRespectsFirstOutput(t *testing.T) {
 		t.Run(tc.name+"/idle before output", func(t *testing.T) {
 			c, rec := newAntigravityCompatContext(http.MethodPost, "/", nil)
 			reader, writer := io.Pipe()
-			defer reader.Close()
-			defer writer.Close()
+			defer func() { _ = reader.Close() }()
+			defer func() { _ = writer.Close() }()
 			resp := &http.Response{StatusCode: http.StatusOK, Body: reader}
 
 			_, err := tc.handle(c, resp)

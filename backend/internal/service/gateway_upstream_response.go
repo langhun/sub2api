@@ -1346,13 +1346,16 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				}
 
 				if holdPreamble && isPreamble {
+					eventBytes := 0
 					for _, block := range outputBlocks {
-						if len(preamble) < 64 && preambleBytes+len(block) <= 64*1024 {
-							preambleBytes += len(block)
-							preamble = append(preamble, block)
-						}
+						eventBytes += len(block)
 					}
-					continue
+					if len(preamble)+len(outputBlocks) <= compatibleStreamPreambleMaxItems && preambleBytes+eventBytes <= compatibleStreamPreambleMaxBytes {
+						preambleBytes += eventBytes
+						preamble = append(preamble, outputBlocks...)
+						continue
+					}
+					MarkResponseCommitted(c)
 				}
 				if holdPreamble {
 					holdPreamble = false

@@ -696,11 +696,17 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				// Keep the upstream event boundary even when its opening
 				// lines are being held back from the client.
 				inPartialEvent = line != ""
-				if len(preamble) < 64 && preambleBytes+len(line)+1 <= 64*1024 {
+				if len(preamble) < compatibleStreamPreambleMaxItems && preambleBytes+len(line)+1 <= compatibleStreamPreambleMaxBytes {
 					preambleBytes += len(line) + 1
 					preamble = append(preamble, line)
+					continue
 				}
-				continue
+				holdPreamble = false
+				MarkResponseCommitted(c)
+				for _, pending := range preamble {
+					writeLine(pending)
+				}
+				preamble = nil
 			}
 			writeLine(line)
 

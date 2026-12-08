@@ -65,10 +65,16 @@ func (s *GatewayService) CompositeTextRouteHasAccount(ctx context.Context, group
 					model = s.compositeTextChannelModel(ctx, group.ID, model)
 				}
 				model = NormalizeOpenAICompatRequestedModel(model)
+				ctx = WithOpenAIForwardModel(ctx, model, false)
 			} else {
-				model = s.compositeTextChannelModel(ctx, group.ID, NormalizeOpenAICompatRequestedModel(model))
+				var channels *ChannelService
+				if s != nil {
+					channels = s.channelService
+				}
+				var forwardModel string
+				model, forwardModel = channels.compositeOpenAITextModels(ctx, &group.ID, model, NormalizeOpenAICompatRequestedModel(model))
+				ctx = WithOpenAIForwardModel(ctx, forwardModel, false)
 			}
-			ctx = WithOpenAIForwardModel(ctx, model, false)
 		} else {
 			model = NormalizeOpenAICompatRequestedModel(model)
 		}
@@ -103,6 +109,19 @@ func (s *GatewayService) CompositeTextRouteHasAccount(ctx context.Context, group
 		}
 	}
 	return false
+}
+
+// The text handlers resolve channel aliases using the exact routed body model.
+// Keep the normalized capability lookup when there is no channel alias, while
+// upstream model restrictions use the model the handler will actually forward.
+func (s *ChannelService) compositeOpenAITextModels(ctx context.Context, groupID *int64, routedModel, normalizedModel string) (schedulingModel, forwardModel string) {
+	if s != nil {
+		mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, groupID, routedModel)
+		if mapped := strings.TrimSpace(mapping.MappedModel); mapping.Mapped && mapped != "" {
+			return mapped, mapped
+		}
+	}
+	return normalizedModel, routedModel
 }
 
 func (s *GatewayService) compositeTextChannelModel(ctx context.Context, groupID int64, model string) string {

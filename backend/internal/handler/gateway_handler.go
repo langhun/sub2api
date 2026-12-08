@@ -2265,6 +2265,10 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody
+	if failoverErr.Reason == service.AnthropicStreamRequestRejectedReason {
+		writeAnthropicStreamRequestRejection(c, failoverErr, streamStarted)
+		return
+	}
 	if failoverErr.Reason == service.DeepSeekAmbiguousBadRequestReason {
 		h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return

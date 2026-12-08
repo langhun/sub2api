@@ -74,13 +74,11 @@ func rankNativeFallback(ranked []Group, profile *Profile, sparseScoringEnabled b
 			continue
 		}
 		ranked[i].Eligible = false
-		if rejection != "" {
-			ranked[i].Reason = rejection
-			scoreAndSortGroups(ranked, profile, sparseScoringEnabled)
-		} else {
-			ranked[i].Reason = "composite candidate is only selectable before native dispatch"
-			sortRankedGroups(ranked)
+		if rejection == "" {
+			rejection = "composite candidate is only selectable before native dispatch"
 		}
+		ranked[i].Reason = rejection
+		scoreAndSortGroups(ranked, profile, sparseScoringEnabled)
 		return
 	}
 }

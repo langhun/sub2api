@@ -153,7 +153,7 @@ func (r *compositeRoutingAccountRepo) ListSchedulableByGroupID(_ context.Context
 	return r.groups[groupID], nil
 }
 
-func TestResolveKeepsInitialRankingWhenCompositeIsNotFirst(t *testing.T) {
+func TestResolveReusesStatsWithoutRankingAgainstLosingComposite(t *testing.T) {
 	testResolveKeepsInitialCompositeRanking(t, 100)
 }
 
@@ -166,7 +166,7 @@ func testResolveKeepsInitialCompositeRanking(t *testing.T, compositePrice float6
 	const mainID, regularID, compositeID int64 = 20, 21, 22
 	groupID := mainID
 	main := &service.Group{ID: mainID, Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true}
-	regular := &service.Group{ID: regularID, Platform: service.PlatformAnthropic, RateMultiplier: 1.1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true}
+	regular := &service.Group{ID: regularID, Platform: service.PlatformAnthropic, RateMultiplier: 2, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true}
 	composite := &service.Group{ID: compositeID, Platform: service.PlatformComposite, RateMultiplier: compositePrice, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true}
 	account := service.Account{ID: 12, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true}
 	repo := &compositeRoutingAccountRepo{routingAccountRepoStub{groups: map[int64][]service.Account{
@@ -177,22 +177,20 @@ func testResolveKeepsInitialCompositeRanking(t *testing.T, compositePrice float6
 	t.Cleanup(func() { _ = db.Close() })
 	mock.ExpectQuery("SELECT api_key_id").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{
 		"api_key_id", "enabled", "mode", "strategy", "price_weight", "speed_weight", "success_weight", "sticky_ttl_seconds", "exploration_rate", "version",
-	}).AddRow(9, true, "smart", "auto", 40, 30, 30, 0, 0, 1))
+	}).AddRow(9, true, "smart", "custom", 60, 40, 0, 0, 0, 1))
 	mock.ExpectQuery("SELECT rg.group_id").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{
 		"group_id", "sort_order", "enabled", "name", "platform",
 	}).AddRow(regularID, 0, true, "regular", service.PlatformAnthropic).
 		AddRow(compositeID, 1, true, "composite", service.PlatformComposite))
 	const model = "claude-sonnet-4-5"
-	compositeSpeed := int64(300)
-	wantGroupID := regularID
+	compositeSpeed := int64(500)
 	if compositePrice < 1 {
 		// The composite group ranks first but the missing final permission
 		// service rejects it. Its price must no longer affect ordinary groups.
 		compositeSpeed = 100
-		wantGroupID = mainID
 	}
 	rows := groupStatsRows()
-	addGroupStatsRow(rows, mainID, 30, 30, 30, 300)
+	addGroupStatsRow(rows, mainID, 30, 30, 30, 200)
 	addGroupStatsRow(rows, regularID, 30, 30, 30, 100)
 	addGroupStatsRow(rows, compositeID, 30, 30, 30, compositeSpeed)
 	expectGroupStats(mock, []int64{mainID, regularID, compositeID}, model, "messages", true).WillReturnRows(rows)
@@ -218,7 +216,7 @@ func testResolveKeepsInitialCompositeRanking(t *testing.T, compositePrice float6
 		decision, err := m.Resolve(c.Request.Context(), key, model, "", nil)
 		require.NoError(t, err)
 		require.NotNil(t, decision)
-		require.Equal(t, wantGroupID, decision.GroupID)
+		require.Equal(t, mainID, decision.GroupID, "an undispatched composite group must not set the score ranges for the native candidates")
 	})
 	request := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"`+model+`","stream":true}`))
 	request.Header.Set("Content-Type", "application/json")

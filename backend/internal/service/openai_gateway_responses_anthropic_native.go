@@ -512,6 +512,9 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			if preamble.hold(payload, &event) {
 				continue
 			}
+			if preamble.exhausted {
+				MarkResponseCommitted(c)
+			}
 			for _, pending := range preamble.events {
 				processAnthropicEvent(pending)
 			}

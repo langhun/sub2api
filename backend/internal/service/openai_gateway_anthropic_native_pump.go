@@ -45,6 +45,7 @@ type anthropicNativeLinePump struct {
 	done        chan struct{}
 	timer       *time.Timer
 	interval    time.Duration
+	deadline    time.Time
 	queueBudget *sseQueueBudget
 }
 
@@ -60,9 +61,7 @@ func newAnthropicNativeLinePump(scanner *bufio.Scanner, interval time.Duration, 
 		interval:    interval,
 		queueBudget: newSSEQueueBudget(cfg),
 	}
-	if interval > 0 {
-		p.timer = time.NewTimer(interval)
-	}
+	p.enableInterval(interval)
 	go func() {
 		defer close(p.events)
 		for scanner.Scan() {
@@ -100,18 +99,28 @@ func (p *anthropicNativeLinePump) nextOrClientGone(clientGone <-chan struct{}) (
 	if p.timer != nil {
 		timeoutCh = p.timer.C
 	}
-	select {
-	case ev, ok := <-p.events:
-		return p.deliver(ev, ok)
-	case <-timeoutCh:
+	for {
 		select {
 		case ev, ok := <-p.events:
 			return p.deliver(ev, ok)
-		default:
-			return "", errAnthropicNativeStreamIdle
+		case <-timeoutCh:
+			select {
+			case ev, ok := <-p.events:
+				line, err := p.deliver(ev, ok)
+				if ok {
+					p.timer.Reset(p.interval)
+				}
+				return line, err
+			default:
+			}
+			remaining := time.Until(p.deadline)
+			if remaining <= 0 {
+				return "", errAnthropicNativeStreamIdle
+			}
+			p.timer.Reset(remaining)
+		case <-clientGone:
+			return "", errAnthropicNativeClientGone
 		}
-	case <-clientGone:
-		return "", errAnthropicNativeClientGone
 	}
 }
 
@@ -123,7 +132,10 @@ func (p *anthropicNativeLinePump) deliver(ev anthropicNativeLineEvent, ok bool) 
 	if p.queueBudget != nil {
 		p.queueBudget.release(len(ev.line))
 	}
-	p.resetTimer()
+	if p.timer != nil {
+		// Rearm only when the timer wakes up, not on every buffered line.
+		p.deadline = time.Now().Add(p.interval)
+	}
 	return ev.line, ev.err
 }
 
@@ -134,21 +146,8 @@ func (p *anthropicNativeLinePump) enableInterval(interval time.Duration) {
 		return
 	}
 	p.interval = interval
+	p.deadline = time.Now().Add(interval)
 	p.timer = time.NewTimer(interval)
-}
-
-// resetTimer 在收到一行后重启间隔计时器。
-func (p *anthropicNativeLinePump) resetTimer() {
-	if p.timer == nil {
-		return
-	}
-	if !p.timer.Stop() {
-		select {
-		case <-p.timer.C:
-		default:
-		}
-	}
-	p.timer.Reset(p.interval)
 }
 
 // stop 终止泵 goroutine。注意：goroutine 若正阻塞在 scanner.Read 上，需由

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -3065,6 +3066,12 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	failBeforeOutput := func(sig geminiResponseSignal, body []byte, cause error) error {
 		return geminiNativeOutputFailover(c, account, upstreamRequestID, sig, body, cause)
 	}
+	failStreamLimit := func(err error) error {
+		if !outputStarted && !c.Writer.Written() {
+			_ = s.writeGoogleError(c, http.StatusBadGateway, "Upstream stream exceeded the response limit")
+		}
+		return err
+	}
 	emptyResponse := geminiResponseSignal{
 		Status: http.StatusBadGateway, Message: "Gemini upstream returned an empty stream body", Reason: geminiSignalEmptyStreamReason,
 	}
@@ -3120,15 +3127,13 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 			if outputStarted || hasOutput {
 				write(chunk)
 			} else if len(chunk) <= geminiSSEFallbackBodyLimit-prelude.Len() {
-				prelude.WriteString(chunk)
+				_, _ = prelude.WriteString(chunk)
 			} else {
 				if !sawDataEvent && !strings.HasPrefix(strings.ToLower(contentType), "text/event-stream") {
 					// Keep the opaque passthrough for unusually large non-SSE responses.
 					write(chunk)
 				} else {
-					return nil, failBeforeOutput(geminiResponseSignal{
-						Status: http.StatusBadGateway, Reason: "UPSTREAM_STREAM_TOO_LARGE", Message: "Gemini upstream stream prelude exceeded the buffer limit",
-					}, nil, nil)
+					return nil, failStreamLimit(fmt.Errorf("gemini upstream stream prelude exceeded the buffer limit: %w", bufio.ErrTooLong))
 				}
 			}
 		}
@@ -3137,8 +3142,12 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 			break
 		}
 		if err != nil {
+			if errors.Is(err, bufio.ErrTooLong) || errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+				return nil, failStreamLimit(err)
+			}
 			if !geminiStreamAbortedWithBillableOutput(c, err, usage) {
-				if !outputStarted && c.Request.Context().Err() == nil {
+				if !outputStarted && c.Request.Context().Err() == nil &&
+					!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 					return nil, failBeforeOutput(geminiResponseSignal{
 						Status: http.StatusBadGateway, Reason: "UPSTREAM_STREAM_READ_ERROR", Message: "Gemini upstream stream ended before output",
 					}, nil, err)

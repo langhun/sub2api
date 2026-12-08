@@ -54,12 +54,12 @@ func (t *openAIRawStreamTerminalState) ObserveDataLine(payload string) {
 	if t.sawFinishReason {
 		return
 	}
-	for _, choice := range gjson.Get(payload, "choices").Array() {
-		// finish_reason 为 null 时 String() 返回空串，不算终止。
-		if strings.TrimSpace(choice.Get("finish_reason").String()) != "" {
-			t.sawFinishReason = true
-			return
-		}
+	choices := gjson.Get(payload, "choices")
+	if choices.IsArray() {
+		choices.ForEach(func(_, choice gjson.Result) bool {
+			t.sawFinishReason = strings.TrimSpace(choice.Get("finish_reason").String()) != ""
+			return !t.sawFinishReason
+		})
 	}
 }
 

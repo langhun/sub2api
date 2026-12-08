@@ -2126,6 +2126,10 @@ func (h *OpenAIGatewayHandler) anthropicStreamingAwareError(c *gin.Context, stat
 func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, streamStarted bool) {
 	if failoverErr != nil {
 		applyRateLimitRetryAfter(c, failoverErr, h.cfg)
+		if failoverErr.Reason == service.AnthropicStreamRequestRejectedReason {
+			writeAnthropicStreamRequestRejection(c, failoverErr, streamStarted)
+			return
+		}
 	}
 	if failoverErr != nil && failoverErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(failoverErr)
@@ -2152,6 +2156,31 @@ func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, 
 	}
 	status, errType, errMsg := h.mapUpstreamError(failoverErr.StatusCode)
 	h.anthropicStreamingAwareError(c, status, errType, errMsg, streamStarted)
+}
+
+func writeAnthropicStreamRequestRejection(c *gin.Context, failure *service.UpstreamFailoverError, streamStarted bool) {
+	errType := "invalid_request_error"
+	status := failure.ClientStatusCode
+	if status == http.StatusForbidden {
+		errType = "permission_error"
+	}
+	service.MarkOpsRequestScopedError(c, errType)
+	payload := gin.H{
+		"type":  "error",
+		"error": gin.H{"type": errType, "message": failure.ClientMessage},
+	}
+	if streamStarted || c.Writer.Written() {
+		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
+			ErrType:        errType,
+			Message:        failure.ClientMessage,
+			IntendedStatus: status,
+			RequestScoped:  true,
+		})
+		c.SSEvent("error", payload)
+		c.Writer.Flush()
+		return
+	}
+	c.JSON(status, payload)
 }
 
 // ensureAnthropicErrorResponse writes a fallback Anthropic error if no response was written.

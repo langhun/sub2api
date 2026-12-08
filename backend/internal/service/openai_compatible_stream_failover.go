@@ -10,6 +10,11 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+const (
+	compatibleStreamPreambleMaxBytes = 64 * 1024
+	compatibleStreamPreambleMaxItems = 64
+)
+
 func canReplayCompatibleStream(c *gin.Context) bool {
 	return c != nil && c.Request != nil && c.Request.Context().Err() == nil &&
 		!IsResponseCommitted(c) && !GatewayStreamSemanticOutputStarted(c)
@@ -105,16 +110,21 @@ func isCompatibleAnthropicPreamble(payload string) bool {
 }
 
 type compatibleAnthropicPreambleBuffer struct {
-	events []*apicompat.AnthropicStreamEvent
-	bytes  int
+	events    []*apicompat.AnthropicStreamEvent
+	bytes     int
+	exhausted bool
 }
 
 func (b *compatibleAnthropicPreambleBuffer) hold(payload string, event *apicompat.AnthropicStreamEvent) bool {
 	if !isCompatibleAnthropicPreamble(payload) {
 		return false
 	}
-	if event.Type == "ping" || len(b.events) >= 64 || b.bytes+len(payload) > 64*1024 {
+	if event.Type == "ping" {
 		return true
+	}
+	if len(b.events) >= compatibleStreamPreambleMaxItems || b.bytes+len(payload) > compatibleStreamPreambleMaxBytes {
+		b.exhausted = true
+		return false
 	}
 	b.events = append(b.events, event)
 	b.bytes += len(payload)

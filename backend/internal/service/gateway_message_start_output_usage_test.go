@@ -71,8 +71,8 @@ func TestMessageStartOutputTokens_NonPositiveOrMissingIgnored(t *testing.T) {
 	}
 }
 
-// 接线级回归：上游发出 message_start(output_tokens=8) 后断流，流处理器返回的
-// 已收集用量必须带上这 8 个输出 token，供部分用量结算。
+// After semantic output, an interrupted stream keeps the tokens reported in
+// message_start even if no message_delta usage frame arrived.
 func TestHandleStreamingResponse_ReadErrorAfterMessageStartKeepsObservedOutputTokens(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := newMinimalGatewayService()
@@ -85,14 +85,16 @@ func TestHandleStreamingResponse_ReadErrorAfterMessageStartKeepsObservedOutputTo
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body: &streamReadCloser{
-			payload: []byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":2,\"output_tokens\":8,\"cache_read_input_tokens\":1000}}}\n\n"),
-			err:     io.ErrUnexpectedEOF,
+			payload: []byte("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":2,\"output_tokens\":8,\"cache_read_input_tokens\":1000}}}\n\n" +
+				"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n"),
+			err: io.ErrUnexpectedEOF,
 		},
 	}
 
 	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
 
 	require.Error(t, err)
+	require.Contains(t, rec.Body.String(), "partial")
 	require.NotNil(t, result)
 	require.NotNil(t, result.usage)
 	require.Equal(t, 8, result.usage.OutputTokens)

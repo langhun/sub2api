@@ -16,7 +16,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-func chatObservationResponse(t *testing.T, stream bool, model string, conflict, readError, invalidTool bool) *http.Response {
+func chatObservationResponse(t *testing.T, stream bool, model string, conflict, readError, finishBeforeReadError, invalidTool bool) *http.Response {
 	t.Helper()
 	encode := func(v any) string {
 		b, err := json.Marshal(v)
@@ -49,6 +49,9 @@ func chatObservationResponse(t *testing.T, stream bool, model string, conflict, 
 			payload["model"] = "conflicting-model"
 			wire += "data: " + encode(payload) + "\n\n"
 		}
+		if finishBeforeReadError {
+			wire += "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+		}
 		if !readError {
 			wire += "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":10,\"total_tokens\":30}}\n\n" +
 				"data: [DONE]\n\n"
@@ -67,13 +70,14 @@ func TestChatFallbackResponseObservationReachesUsage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, endpoint := range []string{"messages", "responses"} {
 		for _, tt := range []struct {
-			name        string
-			stream      bool
-			model       string
-			conflict    bool
-			readError   bool
-			disconnect  bool
-			invalidTool bool
+			name                  string
+			stream                bool
+			model                 string
+			conflict              bool
+			readError             bool
+			finishBeforeReadError bool
+			disconnect            bool
+			invalidTool           bool
 		}{
 			{name: "buffered matching", model: "gpt-5.4"},
 			{name: "buffered mismatch", model: "reported-model"},
@@ -83,6 +87,7 @@ func TestChatFallbackResponseObservationReachesUsage(t *testing.T) {
 			{name: "stream undeclared", stream: true},
 			{name: "stream conflicting", stream: true, model: "reported-model", conflict: true},
 			{name: "stream read error", stream: true, model: "reported-model", readError: true},
+			{name: "stream read error after finish reason", stream: true, model: "reported-model", readError: true, finishBeforeReadError: true},
 			{name: "client disconnected", stream: true, model: "reported-model", disconnect: true},
 			{name: "invalid tool arguments", stream: true, model: "reported-model", invalidTool: true},
 		} {
@@ -106,7 +111,7 @@ func TestChatFallbackResponseObservationReachesUsage(t *testing.T) {
 				if tt.disconnect {
 					c.Writer = &failWriteResponseWriter{ResponseWriter: c.Writer}
 				}
-				upstream := &httpUpstreamRecorder{resp: chatObservationResponse(t, tt.stream, tt.model, tt.conflict, tt.readError, tt.invalidTool)}
+				upstream := &httpUpstreamRecorder{resp: chatObservationResponse(t, tt.stream, tt.model, tt.conflict, tt.readError, tt.finishBeforeReadError, tt.invalidTool)}
 				svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
 				account := forceChatMessagesFallbackAccount()
 				var result *OpenAIForwardResult
@@ -120,6 +125,11 @@ func TestChatFallbackResponseObservationReachesUsage(t *testing.T) {
 					require.Error(t, err)
 				} else {
 					require.NoError(t, err)
+				}
+				if tt.readError {
+					require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+					require.NotContains(t, rec.Body.String(), "event: message_stop")
+					require.NotContains(t, rec.Body.String(), "event: response.completed")
 				}
 				require.NotNil(t, result)
 				require.Equal(t, "/v1/chat/completions", upstream.lastReq.URL.Path)

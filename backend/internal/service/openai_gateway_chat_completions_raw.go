@@ -343,8 +343,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			return
 		}
 		if !clientOutputStarted && (holdPreamble || !refusalDetector.ShouldReleaseClientOutput()) {
-			pendingLines = append(pendingLines, line)
-			return
+			if len(pendingLines) < compatibleStreamPreambleMaxItems && preambleBytes+len(line)+1 <= compatibleStreamPreambleMaxBytes {
+				preambleBytes += len(line) + 1
+				pendingLines = append(pendingLines, line)
+				return
+			}
+			// Resume streaming without dropping frames or replaying this attempt.
+			holdPreamble = false
+			refusalDetector = nil
+			MarkResponseCommitted(c)
 		}
 		if !clientOutputStarted {
 			writeStreamHeaders()
@@ -402,8 +409,10 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				break
 			}
 			trimmedPayload := strings.TrimSpace(payload)
-			terminal.ObserveDataLine(trimmedPayload)
-			roleOnly := isRawChatRoleOnlyPayload(trimmedPayload)
+			if !terminal.Terminated() {
+				terminal.ObserveDataLine(trimmedPayload)
+			}
+			roleOnly := (holdPreamble || firstTokenMs == nil) && isRawChatRoleOnlyPayload(trimmedPayload)
 			if holdPreamble && (terminal.Terminated() || !roleOnly) {
 				holdPreamble = false
 			}
@@ -424,13 +433,6 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			holdPreamble = false
 		}
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
-		if holdPreamble {
-			if preambleBytes+len(line)+1 <= 64*1024 && len(pendingLines) < 64 {
-				preambleBytes += len(line) + 1
-				pendingLines = append(pendingLines, line)
-			}
-			continue
-		}
 		writeLine(line)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
@@ -540,21 +542,20 @@ func isRawChatRoleOnlyPayload(payload string) bool {
 	if !choices.IsArray() {
 		return false
 	}
-	for _, choice := range choices.Array() {
+	roleOnly := true
+	choices.ForEach(func(_, choice gjson.Result) bool {
 		delta := choice.Get("delta")
 		if !delta.IsObject() || choice.Get("message").Exists() {
+			roleOnly = false
 			return false
 		}
-		roleOnly := true
 		delta.ForEach(func(key, value gjson.Result) bool {
 			roleOnly = key.String() == "role" || value.Type == gjson.Null || (value.Type == gjson.String && value.String() == "")
 			return roleOnly
 		})
-		if !roleOnly {
-			return false
-		}
-	}
-	return true
+		return roleOnly
+	})
+	return roleOnly
 }
 
 // ensureOpenAIChatStreamUsage 确保 raw Chat Completions 流式请求会让上游返回 usage。

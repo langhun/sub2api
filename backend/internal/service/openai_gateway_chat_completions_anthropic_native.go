@@ -508,21 +508,21 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 		if streamStatus.upstreamErrType != "" {
 			break
 		}
+		// Check the upstream payload before the converter can synthesize usage.
+		ccState.IncludeUsage = ccState.IncludeUsage || anthropicChatStreamHasUsage(&event, payload)
 		if holdPreamble {
 			if preamble.hold(payload, &event) {
 				continue
 			}
+			if preamble.exhausted {
+				MarkResponseCommitted(c)
+			}
 			for _, pending := range preamble.events {
-				ccState.IncludeUsage = ccState.IncludeUsage || pending.Message != nil
 				processAnthropicEvent(pending)
 			}
 			preamble.events = nil
 			holdPreamble = false
 		}
-
-		// Forward received usage regardless of the client stream_options.
-		// The intermediate Responses converter synthesizes usage even when absent.
-		ccState.IncludeUsage = ccState.IncludeUsage || anthropicChatStreamHasUsage(&event, payload)
 
 		if processAnthropicEvent(&event) {
 			return resultWithUsage(), nil
