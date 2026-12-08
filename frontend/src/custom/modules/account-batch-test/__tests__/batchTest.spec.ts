@@ -86,6 +86,26 @@ describe('account batch test', () => {
     })
   })
 
+  it('cancels the response when consecutive chunks exceed the SSE line limit', async () => {
+    const cancel = vi.fn()
+    const chunk = new Uint8Array(48 * 1024).fill(0x61)
+    let reads = 0
+    const body = new ReadableStream({
+      pull(controller) {
+        if (reads++ === 3) controller.close()
+        else controller.enqueue(chunk)
+      },
+      cancel
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }))
+
+    await expect(readAccountTest(1, 'model', new AbortController().signal)).resolves.toMatchObject({
+      status: 'failed', reason: 'incompleteStream'
+    })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(body.locked).toBe(false)
+  })
+
   it('stops launching queued requests after cancellation and bounds simultaneous requests', async () => {
     const controller = new AbortController()
     let release!: () => void

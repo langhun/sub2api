@@ -14,6 +14,8 @@ export type AccountTestResult =
 export const DEFAULT_CONCURRENCY = 3
 export const MAX_CONCURRENCY = 10
 const MODEL_LOOKUP_CONCURRENCY = 3
+const MAX_SSE_LINE_LENGTH = 64 * 1024
+const MAX_SSE_RESPONSE_BYTES = 2 * 1024 * 1024
 
 export async function runWithConcurrency<T>(
   items: readonly T[],
@@ -107,6 +109,8 @@ export async function readAccountTest(id: number, modelId: string, signal: Abort
   let model = modelId
   let preview = ''
   let terminal: AccountTestResult | undefined
+  let receivedBytes = 0
+  let limitExceeded = false
 
   const readLine = (line: string) => {
     if (terminal || !line.startsWith('data:')) return
@@ -138,14 +142,34 @@ export async function readAccountTest(id: number, modelId: string, signal: Abort
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      const lines = (buffer + decoder.decode(value, { stream: true })).split('\n')
-      buffer = lines.pop() ?? ''
-      lines.forEach(readLine)
+      receivedBytes += value.byteLength
+      if (receivedBytes > MAX_SSE_RESPONSE_BYTES) {
+        limitExceeded = true
+        break
+      }
+      if (terminal) continue
+      const chunk = decoder.decode(value, { stream: true })
+      let start = 0
+      while (!terminal && start < chunk.length) {
+        const end = chunk.indexOf('\n', start)
+        const boundary = end < 0 ? chunk.length : end
+        if (buffer.length + boundary - start > MAX_SSE_LINE_LENGTH) {
+          limitExceeded = true
+          break
+        }
+        buffer += chunk.slice(start, boundary)
+        if (end < 0) break
+        readLine(buffer)
+        buffer = ''
+        start = end + 1
+      }
+      if (limitExceeded) break
     }
-    readLine(buffer + decoder.decode())
+    if (!terminal && !limitExceeded) readLine(buffer + decoder.decode())
   } catch (error) {
     if (!terminal) throw error
   } finally {
+    if (limitExceeded) void reader.cancel().catch(() => {})
     reader.releaseLock()
   }
   return terminal ?? { status: 'failed', code: 'other', reason: 'incompleteStream' }

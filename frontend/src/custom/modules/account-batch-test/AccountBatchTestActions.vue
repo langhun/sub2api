@@ -3,7 +3,7 @@
     v-if="selectedIds.length"
     type="button"
     class="btn btn-secondary btn-sm whitespace-nowrap"
-    :disabled="sampling"
+    :disabled="sampling || opening"
     @click="openSelected"
   >
     <Icon name="play" size="sm" class="shrink-0" />
@@ -18,14 +18,15 @@
       required
       class="input w-20 px-2 py-1 text-sm"
       :aria-label="t('admin.accounts.batchTest.sampleSize')"
-      :disabled="sampling"
+      :disabled="sampling || opening"
     />
-    <button type="submit" class="btn btn-secondary btn-sm whitespace-nowrap" :disabled="sampling">
+    <button type="submit" class="btn btn-secondary btn-sm whitespace-nowrap" :disabled="sampling || opening">
       {{ t(sampling ? 'common.loading' : 'admin.accounts.batchTest.sampleAction') }}
     </button>
   </form>
-  <BatchTestDialog
+  <component
     v-if="session"
+    :is="session.dialog"
     :targets="session.targets"
     :scope="session.scope"
     @close="close"
@@ -33,14 +34,13 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import type { AccountTestFilters, AccountTestTarget } from './batchTest'
 
 const MAX_SAMPLE_SIZE = 1000
-const BatchTestDialog = defineAsyncComponent(() => import('./BatchTestDialog.vue'))
 const props = defineProps<{
   selectedIds: readonly number[]
   visibleAccounts: readonly AccountTestTarget[]
@@ -49,14 +49,26 @@ const props = defineProps<{
 const emit = defineEmits<{ 'open-change': [open: boolean]; tested: [] }>()
 const { t } = useI18n()
 const app = useAppStore()
-const session = shallowRef<{ targets: AccountTestTarget[]; scope: 'selected' | 'sample' }>()
+const session = shallowRef<{ dialog: Component; targets: AccountTestTarget[]; scope: 'selected' | 'sample' }>()
 const sampleSize = ref<number | string>(50)
 const sampling = ref(false)
+const opening = ref(false)
 let sampleRequest: AbortController | undefined
+let disposed = false
 
-function open(targets: AccountTestTarget[], scope: 'selected' | 'sample') {
-  session.value = { targets, scope }
-  emit('open-change', true)
+async function open(targets: AccountTestTarget[], scope: 'selected' | 'sample', signal?: AbortSignal) {
+  if (opening.value || session.value) return
+  opening.value = true
+  try {
+    const { default: dialog } = await import('./BatchTestDialog.vue')
+    if (disposed || signal?.aborted) return
+    session.value = { dialog, targets, scope }
+    emit('open-change', true)
+  } catch {
+    if (!disposed && !signal?.aborted) app.showError(t('admin.accounts.batchTest.dialogFailed'))
+  } finally {
+    opening.value = false
+  }
 }
 
 function openSelected() {
@@ -65,11 +77,11 @@ function openSelected() {
     const account = visible.get(id)
     return { id, name: account?.name ?? '', platform: account?.platform }
   })
-  if (targets.length > 0) open(targets, 'selected')
+  if (targets.length > 0) void open(targets, 'selected')
 }
 
 async function openSample() {
-  if (!props.ungroupedFilters || sampling.value) return
+  if (!props.ungroupedFilters || sampling.value || opening.value || session.value) return
   const limit = Number(sampleSize.value)
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SAMPLE_SIZE) return
   const filters = props.ungroupedFilters
@@ -84,7 +96,7 @@ async function openSample() {
       app.showInfo(t('admin.accounts.batchTest.noTargets'))
       return
     }
-    open(targets, 'sample')
+    await open(targets, 'sample', request.signal)
   } catch {
     if (!request.signal.aborted) app.showError(t('admin.accounts.batchTest.targetsFailed'))
   } finally {
@@ -105,5 +117,8 @@ function close(refreshAccounts: boolean) {
 }
 
 watch(() => props.ungroupedFilters, clearSampleRequest, { flush: 'sync' })
-onBeforeUnmount(clearSampleRequest)
+onBeforeUnmount(() => {
+  disposed = true
+  clearSampleRequest()
+})
 </script>

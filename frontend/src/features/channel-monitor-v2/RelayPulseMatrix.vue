@@ -34,6 +34,7 @@
         ref="scrollRef"
         class="matrix-scroll max-h-[min(42vh,420px)] max-w-full overflow-auto rounded-2xl bg-gray-50/60 p-2 dark:bg-dark-900/30"
         @wheel="onMatrixWheel"
+        @scroll="hideTooltip"
       >
         <div class="matrix-table w-full" :style="tableStyle">
           <div
@@ -61,7 +62,7 @@
               <strong class="truncate text-xs font-semibold text-gray-800 dark:text-gray-100">{{ rowLabel(entry.row) }}</strong>
             </div>
             <strong class="summary-value text-xs font-medium tabular-nums text-gray-600 dark:text-gray-300">
-              {{ successRate(entry.row.metrics) }}
+              {{ rowSuccessRate(entry.row) }}
             </strong>
             <strong
               class="summary-value text-xs font-medium tabular-nums text-gray-600 dark:text-gray-300"
@@ -89,7 +90,7 @@
                 :class="bucketClass(slot.bucket)"
                 tabindex="0"
                 role="img"
-                :aria-label="tooltipLines(slot).join('\n')"
+                :aria-label="slot.label"
                 @mouseenter="showTooltip($event, slot)"
                 @mousemove="moveTooltip($event)"
                 @mouseleave="hideTooltip"
@@ -125,13 +126,13 @@
 
     <Teleport to="body">
       <div
-        v-if="floatingTooltip.visible"
+        v-if="tooltipContent"
+        ref="tooltipRef"
         class="matrix-floating-tooltip"
-        :style="{ left: `${floatingTooltip.x}px`, top: `${floatingTooltip.y}px` }"
         role="tooltip"
       >
         <span
-          v-for="(line, index) in floatingTooltip.lines"
+          v-for="(line, index) in tooltipContent"
           :key="`${index}:${line}`"
           class="matrix-floating-tooltip-line"
           :class="index === 0 ? 'matrix-floating-tooltip-title' : ''"
@@ -145,7 +146,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import type {
   LatencyMetric,
   MonitorCoverage,
@@ -160,7 +161,6 @@ import {
   formatLatencyPrivacy,
   formatMonitorMs,
   formatMonitorPercent,
-  formatMonitorSuccessRateFromError,
   formatMonitorThroughput,
   formatMonitorTokensPerSecond,
   tokensPerSecondFromTpm,
@@ -191,14 +191,12 @@ const props = withDefaults(
   { showThroughput: true },
 )
 
-type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket }
-
-const floatingTooltip = reactive({
-  visible: false,
-  x: 0,
-  y: 0,
-  lines: [] as string[],
-})
+type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket; lines: string[]; label: string }
+type TooltipAnchor = { x: number; y: number; below: number }
+const tooltipContent = shallowRef<string[]>()
+const tooltipRef = ref<HTMLElement | null>(null)
+let tooltipSize: { width: number; height: number } | undefined
+let tooltipAnchor: TooltipAnchor | undefined
 
 const scrollRef = ref<HTMLElement | null>(null)
 const zoom = ref<ZoomState>(resetZoom())
@@ -260,6 +258,13 @@ const axisStart = computed(() =>
 const axisEnd = computed(() =>
   bucketStarts.value.length ? formatAxisTime(bucketStarts.value[bucketStarts.value.length - 1]) : ''
 )
+const dateFormats = computed(() => ({
+  axis: new Intl.DateTimeFormat(locale.value || undefined, {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }),
+  time: new Intl.DateTimeFormat(locale.value || undefined, { hour: '2-digit', minute: '2-digit' }),
+}))
+const bucketRanges = computed(() => bucketStarts.value.map(formatBucketRange))
 const bucketLabel = computed(() => {
   const minutes = props.coverage.bucket_seconds / 60
   if (minutes < 60) return t('channelMonitorV2.bucket.minutes', { count: minutes })
@@ -279,12 +284,17 @@ const bucketStartIndex = computed(() => {
 const alignedRows = computed(() => {
   const starts = bucketStarts.value
   const indexByStart = bucketStartIndex.value
+  const makeSlot = (index: number, bucket?: MonitorMatrixBucket): AlignedSlot => {
+    const lines = tooltipLines(bucketRanges.value[index], bucket)
+    return { start: starts[index], bucket, lines, label: lines.join('\n') }
+  }
+  const emptySlots = starts.map((_, index) => makeSlot(index))
   return props.rows.map((row) => {
-    const slots: AlignedSlot[] = starts.map((start) => ({ start }))
+    const slots = emptySlots.slice()
     for (const bucket of row.buckets || []) {
       const key = new Date(bucket.bucket_start).toISOString()
       const index = indexByStart.get(key)
-      if (index != null) slots[index] = { start: starts[index], bucket }
+      if (index != null) slots[index] = makeSlot(index, bucket)
     }
     return { row, slots }
   })
@@ -311,6 +321,8 @@ function resetMatrixZoom() {
   zoom.value = resetZoom()
 }
 
+watch(alignedRows, hideTooltip)
+
 watch(
   () => [
     props.coverage.requested_start,
@@ -332,7 +344,7 @@ function bucketClass(bucket?: MonitorMatrixBucket): string {
   if (!bucket) return 'health-unknown'
   const classification = cellClass(bucket.health, bucket.metrics.request_count)
   // A populated bucket can have observations even when the API hides counts and throughput.
-  if (classification === 'health-unknown' && canShowObservedSuccess.value && bucket.metrics.error_rate === 0) {
+  if (classification === 'health-unknown' && canShowObservedSuccess.value && observedSuccessRate(bucket.metrics) === 1) {
     return 'health-observed'
   }
   return classification
@@ -349,17 +361,26 @@ function rowKey(row: MonitorMatrixRow): string {
   return [row.platform, row.group_id || 0, row.model || ''].join(':')
 }
 
-function successRate(metrics: MonitorMetric, hasObservation = false): string {
-  // Empty traffic: no request count and no throughput signal.
-  // When throughput is hidden for privacy, still show success from error_rate.
-  const noCount = metrics.request_count <= 0
-  const noTP = (metrics.rpm || 0) <= 0 && (metrics.tpm || 0) <= 0
-  if (!hasObservation && noCount && noTP && props.showThroughput) return '-'
-  return formatMonitorSuccessRateFromError(metrics.error_rate)
+function observedSuccessRate(metrics: MonitorMetric & { success_rate?: number }): number | undefined {
+  if (typeof metrics.success_rate === 'number' && Number.isFinite(metrics.success_rate)) {
+    return metrics.success_rate
+  }
+  return metrics.request_count > 0 ? metrics.success_requests / metrics.request_count : undefined
 }
 
-function tooltipLines({ start, bucket }: AlignedSlot): string[] {
-  const time = formatBucketRange(start)
+function successRate(metrics: MonitorMetric): string {
+  const rate = observedSuccessRate(metrics)
+  return rate == null ? '-' : formatPercent(rate)
+}
+
+function rowSuccessRate(row: MonitorMatrixRow): string {
+  const { metrics, buckets } = row
+  const hasObservation = buckets?.length || metrics.request_count > 0 || metrics.rpm > 0 ||
+    metrics.tpm > 0 || (observedSuccessRate(metrics) ?? 0) > 0
+  return hasObservation ? successRate(metrics) : '-'
+}
+
+function tooltipLines(time: string, bucket?: MonitorMatrixBucket): string[] {
   if (!bucket) return [time, t('channelMonitorV2.matrix.noTraffic')]
   const { health, metrics } = bucket
   const score = healthModeScore(health, props.healthMode)
@@ -368,7 +389,7 @@ function tooltipLines({ start, bucket }: AlignedSlot): string[] {
     score == null
       ? t('channelMonitorV2.matrix.notScored')
       : t('channelMonitorV2.matrix.scoreLine', { score: Math.round(score) }),
-    t('channelMonitorV2.metrics.successRateValue', { value: successRate(metrics, true) }),
+    t('channelMonitorV2.metrics.successRateValue', { value: successRate(metrics) }),
     latencyTooltipValue(metrics),
   ]
   if (props.showThroughput) {
@@ -385,32 +406,50 @@ function tooltipLines({ start, bucket }: AlignedSlot): string[] {
   return lines
 }
 
-function showTooltip(event: MouseEvent | FocusEvent, slot: AlignedSlot) {
-  floatingTooltip.lines = tooltipLines(slot)
-  floatingTooltip.visible = true
-  positionTooltip(event)
+async function showTooltip(event: MouseEvent | FocusEvent, slot: AlignedSlot) {
+  const target = event.currentTarget as HTMLElement
+  tooltipAnchor = tooltipAnchorFor(event, target)
+  tooltipContent.value = slot.lines
+  tooltipSize = undefined
+  await nextTick()
+  if (tooltipContent.value !== slot.lines || !tooltipRef.value) return
+  const { width, height } = tooltipRef.value.getBoundingClientRect()
+  tooltipSize = { width, height }
+  positionTooltip()
 }
 
 function moveTooltip(event: MouseEvent) {
-  if (!floatingTooltip.visible) return
-  positionTooltip(event)
+  if (!tooltipContent.value) return
+  tooltipAnchor = { x: event.clientX, y: event.clientY, below: event.clientY }
+  positionTooltip()
 }
 
 function hideTooltip() {
-  floatingTooltip.visible = false
+  tooltipContent.value = undefined
+  tooltipAnchor = undefined
+  tooltipSize = undefined
 }
 
-function positionTooltip(event: MouseEvent | FocusEvent) {
+function tooltipAnchorFor(event: MouseEvent | FocusEvent, target: HTMLElement): TooltipAnchor {
   if ('clientX' in event) {
-    floatingTooltip.x = Math.min(window.innerWidth - 12, Math.max(12, event.clientX))
-    floatingTooltip.y = Math.min(window.innerHeight - 12, Math.max(12, event.clientY)) - 12
-    return
+    return { x: event.clientX, y: event.clientY, below: event.clientY }
   }
-  const target = event.target as HTMLElement | null
-  const rect = target?.getBoundingClientRect()
-  if (!rect) return
-  floatingTooltip.x = rect.left + rect.width / 2
-  floatingTooltip.y = rect.top - 10
+  const rect = target.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.top, below: rect.bottom }
+}
+
+function positionTooltip() {
+  const tooltip = tooltipRef.value
+  if (!tooltipAnchor || !tooltipSize || !tooltip) return
+  const { x, y, below } = tooltipAnchor
+  const { width, height } = tooltipSize
+  const gutter = 8
+  const offset = 12
+  const upper = y - height - offset
+  const top = upper >= gutter ? upper : below + offset
+  tooltip.style.left = `${Math.max(gutter, Math.min(x - width / 2, window.innerWidth - width - gutter))}px`
+  tooltip.style.top = `${Math.max(gutter, Math.min(top, window.innerHeight - height - gutter))}px`
+  tooltip.style.visibility = 'visible'
 }
 
 function latencyPrivacy(metric: MonitorMetric) {
@@ -463,18 +502,13 @@ function latencyValue(metric: MonitorMetric) {
 }
 
 function formatAxisTime(value: string) {
-  return new Intl.DateTimeFormat(locale.value || undefined, {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+  return dateFormats.value.axis.format(new Date(value))
 }
 
 function formatBucketRange(value: string) {
   const start = new Date(value)
   const end = new Date(start.getTime() + props.coverage.bucket_seconds * 1000)
-  return `${formatAxisTime(start.toISOString())} - ${new Intl.DateTimeFormat(locale.value || undefined, { hour: '2-digit', minute: '2-digit' }).format(end)}`
+  return `${dateFormats.value.axis.format(start)} - ${dateFormats.value.time.format(end)}`
 }
 </script>
 
@@ -569,15 +603,16 @@ function formatBucketRange(value: string) {
   pointer-events: none;
   position: fixed;
   z-index: 9999;
-  min-width: 11.5rem;
-  max-width: min(18rem, calc(100vw - 1.5rem));
-  transform: translate(-50%, -100%);
+  box-sizing: border-box;
+  min-width: min(11.5rem, calc(100vw - 1rem));
+  max-width: min(18rem, calc(100vw - 1rem));
+  visibility: hidden;
   border-radius: 0.75rem;
   border: 1px solid rgb(229 231 235);
   background: rgb(255 255 255);
   padding: 0.5rem 0.625rem;
   box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.28);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 :global(.dark) .matrix-floating-tooltip {
   border-color: rgb(55 65 81);

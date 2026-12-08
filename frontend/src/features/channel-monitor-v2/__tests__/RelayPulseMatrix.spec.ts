@@ -176,16 +176,17 @@ describe('RelayPulseMatrix', () => {
       minimum_sample: 50,
     }
     // The public endpoint can hide absolute counts and throughput even when a bucket has observations.
-    const observed = { ...metrics(0, 0), rpm: 0, tpm: 0 }
+    const observed = { ...metrics(0, 0), rpm: 0, tpm: 0, success_rate: 1 }
+    const ignoredFailure = { ...observed, success_rate: 0 }
     const wrapper = mount(RelayPulseMatrix, {
       props: {
         rows: [{
           platform: 'openai',
-          metrics: observed,
+          metrics: ignoredFailure,
           health: unscored,
           buckets: [
             { bucket_start: '2026-08-01T00:00:00Z', metrics: observed, health: unscored },
-            { bucket_start: '2026-08-01T00:01:00Z', metrics: { ...observed, error_rate: 0.5 }, health: unscored },
+            { bucket_start: '2026-08-01T00:01:00Z', metrics: ignoredFailure, health: unscored },
             { bucket_start: '2026-08-01T00:02:00Z', metrics: { ...observed, error_rate: 1 }, health: { ...health, score: 0 } },
           ],
         }],
@@ -210,7 +211,9 @@ describe('RelayPulseMatrix', () => {
     expect(cells[0].attributes('aria-label')).toContain('100.0%')
     expect(cells[0].attributes('aria-label')).not.toContain('RPM')
     expect(cells[1].classes()).toContain('health-unknown')
-    expect(cells[1].attributes('aria-label')).toContain('错误率 50.0%')
+    expect(cells[1].attributes('aria-label')).toContain('成功率 0.00%')
+    expect(cells[1].attributes('aria-label')).toContain('错误率 0.00%')
+    expect(wrapper.find('.summary-value').text()).toBe('0.00%')
     expect(cells[2].classes()).toContain('health-score0')
     expect(cells[3].classes()).toContain('health-unknown')
     expect(cells[3].attributes('aria-label')).toContain('无流量')
@@ -221,6 +224,42 @@ describe('RelayPulseMatrix', () => {
     await wrapper.setProps({ healthMode: 'ttft' })
     expect(cells[0].classes()).toContain('health-unknown')
     expect(wrapper.text()).not.toContain('成功率 100%，暂未评分')
+  })
+
+  it('keeps the floating tooltip inside the viewport when the pointer is near the top-right edge', async () => {
+    const wrapper = mount(RelayPulseMatrix, {
+      props: {
+        rows: [{ platform: 'openai', metrics: metrics(10), health, buckets: [] }],
+        coverage: {
+          requested_start: '2026-08-01T00:00:00Z',
+          requested_end: '2026-08-01T00:01:00Z',
+          coverage_start: '2026-08-01T00:00:00Z',
+          data_through: '2026-08-01T00:01:00Z',
+          computed_at: '2026-08-01T00:01:00Z',
+          aggregation_lag_seconds: 0,
+          coverage_complete: true,
+          bucket_seconds: 60,
+        },
+        healthMode: 'overall',
+      },
+    })
+    const original = HTMLElement.prototype.getBoundingClientRect
+    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.role === 'tooltip' ? new DOMRect(0, 0, 184, 100) : original.call(this)
+    })
+    try {
+      const cell = wrapper.find('.pulse-cell')
+      await cell.trigger('mouseenter', { clientX: window.innerWidth - 5, clientY: 10 })
+      await Promise.resolve()
+      const tip = document.body.querySelector<HTMLElement>('[role="tooltip"]')!
+      expect(Number.parseFloat(tip.style.left)).toBeLessThanOrEqual(window.innerWidth - 184)
+      expect(Number.parseFloat(tip.style.top)).toBeGreaterThan(10)
+      await cell.trigger('mousemove', { clientX: 5, clientY: 200 })
+      expect(Number.parseFloat(tip.style.left)).toBeGreaterThanOrEqual(0)
+      expect(Number.parseFloat(tip.style.top) + 100).toBeLessThan(200)
+    } finally {
+      measure.mockRestore()
+    }
   })
 })
 
