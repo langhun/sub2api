@@ -10,6 +10,20 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('AccountBulkActionsBar', () => {
+  it('renders additional account actions in the action bar even with no selected rows', () => {
+    const wrapper = mount(AccountBulkActionsBar, {
+      props: {
+        selectedIds: [],
+        totalResults: 2,
+        selectingAll: false,
+        allResultsSelected: false
+      },
+      slots: { 'extra-actions': '<button type="button">Test ungrouped</button>' }
+    })
+
+    expect(wrapper.findAll('button').map(button => button.text())).toContain('Test ungrouped')
+  })
+
   it('allows selecting all results before any row is selected', async () => {
     const wrapper = mount(AccountBulkActionsBar, {
       props: {

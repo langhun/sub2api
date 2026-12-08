@@ -192,7 +192,17 @@
           @select-page="selectPage"
           @select-all-results="handleSelectAllResults"
           @toggle-schedulable="handleBulkToggleSchedulable"
-        />
+        >
+          <template #extra-actions>
+            <AccountBatchTestActions
+              :selected-ids="selIds"
+              :visible-accounts="accounts"
+              :ungrouped-filters="ungroupedBatchTestFilters"
+              @open-change="showBatchTest = $event"
+              @tested="load({ refreshTodayStats: false })"
+            />
+          </template>
+        </AccountBulkActionsBar>
         <div ref="accountTableRef" class="accounts-table-container flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
         <DataTable
           ref="dataTableRef"
@@ -515,6 +525,7 @@ import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/us
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import AccountBatchTestActions from '@/custom/modules/account-batch-test/AccountBatchTestActions.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -627,6 +638,7 @@ const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
 const showOpenAIRT = ref(false)
 const showTest = ref(false)
+const showBatchTest = ref(false)
 const showStats = ref(false)
 const showErrorPassthrough = ref(false)
 const showTLSFingerprintProfiles = ref(false)
@@ -1341,6 +1353,7 @@ const isAnyModalOpen = computed(() => {
     showDeleteDialog.value ||
     showReAuth.value ||
     showTest.value ||
+    showBatchTest.value ||
     showStats.value ||
     showSchedulePanel.value ||
     showErrorPassthrough.value ||
@@ -2074,6 +2087,9 @@ const buildAccountQueryFilters = () => ({
   sort_by: sortState.sort_by,
   sort_order: sortState.sort_order
 })
+const ungroupedBatchTestFilters = computed(() =>
+  params.group === ACCOUNT_UNGROUPED_GROUP_QUERY_VALUE && pagination.total > 0 ? buildAccountQueryFilters() : undefined
+)
 const accountMatchesCurrentFilters = (account: Account) => {
   const filters = buildAccountQueryFilters()
   if (filters.platform && account.platform !== filters.platform) return false
