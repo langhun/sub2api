@@ -3,17 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import KeyUsageView from '../KeyUsageView.vue'
+import { applyGlobalThemeSettings } from '@/custom/modules/apple-theme/useTheme'
 
 const { showInfo, showSuccess, showError, fetchPublicSettings } = vi.hoisted(() => ({
   showInfo: vi.fn(),
   showSuccess: vi.fn(),
   showError: vi.fn(),
   fetchPublicSettings: vi.fn(),
-}))
-
-const theme = vi.hoisted(() => ({
-  effectiveMode: { value: 'light' as 'light' | 'dark' },
-  toggleMode: vi.fn(),
 }))
 
 const messages: Record<string, string> = {
@@ -109,19 +105,14 @@ vi.mock('@/stores', () => ({
   }),
 }))
 
-vi.mock('@/custom/modules/apple-theme/useTheme', () => ({
-  useTheme: () => theme,
-}))
-
 describe('KeyUsageView daily detail', () => {
   beforeEach(() => {
     showInfo.mockReset()
     showSuccess.mockReset()
     showError.mockReset()
     fetchPublicSettings.mockReset()
-    theme.toggleMode.mockReset()
-    theme.effectiveMode.value = 'light'
     localStorage.clear()
+    applyGlobalThemeSettings({ default_theme_mode: 'light' })
 
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
@@ -225,7 +216,7 @@ describe('KeyUsageView daily detail', () => {
     wrapper.unmount()
   })
 
-  it('delegates theme changes to the shared theme controller', async () => {
+  it('exposes scheduled appearance on the key usage page', async () => {
     const wrapper = mount(KeyUsageView, {
       global: {
         stubs: {
@@ -236,9 +227,9 @@ describe('KeyUsageView daily detail', () => {
       },
     })
 
-    await wrapper.get('button[title="Dark"]').trigger('click')
-    expect(theme.toggleMode).toHaveBeenCalledOnce()
-    expect(localStorage.getItem('theme')).toBeNull()
+    await wrapper.get('button[aria-label="theme.toggle"]').trigger('click')
+    await wrapper.get('[role="group"]').findAll('button').find(button => button.text().includes('theme.modeTime'))!.trigger('click')
+    expect(localStorage.getItem('theme')).toBe('time')
     wrapper.unmount()
   })
 

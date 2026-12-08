@@ -84,7 +84,7 @@ import {
   sliceByZoom,
   type ZoomState,
 } from '@/features/channel-monitor-v2/monitorZoom'
-import { useTheme } from '@/custom/modules/apple-theme/useTheme'
+import { useChartTokenPalette } from '@/components/charts/useChartTokenPalette'
 import { customChannelMonitorV2MetricDisplay } from '@/custom/registry'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler)
@@ -100,14 +100,6 @@ const chartRef = ref<HTMLElement | null>(null)
 const zoom = ref<ZoomState>(resetZoom())
 const zoomed = computed(() => isZoomed(zoom.value))
 
-const { effectiveMode } = useTheme()
-const isDark = computed(() => effectiveMode.value === 'dark')
-
-function cssColor(name: string, fallback: string) {
-  if (typeof window === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
-
 function rgba(color: string, alpha: number) {
   const hex = color.replace('#', '')
   if (!/^[0-9a-f]{6}$/i.test(hex)) return color
@@ -115,14 +107,14 @@ function rgba(color: string, alpha: number) {
   return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`
 }
 
-const palette = computed(() => {
-  const primary = cssColor('--ui-primary', isDark.value ? '#2997ff' : '#0071e3')
-  const aqua = cssColor('--ui-fluid-1', isDark.value ? '#356b78' : '#70a9a4')
-  const text = cssColor('--ui-muted', isDark.value ? '#b8b8c0' : '#6e6e73')
-  const surface = cssColor('--ui-surface-strong', isDark.value ? '#22262f' : '#ffffff')
-  const grid = isDark.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)'
-  return { primary, aqua, text, surface, grid }
-})
+const palette = useChartTokenPalette((dark, read) => ({
+  primary: read('--ui-primary', dark ? '#2997ff' : '#0071e3'),
+  aqua: read('--ui-fluid-1', dark ? '#356b78' : '#70a9a4'),
+  text: read('--ui-muted', dark ? '#b8b8c0' : '#6e6e73'),
+  title: read('--ui-text', dark ? '#f5f5f7' : '#1d1d1f'),
+  surface: read('--ui-surface-strong', dark ? '#22262f' : '#ffffff'),
+  grid: dark ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)'
+}))
 
 const bucketLabel = computed(() => {
   const seconds = props.coverage?.bucket_seconds || 60
@@ -234,9 +226,7 @@ function smoothTrend(values: Array<number | null>): Array<number | null> {
 }
 
 const chartOptions = computed(() => {
-  const { text, grid, surface } = palette.value
-  const tooltipBg = surface
-  const tooltipTitle = cssColor('--ui-text', isDark.value ? '#f5f5f7' : '#1d1d1f')
+  const { text, grid, surface: tooltipBg, title: tooltipTitle } = palette.value
   const tooltipBody = text
   return {
     responsive: true,

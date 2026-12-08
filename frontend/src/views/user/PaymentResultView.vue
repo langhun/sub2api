@@ -1,6 +1,9 @@
 <template>
   <div class="payment-result-page flex min-h-screen items-center justify-center px-4" data-glass-content>
     <div class="payment-result-shell w-full max-w-md space-y-6">
+      <div class="relative z-20 flex justify-end">
+        <ThemeSwitcher />
+      </div>
       <!-- Loading -->
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
@@ -105,6 +108,7 @@ import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   clearPaymentRecoverySnapshot,

@@ -11,6 +11,7 @@ const appStore = vi.hoisted(() => ({
 }))
 
 vi.mock('@/stores', () => ({ useAppStore: () => appStore }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -18,6 +19,12 @@ afterEach(() => {
 })
 
 describe('shared auth footer', () => {
+  it('lets visitors change appearance from the shared authentication layout', () => {
+    const wrapper = mount(AuthLayout)
+    expect(wrapper.get('button[aria-label="theme.toggle"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('登录和注册共用布局的年份从统一来源读取', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2030-02-01T00:00:00Z'))

@@ -167,9 +167,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <!-- Apple Theme 流体背景：全局单例常驻，路由切换绝不重新加载！ -->
+  <!-- Keep one ambient layer across app routes; branded pages paint their own background. -->
   <div
-    v-if="themeStyle === 'apple'"
+    v-if="themeStyle === 'apple' && !route.meta.ownsThemeBackground"
     data-glass-ambient
     aria-hidden="true"
     style="position: fixed; inset: 0; z-index: 0; pointer-events: none;"

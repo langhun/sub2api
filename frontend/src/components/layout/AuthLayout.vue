@@ -1,8 +1,11 @@
 <template>
-  <div class="relative z-10 flex min-h-screen items-center justify-center overflow-hidden p-4">
+  <div class="relative z-10 flex min-h-screen items-center justify-center p-4">
 
     <!-- Content Container -->
     <div class="relative z-10 w-full max-w-md">
+      <div class="relative z-20 mb-2 flex justify-end">
+        <ThemeSwitcher />
+      </div>
       <!-- Logo/Brand -->
       <div class="mb-8 text-center">
         <!-- Render the fallback branding immediately; public settings may arrive after first paint. -->
@@ -20,7 +23,7 @@
       </div>
 
       <!-- Card Container -->
-      <div class="card-glass rounded-[14px] p-8 shadow-glass">
+      <div class="card-glass rounded-[14px] p-5 shadow-glass sm:p-8">
         <slot />
       </div>
 
@@ -43,6 +46,7 @@ import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 
 const appStore = useAppStore()
 

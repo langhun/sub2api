@@ -76,6 +76,65 @@ describe('useTheme', () => {
     expect(localStorage.getItem('theme')).toBe('time')
   })
 
+  it('switches at dusk and the next morning after the user enables local-time mode', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 8, 5, 18, 59, 59))
+    applyGlobalThemeSettings({ default_theme_mode: 'light' })
+    const theme = useTheme()
+
+    theme.setThemeMode('time')
+    expect(theme.effectiveMode.value).toBe('light')
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(theme.effectiveMode.value).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(new Date(2026, 8, 6, 7).getTime() - Date.now())
+    expect(theme.effectiveMode.value).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(localStorage.getItem('theme')).toBe('time')
+  })
+
+  it.each(['focus', 'pageshow', 'visibilitychange'])(
+    'corrects the theme and re-arms the next boundary on %s after the clock moves',
+    async (event) => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 8, 5, 10))
+      const theme = useTheme()
+      theme.setThemeMode('time')
+      expect(theme.effectiveMode.value).toBe('light')
+
+      // Changing the system time does not make the existing timeout fire.
+      vi.setSystemTime(new Date(2026, 8, 6, 6, 59, 59))
+      if (event === 'visibilitychange') {
+        document.dispatchEvent(new Event(event))
+      } else {
+        window.dispatchEvent(new Event(event))
+      }
+      await nextTick()
+      expect(theme.effectiveMode.value).toBe('dark')
+      expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(theme.effectiveMode.value).toBe('light')
+      expect(document.documentElement.classList.contains('dark')).toBe(false)
+    },
+  )
+
+  it('corrects a foreground clock change without waiting for focus or visibility events', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 8, 5, 10))
+    const theme = useTheme()
+    theme.setThemeMode('time')
+    expect(theme.effectiveMode.value).toBe('light')
+
+    vi.setSystemTime(new Date(2026, 8, 5, 20))
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(theme.effectiveMode.value).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+  })
+
   it('migrates an unversioned legacy auto preference to local-time mode', () => {
     localStorage.setItem('theme', 'auto')
 
@@ -130,6 +189,27 @@ describe('useTheme', () => {
       document.documentElement.className = ''
       document.documentElement.removeAttribute('data-theme')
       document.documentElement.removeAttribute('data-glass')
+    }
+  })
+
+  it('starts and keeps the selected mode for the session when storage is blocked', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 8, 5, 20))
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage is blocked', 'SecurityError')
+    })
+    vi.resetModules()
+    try {
+      const module = await import('../useTheme')
+      const theme = module.useTheme()
+
+      expect(theme.effectiveMode.value).toBe('dark')
+      theme.setThemeMode('light')
+      module.applyGlobalThemeSettings({ default_theme_mode: 'dark' })
+      expect(theme.effectiveMode.value).toBe('light')
+      expect(document.documentElement.classList.contains('dark')).toBe(false)
+    } finally {
+      storage.mockRestore()
     }
   })
 })

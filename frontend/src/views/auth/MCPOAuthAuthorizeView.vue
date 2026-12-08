@@ -1,5 +1,8 @@
 <template>
-  <main class="min-h-screen bg-gray-50 px-4 py-8 dark:bg-dark-950 sm:py-12">
+  <main class="relative z-10 min-h-screen px-4 py-8 sm:py-12">
+    <div class="relative z-20 mx-auto mb-2 flex max-w-2xl justify-end">
+      <ThemeSwitcher />
+    </div>
     <section class="card mx-auto max-w-2xl p-5 sm:p-8" aria-labelledby="mcp-consent-title" :aria-busy="loading || submitting">
       <div class="mb-6 flex items-start gap-3">
         <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="mcp" size="lg" /></div>
@@ -69,6 +72,7 @@ import { mcpAPI, type MCPAccessScope, type MCPAuthorization, type MCPConsent } f
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import Select from '@/components/common/Select.vue'
 import { Icon } from '@/components/icons'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 import { isStepUpBlocked, isStepUpCancelled, stepUpBlockReason, useStepUp } from '@/composables/useStepUp'
 import { useAuthStore } from '@/stores/auth'
 

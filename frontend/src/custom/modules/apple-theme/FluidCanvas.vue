@@ -1,16 +1,20 @@
 <template>
   <canvas
     v-if="!staticAmbient"
+    v-show="!contextLost"
     ref="canvasRef"
     data-glass-fluid-canvas
     aria-hidden="true"
     class="absolute inset-0 h-full w-full"
+    @webglcontextlost.prevent="contextLost = true"
+    @webglcontextrestored="contextLost = false"
   />
 </template>
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { attachFluidShader, type FluidParams } from './fluidShader'
+import { useTheme } from './useTheme'
 
 // 100% 呆瓜 (api.daigua.icu) 线上生产环境流体参数
 const LIGHT_PARAMS: FluidParams = {
@@ -60,16 +64,17 @@ const DARK_PARAMS: FluidParams = {
   color3: '#0C121B',
 }
 
-function isDark(): boolean {
-  return document.documentElement.classList.contains('dark')
-}
-
+const { effectiveMode } = useTheme()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+const contextLost = ref(false)
 // Keep in sync with the static ambient media query in theme.css.
-const staticQuery = window.matchMedia('(max-width: 767px), (hover: none) and (pointer: coarse)')
+const staticQuery = window.matchMedia(
+  '(max-width: 767px), (hover: none) and (pointer: coarse), (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more)',
+)
 const staticAmbient = ref(staticQuery.matches)
 
 function updateStaticAmbient() {
+  if (staticQuery.matches) contextLost.value = false
   staticAmbient.value = staticQuery.matches
 }
 
@@ -83,28 +88,13 @@ onBeforeUnmount(() => {
   else staticQuery.removeListener?.(updateStaticAmbient)
 })
 
-watch(canvasRef, (canvas, _, onCleanup) => {
-  if (!canvas) return
-
-  const initial = isDark() ? DARK_PARAMS : LIGHT_PARAMS
-  const handle = attachFluidShader(canvas, initial)
-
-  const observer = new MutationObserver(() => {
-    handle.setParams(isDark() ? DARK_PARAMS : LIGHT_PARAMS)
-  })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  const onMediaChange = () => {
-    handle.setParams(isDark() ? DARK_PARAMS : LIGHT_PARAMS)
-  }
-  if (typeof media.addEventListener === 'function') media.addEventListener('change', onMediaChange)
-  else media.addListener?.(onMediaChange)
-
+const palette = (mode: 'light' | 'dark') => mode === 'dark' ? DARK_PARAMS : LIGHT_PARAMS
+watch([canvasRef, contextLost], ([canvas, lost], _, onCleanup) => {
+  if (!canvas || lost) return
+  const handle = attachFluidShader(canvas, palette(effectiveMode.value))
+  const stopPaletteWatch = watch(effectiveMode, mode => handle.setParams(palette(mode)))
   onCleanup(() => {
-    observer.disconnect()
-    if (typeof media.removeEventListener === 'function') media.removeEventListener('change', onMediaChange)
-    else media.removeListener?.(onMediaChange)
+    stopPaletteWatch()
     handle.dispose()
   })
 }, { flush: 'post' })

@@ -191,9 +191,17 @@ function hexToRgb(value: string): [number, number, number] {
   ]
 }
 
-function ambientPixelRatio(): number {
-  // Soft color fields do not need a Retina-sized framebuffer.
-  return Math.min(window.devicePixelRatio || 1, 1)
+function ambientSize(canvas: HTMLCanvasElement) {
+  const cssWidth = Math.max(1, canvas.clientWidth)
+  const cssHeight = Math.max(1, canvas.clientHeight)
+  // Cap both high-DPI and large desktop viewports. The shader divides by
+  // this scale so the ambient pattern stays the same size in CSS pixels.
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(900_000 / (cssWidth * cssHeight)))
+  return {
+    pixelRatio,
+    width: Math.max(1, Math.floor(cssWidth * pixelRatio)),
+    height: Math.max(1, Math.floor(cssHeight * pixelRatio)),
+  }
 }
 
 /** Handle returned by {@link attachFluidShader}. */
@@ -319,9 +327,9 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer)
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
 
-  const bindQuad = (program: WebGLProgram): void => {
-    const position = gl.getAttribLocation(program, 'a_position')
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer)
+  const flowPosition = gl.getAttribLocation(flowProgram, 'a_position')
+  const displayPosition = gl.getAttribLocation(displayProgram, 'a_position')
+  const bindQuad = (position: number): void => {
     gl.enableVertexAttribArray(position)
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0)
   }
@@ -369,20 +377,20 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     return initial
   }
 
-  let width = 0
-  let height = 0
-  let flowWidth = 0
-  let flowHeight = 0
+  let { width, height, pixelRatio } = ambientSize(canvas)
   let flip = false
   let current: FluidParams = { ...params }
+  const colors = (p: FluidParams) => [
+    hexToRgb(p.color1 || '#2E58A4'),
+    hexToRgb(p.color2 || '#D2E2EE'),
+    hexToRgb(p.color3 || '#FFFFFF'),
+  ] as const
+  let palette = colors(current)
   const pointer = { x: 0.5, y: 0.5, smoothX: 0.5, smoothY: 0.5, vx: 0, vy: 0, svx: 0, svy: 0 }
-  let pixelRatio = ambientPixelRatio()
-  width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio))
-  height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio))
   canvas.width = width
   canvas.height = height
-  flowWidth = Math.max(1, Math.round(width / 4))
-  flowHeight = Math.max(1, Math.round(height / 4))
+  let flowWidth = Math.max(1, Math.round(width / 4))
+  let flowHeight = Math.max(1, Math.round(height / 4))
 
   const initial = makeInitialFlow(flowWidth, flowHeight)
   const targetA = makeTarget(flowWidth, flowHeight, initial)
@@ -404,24 +412,15 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   let raf: number | undefined
   let previous = performance.now()
   let animationTime = 0
-  let lastFrame = -Infinity
-  const step = 1000 / 30
+  const frameInterval = 1000 / 30
+  let nextFrame = previous + frameInterval
 
-  // 将常规动画绘制限制到每秒最多 30 帧。
-  let lastFrameTime = 0
-  const TARGET_FPS = 30
-  const FRAME_INTERVAL = 1000 / TARGET_FPS
-
-  const resize = (): void => {
-    pixelRatio = ambientPixelRatio()
-    const nextWidth = Math.max(1, Math.round(canvas.clientWidth * pixelRatio))
-    const nextHeight = Math.max(1, Math.round(canvas.clientHeight * pixelRatio))
-    if (nextWidth !== width || nextHeight !== height) {
-      width = nextWidth
-      height = nextHeight
-      canvas.width = width
-      canvas.height = height
-    }
+  const resize = (): boolean => {
+    const next = ambientSize(canvas)
+    if (next.width === width && next.height === height && next.pixelRatio === pixelRatio) return false
+    pixelRatio = next.pixelRatio
+    if (next.width !== width) canvas.width = width = next.width
+    if (next.height !== height) canvas.height = height = next.height
     const nextFlowWidth = Math.max(1, Math.round(width / 4))
     const nextFlowHeight = Math.max(1, Math.round(height / 4))
     if (nextFlowWidth !== flowWidth || nextFlowHeight !== flowHeight) {
@@ -433,19 +432,11 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, flowWidth, flowHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, initial)
       }
     }
+    return true
   }
 
-  const render = (now: number, force = false): void => {
+  const render = (now: number): void => {
     if (disposed || document.hidden) return
-
-    // FPS限制：只在达到帧间隔时渲染
-    const delta = now - lastFrameTime
-    if (!force && delta < FRAME_INTERVAL) {
-      return
-    }
-    lastFrameTime = now - (delta % FRAME_INTERVAL)
-
-    resize()
     if (!reducedMotion) animationTime += Math.max(0, now - previous)
     previous = now
 
@@ -467,7 +458,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo)
     gl.viewport(0, 0, flowWidth, flowHeight)
     gl.useProgram(flowProgram)
-    bindQuad(flowProgram)
+    bindQuad(flowPosition)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, read.tex)
     gl.uniform1i(flow.prev, 0)
@@ -481,7 +472,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
 
     gl.viewport(0, 0, width, height)
     gl.useProgram(displayProgram)
-    bindQuad(displayProgram)
+    bindQuad(displayPosition)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, write.tex)
     gl.uniform1i(display.flowmap, 0)
@@ -492,9 +483,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     gl.uniform1f(display.scale, p.scale)
     gl.uniform1f(display.rotation, p.rotation / 90)
     gl.uniform2f(display.offset, p.offsetX / 100, p.offsetY / 100)
-    const c1 = hexToRgb(p.color1 || '#2E58A4')
-    const c2 = hexToRgb(p.color2 || '#D2E2EE')
-    const c3 = hexToRgb(p.color3 || '#FFFFFF')
+    const [c1, c2, c3] = palette
     gl.uniform4f(display.color1, c1[0], c1[1], c1[2], 1)
     gl.uniform4f(display.color2, c2[0], c2[1], c2[2], 1)
     gl.uniform4f(display.color3, c3[0], c3[1], c3[2], 1)
@@ -515,8 +504,9 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   const frame = (now: number): void => {
     raf = undefined
     if (!canAnimate()) return
-    if (now - lastFrame >= step) {
-      lastFrame = now
+    const elapsed = now - nextFrame + 0.5
+    if (elapsed >= 0) {
+      nextFrame += (Math.floor(elapsed / frameInterval) + 1) * frameInterval
       render(now)
     }
     raf = requestAnimationFrame(frame)
@@ -527,7 +517,10 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     raf = undefined
     // Resume from the same shader time, excluding time spent hidden or static.
     previous = performance.now()
-    render(previous, true)
+    nextFrame = previous + frameInterval
+    if (document.hidden) return
+    resize()
+    render(previous)
     if (canAnimate()) raf = requestAnimationFrame(frame)
   }
 
@@ -540,7 +533,9 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   else motionQuery.addListener?.(onMotionChange)
   document.addEventListener('visibilitychange', syncPlayback)
 
-  const onResize = (): void => render(performance.now(), true)
+  const onResize = (): void => {
+    if (!disposed && !document.hidden && resize()) render(performance.now())
+  }
   window.addEventListener('resize', onResize)
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize)
   resizeObserver?.observe(canvas)
@@ -549,7 +544,8 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     setParams: (next: FluidParams) => {
       if (disposed) return
       current = { ...next }
-      render(performance.now(), true)
+      palette = colors(current)
+      render(performance.now())
     },
     stir: (x: number, y: number, vx: number, vy: number) => {
       if (!canAnimate()) return

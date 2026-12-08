@@ -66,6 +66,33 @@ func TestHandlerMountRejectsInvalidLegacyThemeStyle(t *testing.T) {
 	require.ErrorContains(t, err, "theme_style")
 }
 
+func TestHandlerMountPersistsExplicitFollowSystemAppearance(t *testing.T) {
+	ctx := context.Background()
+	mount := NewHandlerMount(NewRegistry(&memoryStore{values: map[string]string{
+		"default_theme_mode": "auto",
+	}}))
+
+	public, err := mount.Public(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "time", public["default_theme_mode"], "legacy automatic default stays on local time")
+
+	payload := json.RawMessage(`{"enable_apple_theme":false,"default_theme_mode":"auto"}`)
+	changed, err := mount.ValidateUpdate(ctx, payload)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.NoError(t, mount.ApplyUpdate(ctx, payload))
+	require.NoError(t, mount.ApplyUpdate(ctx, json.RawMessage(`{"default_homepage":"dino"}`)))
+
+	admin, err := mount.Admin(ctx)
+	require.NoError(t, err)
+	require.Equal(t, false, admin["enable_apple_theme"])
+	require.Equal(t, "auto", admin["default_theme_mode"])
+
+	public, err = mount.Public(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "auto", public["default_theme_mode"])
+}
+
 func decodeCodeFormatSettings(t *testing.T, value any) codeformatsettings.Config {
 	t.Helper()
 	encoded, err := json.Marshal(value)

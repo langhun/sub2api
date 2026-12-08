@@ -18,7 +18,7 @@ import type { ChartState } from '../types'
 import { formatHistoryLabel, sumNumbers } from '../utils/opsFormatters'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import { useTheme } from '@/custom/modules/apple-theme/useTheme'
+import { useChartTokenPalette } from '@/components/charts/useChartTokenPalette'
 
 ChartJS.register(Title, Tooltip, Legend, LineElement, LinearScale, PointElement, CategoryScale, Filler)
 
@@ -32,19 +32,15 @@ interface Props {
 const props = defineProps<Props>()
 const { t } = useI18n()
 
-const { effectiveMode } = useTheme()
-const isDarkMode = computed(() => effectiveMode.value === 'dark')
-const colors = computed(() => {
-  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
-  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
-  const aqua = read('--ui-fluid-1', isDarkMode.value ? '#356b78' : '#70a9a4')
+const colors = useChartTokenPalette((dark, read) => {
+  const aqua = read('--ui-fluid-1', dark ? '#356b78' : '#70a9a4')
   return {
     teal: aqua,
     tealAlpha: aqua.startsWith('#') ? `${aqua}20` : aqua,
-    grid: isDarkMode.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
-    text: read('--ui-muted', isDarkMode.value ? '#b8b8c0' : '#6e6e73'),
-    surface: read('--ui-surface-strong', isDarkMode.value ? '#22262f' : '#ffffff'),
-    title: read('--ui-text', isDarkMode.value ? '#f5f5f7' : '#1d1d1f')
+    grid: dark ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
+    text: read('--ui-muted', dark ? '#b8b8c0' : '#6e6e73'),
+    surface: read('--ui-surface-strong', dark ? '#22262f' : '#ffffff'),
+    title: read('--ui-text', dark ? '#f5f5f7' : '#1d1d1f')
   }
 })
 

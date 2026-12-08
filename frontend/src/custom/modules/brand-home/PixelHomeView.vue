@@ -7,6 +7,7 @@
 
   .pixel-home {
     --av-ink: #172033;
+    --av-inverse-surface: #172033;
     --av-ink-soft: #566074;
     --av-paper: #fffaf4;
     --av-paper-strong: #ffffff;
@@ -32,6 +33,38 @@
     font-family: "Avenir Next", "Trebuchet MS", "PingFang SC", "Microsoft YaHei", sans-serif;
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
+  }
+
+  .dark .pixel-home {
+    --av-ink: #f5f4f8;
+    --av-ink-soft: #bac6d8;
+    --av-paper: #141b29;
+    --av-paper-strong: #222c3e;
+    --av-teal-dark: #8be3d1;
+    --av-teal-soft: #1d403e;
+    --av-coral-dark: #ffb494;
+    --av-coral-soft: #492d32;
+    --av-line: #435069;
+  }
+
+  .dark .pixel-home :is(.av-eyebrow, .av-skip-link, .av-terminal-frame, .av-float-card, .av-value-strip, .av-section-soft, .av-model-card) {
+    background: var(--av-paper-strong);
+  }
+
+  .dark .pixel-home .av-title-accent {
+    color: var(--av-coral-dark);
+  }
+
+  .dark .pixel-home .av-proof:nth-child(3) strong {
+    color: #f5a8c4;
+  }
+
+  .dark .pixel-home :is(.av-value:nth-child(3) .av-value-icon, .av-feature-card:nth-child(2) .av-feature-icon) {
+    background: #4b3c24;
+  }
+
+  .dark .pixel-home .av-value:nth-child(4) .av-value-icon {
+    background: #323a5b;
   }
 
   .pixel-home,
@@ -951,7 +984,7 @@
     padding: 22px;
     border: 3px solid var(--av-ink);
     border-radius: 15px;
-    background: var(--av-ink);
+    background: var(--av-inverse-surface);
     color: #eefef8;
     font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     font-size: 13px;
@@ -1034,7 +1067,7 @@
     position: relative;
     z-index: 1;
     margin-top: 30px;
-    background: var(--av-ink);
+    background: var(--av-inverse-surface);
     box-shadow: 6px 6px 0 rgba(255,255,255,0.5);
     color: #fff;
   }
@@ -1409,6 +1442,7 @@
       </div>
 
       <div class="av-nav-actions">
+        <ThemeSwitcher />
         <a class="av-button av-button-primary" :href="consolePath">
           进入控制台
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1691,6 +1725,7 @@ import { computed } from 'vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()

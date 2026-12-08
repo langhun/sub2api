@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	KeyEnabled          = "enable_apple_theme"
-	KeyDefaultThemeMode = "default_theme_mode"
-	KeyLegacyThemeStyle = "theme_style"
+	KeyEnabled                 = "enable_apple_theme"
+	KeyDefaultThemeMode        = "default_theme_mode"
+	KeyLegacyThemeStyle        = "theme_style"
+	keyDefaultThemeModeVersion = "default_theme_mode_version"
+	defaultThemeModeVersion    = "2"
 )
 
 const (
@@ -64,7 +66,7 @@ func (r *Reader) Write(ctx context.Context, config Config) error {
 }
 
 func Keys() []string {
-	return []string{KeyEnabled, KeyDefaultThemeMode, KeyLegacyThemeStyle}
+	return []string{KeyEnabled, KeyDefaultThemeMode, KeyLegacyThemeStyle, keyDefaultThemeModeVersion}
 }
 
 func FromValues(values map[string]string) Config {
@@ -76,7 +78,7 @@ func FromValues(values map[string]string) Config {
 	} else if strings.EqualFold(strings.TrimSpace(values[KeyLegacyThemeStyle]), LegacyThemeClassic) {
 		config.Enabled = false
 	}
-	config.DefaultThemeMode = normalizeMode(values[KeyDefaultThemeMode])
+	config.DefaultThemeMode = normalizeMode(values[KeyDefaultThemeMode], values[keyDefaultThemeModeVersion])
 	return config
 }
 
@@ -89,9 +91,10 @@ func Values(config Config) (map[string]string, error) {
 		legacyStyle = LegacyThemeGlass
 	}
 	return map[string]string{
-		KeyEnabled:          strconv.FormatBool(config.Enabled),
-		KeyDefaultThemeMode: config.DefaultThemeMode,
-		KeyLegacyThemeStyle: legacyStyle,
+		KeyEnabled:                 strconv.FormatBool(config.Enabled),
+		KeyDefaultThemeMode:        config.DefaultThemeMode,
+		KeyLegacyThemeStyle:        legacyStyle,
+		keyDefaultThemeModeVersion: defaultThemeModeVersion,
 	}, nil
 }
 
@@ -114,15 +117,20 @@ func Public(config Config) map[string]any {
 	}
 }
 
-func normalizeMode(value string) string {
+func normalizeMode(value, version string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
+	case ModeAuto:
+		// Old settings saves also persisted the former default ("auto").
+		// Only a versioned write treats it as an explicit administrator choice.
+		if version == defaultThemeModeVersion {
+			return ModeAuto
+		}
 	case ModeLight:
 		return ModeLight
 	case ModeDark:
 		return ModeDark
 	case ModeTime:
 		return ModeTime
-	default:
-		return ModeTime
 	}
+	return ModeTime
 }

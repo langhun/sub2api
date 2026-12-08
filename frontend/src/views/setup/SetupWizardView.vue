@@ -1,8 +1,11 @@
 <template>
   <div
-    class="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-gray-100 p-4 dark:from-dark-900 dark:to-dark-800"
+    class="relative z-10 flex min-h-screen items-center justify-center p-4"
   >
     <div class="w-full max-w-2xl">
+      <div class="relative z-20 mb-2 flex justify-end">
+        <ThemeSwitcher />
+      </div>
       <!-- Logo & Title -->
       <div class="mb-8 text-center">
         <SiteLogo class="mx-auto mb-4 h-16 w-16 rounded-2xl object-contain shadow-lg" />
@@ -54,7 +57,7 @@
       </div>
 
       <!-- Step Content -->
-      <div class="rounded-2xl bg-white p-8 shadow-xl dark:bg-dark-800">
+      <div class="card-glass rounded-2xl p-5 shadow-xl sm:p-8">
         <!-- Step 1: Database -->
         <div v-if="currentStep === 0" class="space-y-6">
           <div class="mb-6 text-center">
@@ -495,6 +498,7 @@ import { buildGatewayUrl } from '@/api/client'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 

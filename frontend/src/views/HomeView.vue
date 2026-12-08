@@ -48,14 +48,7 @@
             <Icon name="grid" size="md" />
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
-          <button
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-            @click="toggleTheme"
-          >
-            <Icon v-if="isDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
-          </button>
+          <ThemeSwitcher class="shrink-0" />
           <router-link
             :to="isAuthenticated ? dashboardPath : '/login'"
             class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
@@ -91,7 +84,7 @@
   <!-- Default Home Page -->
   <div
     v-else
-    class="relative flex min-h-screen flex-col overflow-hidden bg-transparent"
+    class="landing-page relative flex min-h-screen flex-col overflow-hidden bg-transparent"
   >
     <!-- Header -->
     <header class="relative z-20 px-6 py-4">
@@ -131,15 +124,7 @@
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
 
-          <!-- Theme Toggle -->
-          <button
-            @click="toggleTheme"
-            class="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-          >
-            <Icon v-if="isDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
-          </button>
+          <ThemeSwitcher />
 
           <!-- Login / Dashboard Button -->
           <router-link
@@ -281,7 +266,7 @@
             <div
               class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
             >
-              <Icon name="server" size="lg" class="text-white" />
+              <Icon name="server" size="lg" />
             </div>
             <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('home.features.unifiedGateway') }}
@@ -299,7 +284,7 @@
               class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
             >
               <svg
-                class="h-6 w-6 text-white"
+                class="h-6 w-6"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -328,7 +313,7 @@
               class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
             >
               <svg
-                class="h-6 w-6 text-white"
+                class="h-6 w-6"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -482,7 +467,7 @@ import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { sanitizeHtml } from '@/utils/sanitize'
-import { useTheme } from '@/custom/modules/apple-theme/useTheme'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 
 const { t } = useI18n()
 
@@ -508,10 +493,6 @@ const isHomeContentUrl = computed(() => {
   return content.startsWith('http://') || content.startsWith('https://')
 })
 
-// Theme state is shared with the app shell so public pages follow admin theme settings.
-const { effectiveMode, toggleMode } = useTheme()
-const isDark = computed(() => effectiveMode.value === 'dark')
-
 // GitHub URL
 const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
 
@@ -533,10 +514,6 @@ const userInitial = computed(() => {
 
 // Current year for footer
 const currentYear = getCopyrightYear()
-
-function toggleTheme() {
-  toggleMode()
-}
 
 onMounted(() => {
   // Check auth state
@@ -616,7 +593,7 @@ onMounted(() => {
   text-align: center;
   font-size: 12px;
   font-family: ui-monospace, monospace;
-  color: #64748b;
+  color: #a3b2c7;
   margin-right: 52px;
 }
 
@@ -672,10 +649,10 @@ onMounted(() => {
   color: #a78bfa;
 }
 .code-url {
-  color: var(--ui-primary);
+  color: #7dd3fc;
 }
 .code-comment {
-  color: #64748b;
+  color: #a3b2c7;
   font-style: italic;
 }
 .code-success {
@@ -706,6 +683,20 @@ onMounted(() => {
   51%,
   100% {
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (hover: none) and (pointer: coarse) {
+  .terminal-window,
+  .terminal-window:hover {
+    transform: none;
+    transition: none;
+  }
+
+  .code-line,
+  .cursor {
+    animation: none;
+    opacity: 1;
   }
 }
 

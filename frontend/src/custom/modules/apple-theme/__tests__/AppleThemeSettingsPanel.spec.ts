@@ -7,6 +7,19 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('AppleThemeSettingsPanel', () => {
+  it('lets an admin select the local-time default for the classic style', async () => {
+    const wrapper = mount(AppleThemeSettingsPanel, {
+      props: { modelValue: { enable_apple_theme: false, default_theme_mode: 'light' } },
+    })
+
+    await wrapper.get('select#apple-theme-default-mode').setValue('time')
+
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({
+      enable_apple_theme: false,
+      default_theme_mode: 'time',
+    })
+  })
+
   it('defaults the global theme to enabled and local-time mode', async () => {
     const { appleThemeSettingsPanels } = await import('../settings')
     expect(appleThemeSettingsPanels[0]?.createForm()).toEqual({

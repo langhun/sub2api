@@ -31,7 +31,7 @@
   --ui-border-soft: #eef2f7;
   --ui-border-render: #e5e7eb;
   --ui-shadow: 0 8px 24px rgb(15 23 42 / 8%);
-  --ui-blur: 0px;
+  --ui-content-filter: none;
   --ui-modal-filter: blur(28px);
 }
 
@@ -49,6 +49,9 @@ html[data-glass]:not(.dark) {
   --ui-muted: #5d5d63;
   --ui-primary: #0071e3;
   --ui-primary-strong: #0066cc;
+  /* Keep small accent text readable on tinted glass without changing the fill. */
+  --ui-primary-text: #0050ab;
+  --ui-on-primary: #fff;
   --ui-fluid-1: #7aa8a4;
   --ui-fluid-2: #a9d0cf;
   --ui-fluid-3: #e5f2f0;
@@ -67,8 +70,8 @@ html[data-glass]:not(.dark) {
   --ui-surface-subtle: rgb(248 250 252 / 25%);
   --ui-nav-surface: rgb(var(--ui-material-rgb) / 58%);
   --ui-nav-filter: blur(24px);
-  --ui-table-sticky: rgb(var(--ui-material-rgb) / 48%);
-  --ui-sticky-filter: blur(20px);
+  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 72%, #bfcfdb);
+  --ui-sticky-filter: none;
 
   --ui-subglass: rgb(255 255 255 / 45%);
   --ui-subglass-hover: rgb(255 255 255 / 70%);
@@ -80,7 +83,7 @@ html[data-glass]:not(.dark) {
   --ui-border-render: rgb(29 29 31 / 12%);
 
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 10px 30px rgb(19 45 83 / 10%);
-  --ui-blur: 14px;
+  --ui-content-filter: blur(14px);
   --ui-modal-filter: blur(28px);
   /* Explicit nav header height; kept as a token so light/dark modes and the
      collapse animation read one source of truth (base layer assumes h-16). */
@@ -102,6 +105,8 @@ html[data-glass].dark {
   --ui-muted: #b8b8c0;
   --ui-primary: #2997ff;
   --ui-primary-strong: #3aa1ff;
+  --ui-primary-text: #76bdff;
+  --ui-on-primary: #0c121b;
   --ui-fluid-1: #24485d;
   --ui-fluid-2: #356b78;
   --ui-fluid-3: #0c121b;
@@ -118,8 +123,8 @@ html[data-glass].dark {
   --ui-surface-subtle: rgb(34 43 57 / 22%);
   --ui-nav-surface: rgb(var(--ui-material-rgb) / 74%);
   --ui-nav-filter: blur(24px);
-  --ui-table-sticky: rgb(var(--ui-material-rgb) / 68%);
-  --ui-sticky-filter: blur(20px);
+  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 76%, #263f4f);
+  --ui-sticky-filter: none;
 
   --ui-subglass: rgb(255 255 255 / 8%);
   --ui-subglass-hover: rgb(255 255 255 / 16%);
@@ -131,7 +136,7 @@ html[data-glass].dark {
   --ui-border-render: rgb(245 245 247 / 16%);
 
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 10px 36px rgb(2 6 14 / 50%);
-  --ui-blur: 14px;
+  --ui-content-filter: blur(14px);
   --ui-modal-filter: blur(28px);
   /* Explicit nav header height; kept as a token so light/dark modes and the
      collapse animation read one source of truth (base layer assumes h-16). */
@@ -223,8 +228,8 @@ html[data-glass] .table-scroll-container {
   border-radius: 14px !important;
   background: var(--ui-surface) !important;
   box-shadow: var(--ui-shadow) !important;
-  backdrop-filter: blur(var(--ui-blur)) !important;
-  -webkit-backdrop-filter: blur(var(--ui-blur)) !important;
+  backdrop-filter: var(--ui-content-filter) !important;
+  -webkit-backdrop-filter: var(--ui-content-filter) !important;
 }
 
 html[data-theme="apple"] .card-header,
@@ -383,13 +388,13 @@ html[data-glass] .sidebar-link {
 html[data-theme="apple"]:not(.dark) .sidebar-link:hover,
 html[data-glass]:not(.dark) .sidebar-link:hover {
   background: color-mix(in srgb, var(--ui-primary) 7%, transparent) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 html[data-theme="apple"]:not(.dark) .sidebar-link-active,
 html[data-glass]:not(.dark) .sidebar-link-active {
   background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-subglass)) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 48%), 0 1px 3px rgb(19 45 83 / 8%) !important;
   font-weight: 600 !important;
 }
@@ -404,13 +409,13 @@ html[data-glass].dark .sidebar-link {
 html[data-theme="apple"].dark .sidebar-link:hover,
 html[data-glass].dark .sidebar-link:hover {
   background: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 html[data-theme="apple"].dark .sidebar-link-active,
 html[data-glass].dark .sidebar-link-active {
   background: color-mix(in srgb, var(--ui-primary) 18%, var(--ui-subglass)) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 3px rgb(2 6 14 / 24%) !important;
   font-weight: 600 !important;
 }
@@ -423,6 +428,7 @@ html[data-glass].dark .sidebar-link-active {
 :is(html[data-theme="apple"], html[data-glass]) {
   --btn-primary-bg: var(--ui-primary);
   --btn-primary-bg-hover: var(--ui-primary-strong);
+  --btn-primary-text: var(--ui-on-primary);
   --btn-primary-shadow: 0 6px 16px color-mix(in srgb, var(--ui-primary) 24%, transparent);
   --btn-primary-shadow-hover: 0 8px 20px color-mix(in srgb, var(--ui-primary) 30%, transparent);
   --btn-secondary-bg: var(--ui-subglass);
@@ -527,14 +533,13 @@ html[data-glass].dark tbody tr[data-selected="true"] {
 }
 
 
-/* Nested backdrop filters leave scrolling text sharp in Chromium. Keep table
-   ancestors unfiltered; only the sticky layer samples and blurs moving content. */
+/* Content around a scrollable table does not need to sample the backdrop. */
 :is(html[data-theme="apple"], html[data-glass]) :is(.card, .card-glass, .glass-card, .stat-card, .table-scroll-container):has(.table-wrapper) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-/* Paint the header material on cells once, not on both the group and cells. */
+/* Use a solid fill over scrolling data instead of a filter on every cell. */
 :is(html[data-theme="apple"], html[data-glass]) .table-wrapper .table-header {
   background: transparent !important;
   backdrop-filter: none !important;
@@ -621,7 +626,7 @@ html[data-theme="apple"] textarea::placeholder,
 html[data-glass] .input::placeholder,
 html[data-glass] textarea::placeholder {
   color: var(--ui-control-muted) !important;
-  opacity: 0.82;
+  opacity: 1;
 }
 
 html[data-theme="apple"] select option,
@@ -746,10 +751,54 @@ html[data-glass] .select-trigger:focus {
   background: #fff !important;
 }
 
-/* Keep the mobile conditions in sync with FluidCanvas.vue. */
-@media (prefers-reduced-motion: reduce), (max-width: 767px), (hover: none) and (pointer: coarse) {
+/* Keep the static ambient conditions in sync with FluidCanvas.vue. */
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (max-width: 767px), (hover: none) and (pointer: coarse) {
   :is(html[data-theme="apple"], html[data-glass]) [data-glass-ambient] {
     animation: none !important;
+  }
+}
+
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  :root:is([data-theme="apple"], [data-glass]):not(.dark),
+  :root:is([data-theme="apple"], [data-glass]).dark {
+    --ui-content-filter: none;
+    --ui-nav-filter: none;
+    --ui-nav-surface: var(--ui-surface-strong);
+  }
+
+  :is(html[data-theme="apple"], html[data-glass]) :is(.plaza-nav, .payment-result-shell) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .landing-page {
+  --ui-content-filter: none;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .landing-page .backdrop-blur-sm {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .plaza-nav {
+  background: var(--ui-nav-surface);
+  backdrop-filter: var(--ui-nav-filter);
+  -webkit-backdrop-filter: var(--ui-nav-filter);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(html[data-theme="apple"], html[data-glass]) :is(
+    .app-header, .sidebar-link, .input, select, textarea, .date-picker-trigger, .select-trigger,
+    .card button.group, .card a.group, [class*="quick-action"] button, [class*="quick-action"] a
+  ) {
+    transition: none !important;
+  }
+
+  :is(html[data-theme="apple"], html[data-glass]) :is(
+    .card button.group, .card a.group, [class*="quick-action"] button, [class*="quick-action"] a
+  ):hover {
+    transform: none !important;
   }
 }
 
@@ -824,7 +873,7 @@ html[data-glass] .select-dropdown-portal .select-option-focused {
 html[data-theme="apple"] .select-dropdown-portal .select-option-selected,
 html[data-glass] .select-dropdown-portal .select-option-selected {
   background: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 html[data-theme="apple"] .select-dropdown-portal .select-option-group,
@@ -929,7 +978,7 @@ html[data-glass] .pagination-bar button:disabled {
 html[data-theme="apple"] .pagination-bar button.bg-primary-50,
 html[data-glass] .pagination-bar button.bg-primary-50 {
   background: color-mix(in srgb, var(--ui-primary) 16%, transparent) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 /* Touch ergonomics: 44x44 minimum hit area on phones (HIG / WCAG 2.5.5). */
@@ -1014,8 +1063,8 @@ html[data-glass] .docs-shell {
   border-radius: 16px !important;
   border: none !important;
   box-shadow: var(--ui-shadow) !important;
-  backdrop-filter: blur(var(--ui-blur)) !important;
-  -webkit-backdrop-filter: blur(var(--ui-blur)) !important;
+  backdrop-filter: var(--ui-content-filter) !important;
+  -webkit-backdrop-filter: var(--ui-content-filter) !important;
 }
 
 html[data-theme="apple"] .docs-header,
@@ -1112,10 +1161,15 @@ html[data-glass].dark code:not(pre code) {
 }
 
 /* ============================================================================
-   Dense admin content shares one surface; controls retain their own contrast.
+   App content uses a translucent fill. Navigation and floating controls
+   provide the glass effect without resampling the wallpaper under each card.
    ============================================================================ */
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-content] {
+  --ui-content-filter: none;
+}
+
 :is(html[data-theme="apple"], html[data-glass]):not(.dark) [data-glass-content] {
-  --ui-surface: rgb(var(--ui-material-rgb) / 55%);
+  --ui-surface: rgb(var(--ui-material-rgb) / 70%);
   --ui-subglass: rgb(255 255 255 / 52%);
   --ui-subglass-hover: rgb(255 255 255 / 64%);
   --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 10px 30px rgb(19 45 83 / 9%);
@@ -1145,6 +1199,7 @@ html[data-glass].dark code:not(pre code) {
 }
 
 :is(html[data-theme="apple"], html[data-glass]).dark [data-glass-content] {
+  --ui-surface: rgb(var(--ui-material-rgb) / 76%);
   --ui-content-muted: #b8c8dc;
 }
 
@@ -1442,7 +1497,8 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
   border-color: transparent !important;
   border-radius: 14px;
   box-shadow: var(--ui-shadow);
-  backdrop-filter: blur(var(--ui-blur));
+  backdrop-filter: var(--ui-content-filter);
+  -webkit-backdrop-filter: var(--ui-content-filter);
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .recharge-divider,
@@ -1469,7 +1525,7 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
 
 :is(html[data-theme="apple"], html[data-glass]) :is(.amount-preset, .payment-method)[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ui-primary) 14%, var(--ui-subglass)) !important;
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .payment-method:disabled {
@@ -1489,7 +1545,7 @@ html[data-glass] .usage-dashboard-shell .usage-filters ~ div [class*="border-b"]
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .chart-segments > button[aria-pressed="true"] {
-  color: var(--ui-primary) !important;
+  color: var(--ui-primary-text) !important;
   background: var(--ui-subglass-hover) !important;
   box-shadow: 0 1px 4px rgb(0 0 0 / 6%) !important;
 }
@@ -1543,9 +1599,31 @@ html[data-glass] :is(.bg-primary-50, .bg-primary-100, .bg-primary-200) {
   background-color: color-mix(in srgb, var(--ui-primary) 10%, transparent) !important;
 }
 
-html[data-theme="apple"] [class*="text-primary-"],
-html[data-glass] [class*="text-primary-"] {
-  color: var(--ui-primary) !important;
+/* Match base utilities and variants only while their states are active. */
+:is(html[data-theme="apple"], html[data-glass]) :is(
+  [class~="text-primary-50"], [class~="text-primary-100"], [class~="text-primary-200"],
+  [class~="text-primary-300"], [class~="text-primary-400"], [class~="text-primary-500"],
+  [class~="text-primary-600"], [class~="text-primary-700"], [class~="text-primary-800"],
+  [class~="text-primary-900"]
+),
+:is(html[data-theme="apple"], html[data-glass]).dark :is(
+  [class~="dark:text-primary-50"], [class~="dark:text-primary-100"], [class~="dark:text-primary-200"],
+  [class~="dark:text-primary-300"], [class~="dark:text-primary-400"], [class~="dark:text-primary-500"],
+  [class~="dark:text-primary-600"], [class~="dark:text-primary-700"], [class~="dark:text-primary-800"],
+  [class~="dark:text-primary-900"]
+),
+:is(html[data-theme="apple"], html[data-glass]) :is(
+  [class~="hover:text-primary-500"], [class~="hover:text-primary-600"],
+  [class~="hover:text-primary-700"], [class~="hover:text-primary-800"]
+):hover,
+:is(html[data-theme="apple"], html[data-glass]).dark :is(
+  [class~="dark:hover:text-primary-200"], [class~="dark:hover:text-primary-300"], [class~="dark:hover:text-primary-400"]
+):hover {
+  color: var(--ui-primary-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.bg-primary-500, .bg-primary-600, .bg-primary-700).text-white {
+  color: var(--ui-on-primary) !important;
 }
 
 html[data-theme="apple"] :is(.border-primary-200, .border-primary-300, .border-primary-400, .border-primary-500, .border-primary-600, .border-primary-700),
@@ -1568,6 +1646,7 @@ html[data-glass] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .r
     --ui-surface-subtle: #f4f8fd;
     --ui-nav-surface: #f4f8fd;
     --ui-nav-filter: none;
+    --ui-content-filter: none;
     --ui-table-sticky: #f4f8fd;
     --ui-sticky-filter: none;
     --ui-subglass: #f4f8fd;
@@ -1582,6 +1661,7 @@ html[data-glass] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .r
     --ui-surface-subtle: #222b39;
     --ui-nav-surface: #22262f;
     --ui-nav-filter: none;
+    --ui-content-filter: none;
     --ui-table-sticky: #22262f;
     --ui-sticky-filter: none;
     --ui-subglass: #2a3546;

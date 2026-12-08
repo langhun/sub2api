@@ -5,9 +5,12 @@
         <SiteLogo :src="appStore.siteLogo" class="h-8 w-8 shrink-0 rounded-lg object-contain" alt="" />
         <span>{{ siteName }}</span>
       </div>
-      <router-link class="account-link" :to="isAuthenticated ? dashboardPath : '/login'">
-        {{ isAuthenticated ? '控制台' : '登录' }}
-      </router-link>
+      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+        <ThemeSwitcher />
+        <router-link class="account-link" :to="isAuthenticated ? dashboardPath : '/login'">
+          {{ isAuthenticated ? '控制台' : '登录' }}
+        </router-link>
+      </div>
     </header>
     <section class="interstitial-wrapper">
       <ChromiumDinoRunner />
@@ -20,6 +23,7 @@ import { computed } from 'vue'
 import ChromiumDinoRunner from './ChromiumDinoRunner.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { resolveSiteName } from '@/custom/branding'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 
 const authStore = useAuthStore()
@@ -64,6 +68,8 @@ const dashboardPath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/
 
 .dino-header .brand {
   font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dino-header .account-link {

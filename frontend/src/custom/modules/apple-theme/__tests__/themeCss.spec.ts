@@ -5,6 +5,7 @@ import postcss from 'postcss'
 
 const themeCss = readFileSync(resolve(__dirname, '../theme.css'), 'utf8')
 const themeRoot = postcss.parse(themeCss)
+const sharedCss = postcss.parse(readFileSync(resolve(__dirname, '../../../../style.css'), 'utf8'))
 const inlineCodeRules: postcss.Rule[] = []
 const transparentTextSurfaceRules: postcss.Rule[] = []
 const usageTooltipRules: postcss.Rule[] = []
@@ -51,24 +52,16 @@ function matchingRules(
   element: Element,
   predicate: (selector: string) => boolean = () => true,
   normalizeForDom: (selector: string) => string = selector => selector,
+  mediaParams?: string,
 ) {
   const matches: Array<{ rule: postcss.Rule; selector: string }> = []
   themeRoot.walkRules(rule => {
-    if (isInsideMedia(rule)) return
+    if (findMediaParams(rule) !== mediaParams) return
     for (const selector of selectorBranches(rule.selector)) {
       if (predicate(selector) && element.matches(normalizeForDom(selector))) matches.push({ rule, selector })
     }
   })
   return matches
-}
-
-function isInsideMedia(rule: postcss.Rule) {
-  let ancestor: postcss.Container | undefined = rule.parent
-  while (ancestor && ancestor.type !== 'root') {
-    if (ancestor.type === 'atrule' && ancestor.name === 'media') return true
-    ancestor = ancestor.parent
-  }
-  return false
 }
 
 function declaration(rule: postcss.Rule, property: string) {
@@ -95,6 +88,40 @@ function findMediaParams(rule: postcss.Rule) {
     ancestor = ancestor.parent
   }
   return undefined
+}
+
+function isInsideMedia(rule: postcss.Rule) {
+  return findMediaParams(rule) !== undefined
+}
+
+function resolvePaint(value: string, rootSelector: string): string {
+  const reference = /^var\((--[\w-]+)(?:,\s*(.+))?\)$/.exec(value)
+  if (!reference) return value
+  const [, token, fallback = ''] = reference
+  const aliases = ':is(html[data-theme="apple"], html[data-glass])'
+  const tokenValue = [
+    ...declarationsForSelector(rootSelector, token!),
+    ...declarationsForSelector(aliases, token!),
+  ].at(-1)
+  return resolvePaint(tokenValue ?? fallback, rootSelector)
+}
+
+function srgb(hex: string): number[] {
+  if (hex === 'white') return [255, 255, 255]
+  const digits = hex.slice(1)
+  if (digits.length === 3) return [...digits].map(channel => parseInt(channel.repeat(2), 16))
+  return [0, 2, 4].map(start => parseInt(digits.slice(start, start + 2), 16))
+}
+
+function contrast(foreground: number[], background: number[]): number {
+  const relativeLuminance = (rgb: number[]) => rgb
+    .map(channel => channel / 255)
+    .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index]!, 0)
+  const foregroundLuminance = relativeLuminance(foreground)
+  const backgroundLuminance = relativeLuminance(background)
+  return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05)
+    / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
 }
 
 describe('sidebar action alignment', () => {
@@ -134,13 +161,14 @@ describe('dense glass content', () => {
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
     const innerCard = document.querySelector('.card .card')!
     const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
-    expect(surface).toBe('rgb(var(--ui-material-rgb) / 55%)')
+    expect(surface).toBe('rgb(var(--ui-material-rgb) / 70%)')
+    expect(matchingDeclarations(content, '--ui-content-filter').at(-1)).toBe('none')
     expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
       expect(matchingDeclarations(outside, '--ui-surface')).toEqual([])
     }
     document.documentElement.classList.add('dark')
-    expect(matchingDeclarations(content, '--ui-surface')).toEqual([])
+    expect(matchingDeclarations(content, '--ui-surface').at(-1)).toBe('rgb(var(--ui-material-rgb) / 76%)')
   })
 
   it.each([false, true])('uses theme text for labels and solid switch thumbs in dark=%s', (dark) => {
@@ -336,7 +364,11 @@ describe('glass layer readability and modal stacking', () => {
     expect(declarationsForSelector(selector, '--ui-table-sticky', media).at(-1)).toMatch(/^#[a-f0-9]{6}$/)
   })
 
-  it('declares blurred translucent sticky surfaces and semantic hover/selection tints on matching cells', () => {
+  it('declares opaque sticky surfaces and semantic hover/selection tints on matching cells', () => {
+    for (const selector of ['html[data-theme="apple"]:not(.dark)', 'html[data-theme="apple"].dark']) {
+      expect(declarationsForSelector(selector, '--ui-sticky-filter')).toContain('none')
+      expect(declarationsForSelector(selector, '--ui-table-sticky').at(-1)).toMatch(/color-mix\(in srgb, rgb\(var\(--ui-material-rgb\)\) \d+%, #[a-f0-9]{6}\)/)
+    }
     document.documentElement.dataset.theme = 'apple'
     document.body.innerHTML = `
       <div class="table-wrapper">
@@ -411,7 +443,7 @@ describe('shared glass controls', () => {
 
   it('uses the same blue semantic accent for active navigation and selection controls', () => {
     expect(themeCss).toContain('background: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-subglass)) !important;')
-    expect(themeCss).toContain('color: var(--ui-primary) !important;')
+    expect(themeCss).toContain('color: var(--ui-primary-text) !important;')
     expect(themeCss).toContain('border-color: color-mix(in srgb, var(--ui-text) 16%, transparent) !important;')
   })
 
@@ -447,9 +479,83 @@ describe('shared glass controls', () => {
     expect(themeCss).toMatch(/matrix-floating-tooltip[\s\S]*max-width:[^;]+!important/)
   })
 
-  it('normalizes legacy Tailwind primary utilities used by feature-local controls', () => {
+  it('keeps filled primary action text readable on both dark-mode action backgrounds', () => {
+    const root = 'html[data-theme="apple"].dark'
+    document.documentElement.dataset.theme = 'apple'
+    document.documentElement.classList.add('dark')
+    document.body.innerHTML = '<button class="bg-primary-600 text-white">Continue</button>'
+    const action = document.querySelector('button')!
+
+    const utilityColor = matchingRules(action, selector => selector.includes('.bg-primary-'))
+      .map(({ rule }) => declaration(rule, 'color')?.value)
+      .find(Boolean) ?? '#fff'
+    let sharedColor = '#fff'
+    sharedCss.walkRules('.btn-primary', rule => {
+      sharedColor = declaration(rule, 'color')?.value ?? sharedColor
+    })
+
+    for (const value of [utilityColor, sharedColor]) {
+      const foreground = srgb(resolvePaint(value, root))
+      for (const background of ['--ui-primary', '--ui-primary-strong']) {
+        const fill = srgb(resolvePaint(`var(${background})`, root))
+        expect(contrast(foreground, fill)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it.each([
+    ['light', 'html[data-theme="apple"]:not(.dark)', [181, 214, 220], [203, 224, 233]],
+    ['dark', 'html[data-theme="apple"].dark', [36, 58, 75], [46, 71, 97]],
+  ] as const)('keeps small Apple navigation accent text readable on %s glass', (_mode, root, hoverFill, activeFill) => {
+    // Check against representative composites of the nav and subglass over fluid.
+    for (const [state, fill] of [['.sidebar-link:hover', hoverFill], ['.sidebar-link-active', activeFill]] as const) {
+      const color = declarationsForSelector(`${root} ${state}`, 'color').at(-1) ?? ''
+      expect(contrast(srgb(resolvePaint(color, root)), [...fill])).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('keeps small light placeholder text readable after compositing', () => {
+    const root = 'html[data-theme="apple"]:not(.dark)'
+    const selector = 'html[data-theme="apple"] .input::placeholder'
+    const fill = [220, 234, 232]
+    const paint = srgb(resolvePaint(declarationsForSelector(selector, 'color').at(-1) ?? '', root))
+    const opacity = Number(declarationsForSelector(selector, 'opacity').at(-1) ?? 1)
+    const text = paint.map((channel, index) => channel * opacity + fill[index]! * (1 - opacity))
+    expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each([false, true])('applies primary text utilities without recoloring hover-only links at rest (dark=%s)', (dark) => {
+    document.documentElement.dataset.theme = 'apple'
+    document.documentElement.classList.toggle('dark', dark)
+    document.body.innerHTML = `
+      <a class="text-primary-600">Accent</a>
+      <a class="text-gray-900 hover:text-primary-600 dark:hover:text-primary-400">Brand</a>
+      <a class="dark:text-primary-400">Dark-only accent</a>
+    `
+    const [accent, brand, darkOnly] = document.querySelectorAll('a')
+    const accentColorRules = (element: Element) => matchingRules(element, selector => selector.includes('text-primary-'))
+      .filter(({ rule }) => declaration(rule, 'color'))
+    expect(accentColorRules(accent!)).not.toHaveLength(0)
+    expect(accentColorRules(brand!)).toHaveLength(0)
+    expect(accentColorRules(darkOnly!).length > 0).toBe(dark)
+    const hoveredColor = matchingRules(brand!, selector => selector.endsWith(':hover'), selector => selector.replace(/:hover$/, ''))
+      .some(({ rule }) => declaration(rule, 'color'))
+    expect(hoveredColor).toBe(true)
+  })
+
+  it('normalizes legacy Tailwind primary background and border utilities', () => {
     expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
-    expect(themeCss).toContain('[class*="text-primary-"]')
     expect(themeCss).toContain('.border-primary-200, .border-primary-300')
+  })
+
+  it('suppresses Apple navigation transitions and quick-action movement when reduced motion is requested', () => {
+    document.documentElement.dataset.theme = 'apple'
+    document.body.innerHTML = '<header class="app-header"></header><div class="quick-action"><button>Open</button></div>'
+    const [header, action] = document.querySelectorAll('header, button')
+    const preference = '(prefers-reduced-motion: reduce)'
+    const transitions = matchingRules(header!, () => true, selector => selector, preference)
+    expect(transitions.some(({ rule }) => declaration(rule, 'transition')?.value === 'none')).toBe(true)
+    const hoveredAction = matchingRules(action!, selector => selector.endsWith(':hover'), selector => selector.replace(/:hover$/, ''), preference)
+    expect(hoveredAction.some(({ rule }) => declaration(rule, 'transform')?.value === 'none')).toBe(true)
   })
 })

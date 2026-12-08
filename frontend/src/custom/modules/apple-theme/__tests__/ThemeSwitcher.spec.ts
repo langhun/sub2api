@@ -16,6 +16,29 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('ThemeSwitcher', () => {
+  it('lets a user restore the local-time schedule after choosing a fixed mode', async () => {
+    const wrapper = mount(ThemeSwitcher, { attachTo: document.body })
+    try {
+      const trigger = wrapper.get('button[aria-label="切换主题"]')
+      await trigger.trigger('click')
+      await wrapper.get('[role="group"]').findAll('button').find(button => button.text() === '深色')!.trigger('click')
+      expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+      await trigger.trigger('click')
+      const scheduled = wrapper.get('[role="group"]').findAll('button').find(button => button.text().startsWith('按本地时间'))!
+      scheduled.element.focus()
+      await scheduled.trigger('click')
+
+      expect(localStorage.getItem('theme')).toBe('time')
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem('theme')
+      localStorage.removeItem('theme-mode-version')
+    }
+  })
+
   it('keeps the theme menu open after clicking the trigger', async () => {
     const wrapper = mount(ThemeSwitcher, {
       global: {

@@ -1,24 +1,28 @@
 <template>
-  <div class="relative">
+  <div class="relative min-w-0">
     <!-- Admin: Full version badge with dropdown -->
     <template v-if="isAdmin">
       <button
+        ref="triggerRef"
+        type="button"
         @click="toggleDropdown"
-        class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors"
+        @keydown.esc="closeAndFocus"
+        class="flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors"
         :class="[
           hasUpdate
             ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
             : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
         ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        :aria-expanded="dropdownOpen"
+        :title="[currentVersion && `v${currentVersion}`, t(hasUpdate ? 'version.updateAvailable' : 'version.upToDate')].filter(Boolean).join(' · ')"
       >
-        <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
+        <span v-if="currentVersion" class="truncate font-medium">v{{ currentVersion }}</span>
         <span
           v-else
           class="h-3 w-12 animate-pulse rounded bg-gray-200 font-medium dark:bg-dark-600"
         ></span>
         <!-- Update indicator -->
-        <span v-if="hasUpdate" class="relative flex h-2 w-2">
+        <span v-if="hasUpdate" class="relative flex h-2 w-2 shrink-0">
           <span
             class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"
           ></span>
@@ -27,12 +31,16 @@
       </button>
 
       <!-- Dropdown -->
+      <Teleport to="body">
       <transition name="dropdown">
         <div
           v-if="dropdownOpen"
           ref="dropdownRef"
-          class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
-          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
+          class="fixed z-[65] overflow-y-auto whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+          data-glass-popover
+          tabindex="-1"
+          :style="panelStyle"
+          @keydown.esc="closeAndFocus"
         >
           <!-- Header with refresh button -->
           <div
@@ -628,6 +636,7 @@
           </div>
         </div>
       </transition>
+      </Teleport>
     </template>
 
     <!-- Non-admin: Simple static version text -->
@@ -638,7 +647,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, type CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
@@ -651,6 +660,7 @@ import {
 import { useClipboard } from '@/composables/useClipboard'
 import Icon from '@/components/icons/Icon.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 
 const GITHUB_REPO = 'Wei-Shaw/sub2api'
 // Docker Hub image published by CI (tags carry no "v" prefix, e.g. weishaw/sub2api:0.1.146)
@@ -669,6 +679,8 @@ const isAdmin = computed(() => authStore.isAdmin)
 
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
+const panelStyle = ref<CSSProperties>({})
 
 // Use store's cached version state
 const loading = computed(() => appStore.versionLoading)
@@ -732,12 +744,36 @@ const activeManualCommand = computed(() =>
 // Only show update check for release builds (binary/docker deployment)
 const isReleaseBuild = computed(() => buildType.value === 'release')
 
-function toggleDropdown() {
+function positionPanel() {
+  if (!dropdownOpen.value || !triggerRef.value) return
+  const { clientWidth, clientHeight } = document.documentElement
+  const { left, top, bottom, width, maxHeight } = getFloatingPanelPosition(
+    triggerRef.value.getBoundingClientRect(), clientWidth, clientHeight,
+    { maxWidth: rollbackPanelOpen.value && isReleaseBuild.value ? 320 : 256 },
+  )
+  panelStyle.value = { left: `${left}px`, top: top === null ? undefined : `${top}px`, bottom: bottom === null ? undefined : `${bottom}px`, width: `${width}px`, maxHeight: `${maxHeight}px` }
+}
+
+watch([dropdownOpen, rollbackPanelOpen, isReleaseBuild], positionPanel)
+
+async function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
+  if (dropdownOpen.value) {
+    await nextTick()
+    dropdownRef.value?.focus()
+  }
 }
 
 function closeDropdown() {
   dropdownOpen.value = false
+}
+
+function closeAndFocus(event: KeyboardEvent) {
+  if (!dropdownOpen.value) return
+  event.stopPropagation()
+  event.preventDefault()
+  closeDropdown()
+  triggerRef.value?.focus()
 }
 
 async function refreshVersion(force = true) {
@@ -904,8 +940,7 @@ async function checkServiceAndReload() {
 
 function handleClickOutside(event: MouseEvent) {
   const target = event.target as Node
-  const button = (event.target as Element).closest('button')
-  if (dropdownRef.value && !dropdownRef.value.contains(target) && !button?.contains(target)) {
+  if (dropdownOpen.value && !dropdownRef.value?.contains(target) && !triggerRef.value?.contains(target)) {
     closeDropdown()
   }
 }
@@ -916,17 +951,19 @@ onMounted(() => {
     appStore.fetchVersion(false)
   }
   document.addEventListener('click', handleClickOutside)
+  window.addEventListener('resize', positionPanel)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
+  window.removeEventListener('resize', positionPanel)
 })
 </script>
 
 <style scoped>
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .dropdown-enter-from,

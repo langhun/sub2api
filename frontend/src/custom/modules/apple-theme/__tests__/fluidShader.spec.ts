@@ -213,6 +213,35 @@ describe('fluid shader lifecycle', () => {
     expect(gl.viewport).toHaveBeenLastCalledWith(0, 0, 1200, 600)
   })
 
+  it('caps a large ambient canvas while preserving the visual scale of the shader', () => {
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 3840 })
+    Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 2160 })
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(950_000)
+    expect(canvas.width / canvas.height).toBeCloseTo(16 / 9)
+    expect(gl.uniform1f).toHaveBeenCalledWith('u_pixelRatio', expect.closeTo(canvas.width / 3840, 3))
+  })
+
+  it('does not read canvas layout during steady animation or redraw for unchanged resize events', () => {
+    const width = vi.fn(() => 800)
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, get: width })
+    reducedMotion = false
+    vi.spyOn(performance, 'now').mockReturnValue(0)
+    handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
+    width.mockClear()
+
+    const [id, callback] = [...frames.entries()][0]
+    frames.delete(id)
+    callback(40)
+    expect(gl.drawArrays).toHaveBeenCalledTimes(4)
+    expect(width).not.toHaveBeenCalled()
+
+    window.dispatchEvent(new Event('resize'))
+    resizeCallback?.([], {} as ResizeObserver)
+    expect(gl.drawArrays).toHaveBeenCalledTimes(4)
+  })
+
   it('uses nonzero texture dimensions for a hidden or not yet sized canvas', () => {
     Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 0 })
     Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 0 })

@@ -91,16 +91,16 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 
-html.inverted .dino-page {
+html:is(.dark, .inverted) .dino-page {
   background: #202124;
 }
 
-html.inverted .dino-page .brand,
-html.inverted .dino-page .account-link {
+html:is(.dark, .inverted) .dino-page .brand,
+html:is(.dark, .inverted) .dino-page .account-link {
   color: #f1f3f4;
 }
 
-html.inverted .dino-page .runner-canvas {
+html:is(.dark, .inverted) .dino-page .runner-canvas {
   filter: invert(1);
 }
 

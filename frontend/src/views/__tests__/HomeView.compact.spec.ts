@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
+import { applyGlobalThemeSettings } from '@/custom/modules/apple-theme/useTheme'
 
-const { appStore, authStore, theme } = vi.hoisted(() => ({
+const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
     cachedPublicSettings: {} as Record<string, unknown>,
     siteName: 'Fallback site',
@@ -18,10 +19,6 @@ const { appStore, authStore, theme } = vi.hoisted(() => ({
     user: null as { email?: string } | null,
     checkAuth: vi.fn(),
   },
-  theme: {
-    effectiveMode: { value: 'light' as 'light' | 'dark' },
-    toggleMode: vi.fn(),
-  },
 }))
 
 vi.mock('@/stores', () => ({
@@ -31,10 +28,6 @@ vi.mock('@/stores', () => ({
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => appStore,
-}))
-
-vi.mock('@/custom/modules/apple-theme/useTheme', () => ({
-  useTheme: () => theme,
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => {
@@ -81,9 +74,8 @@ describe('HomeView compact mode', () => {
     authStore.user = null
     authStore.checkAuth.mockClear()
     appStore.fetchPublicSettings.mockClear()
-    theme.toggleMode.mockClear()
-    theme.effectiveMode.value = 'light'
     localStorage.clear()
+    applyGlobalThemeSettings({ default_theme_mode: 'light' })
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
   })
 
@@ -192,11 +184,12 @@ describe('HomeView compact mode', () => {
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
   })
 
-  it('delegates theme changes to the shared theme controller', async () => {
-    const wrapper = mountHome({ compact_home_enabled: true })
-    await wrapper.get('button[title="home.switchToDark"]').trigger('click')
+  it.each([true, false])('exposes scheduled appearance on the home page (compact: %s)', async (compact) => {
+    const wrapper = mountHome({ compact_home_enabled: compact })
+    await wrapper.get('button[aria-label="theme.toggle"]').trigger('click')
+    await wrapper.get('[role="group"]').findAll('button').find(button => button.text().includes('theme.modeTime'))!.trigger('click')
 
-    expect(theme.toggleMode).toHaveBeenCalledOnce()
-    expect(localStorage.getItem('theme')).toBeNull()
+    expect(localStorage.getItem('theme')).toBe('time')
+    wrapper.unmount()
   })
 })

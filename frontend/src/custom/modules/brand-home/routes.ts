@@ -8,6 +8,7 @@ export const brandHomeRoutes: readonly RouteRecordRaw[] = [
     meta: {
       requiresAuth: false,
       title: 'DaiGua',
+      ownsThemeBackground: true,
     },
   },
   {
@@ -17,6 +18,7 @@ export const brandHomeRoutes: readonly RouteRecordRaw[] = [
     meta: {
       requiresAuth: false,
       title: 'DaiGua',
+      ownsThemeBackground: true,
     },
   },
   {

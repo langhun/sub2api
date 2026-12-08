@@ -35,7 +35,7 @@ import {
 import { Line } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { TrendDataPoint } from '@/types'
-import { useTheme } from '@/custom/modules/apple-theme/useTheme'
+import { useChartTokenPalette } from './useChartTokenPalette'
 
 ChartJS.register(
   CategoryScale,
@@ -55,25 +55,17 @@ const props = defineProps<{
   loading?: boolean
 }>()
 
-const { effectiveMode } = useTheme()
-const isDarkMode = computed(() => effectiveMode.value === 'dark')
-
-const chartColors = computed(() => {
-  const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)
-  const read = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
-  const primary = read('--ui-primary', isDarkMode.value ? '#2997ff' : '#0071e3')
-  const aqua = read('--ui-fluid-1', isDarkMode.value ? '#356b78' : '#70a9a4')
-  return {
-    text: read('--ui-muted', isDarkMode.value ? '#b8b8c0' : '#6e6e73'),
-    grid: isDarkMode.value ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
-    surface: read('--ui-surface-strong', isDarkMode.value ? '#22262f' : '#ffffff'),
-    input: primary,
-    output: aqua,
-    cacheCreation: '#f59e0b',
-    cacheRead: '#5b9bd5',
-    cacheHitRate: '#8b5cf6'
-  }
-})
+const chartColors = useChartTokenPalette((dark, read) => ({
+  text: read('--ui-muted', dark ? '#b8b8c0' : '#6e6e73'),
+  title: read('--ui-text', dark ? '#f5f5f7' : '#1d1d1f'),
+  grid: dark ? 'rgba(148, 180, 220, 0.16)' : 'rgba(19, 45, 83, 0.10)',
+  surface: read('--ui-surface-strong', dark ? '#22262f' : '#ffffff'),
+  input: read('--ui-primary', dark ? '#2997ff' : '#0071e3'),
+  output: read('--ui-fluid-1', dark ? '#356b78' : '#70a9a4'),
+  cacheCreation: '#f59e0b',
+  cacheRead: '#5b9bd5',
+  cacheHitRate: '#8b5cf6'
+}))
 
 const chartData = computed(() => {
   if (!props.trendData?.length) return null
@@ -152,7 +144,7 @@ const lineOptions = computed(() => ({
     },
     tooltip: {
       backgroundColor: chartColors.value.surface,
-      titleColor: readChartText('--ui-text', isDarkMode.value ? '#f5f5f7' : '#1d1d1f'),
+      titleColor: chartColors.value.title,
       bodyColor: chartColors.value.text,
       callbacks: {
         label: (context: any) => {
@@ -213,11 +205,6 @@ const lineOptions = computed(() => ({
     }
   }
 }))
-
-function readChartText(name: string, fallback: string) {
-  if (typeof document === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
 
 const formatTokens = (value: number): string => {
   if (value >= 1_000_000_000) {

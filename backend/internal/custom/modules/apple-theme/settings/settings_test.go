@@ -34,6 +34,12 @@ func TestValuesWritesNewAndLegacyCompatibilityKeys(t *testing.T) {
 	require.Equal(t, LegacyThemeGlass, values[KeyLegacyThemeStyle])
 }
 
+func TestValuesRoundTripsFollowSystemMode(t *testing.T) {
+	values, err := Values(Config{Enabled: true, DefaultThemeMode: ModeAuto})
+	require.NoError(t, err)
+	require.Equal(t, ModeAuto, FromValues(values).DefaultThemeMode)
+}
+
 func TestValidateRejectsUnsupportedMode(t *testing.T) {
 	require.ErrorContains(t, Validate(Config{Enabled: true, DefaultThemeMode: "sepia"}), KeyDefaultThemeMode)
 }

@@ -42,8 +42,9 @@
         <!-- Custom date range inputs -->
         <div class="date-picker-custom">
           <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.startDate') }}</label>
+            <label :for="`${fieldId}-start`" class="date-picker-label">{{ t('dates.startDate') }}</label>
             <input
+              :id="`${fieldId}-start`"
               type="date"
               v-model="localStartDate"
               :max="localEndDate || tomorrow()"
@@ -55,8 +56,9 @@
             <Icon name="arrowRight" size="sm" class="text-gray-400" />
           </div>
           <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.endDate') }}</label>
+            <label :for="`${fieldId}-end`" class="date-picker-label">{{ t('dates.endDate') }}</label>
             <input
+              :id="`${fieldId}-end`"
               type="date"
               v-model="localEndDate"
               :min="localStartDate"
@@ -79,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -104,6 +106,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const { t, locale } = useI18n()
+const fieldId = useId()
 
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)

@@ -39,7 +39,7 @@
       </div>
 
       <!-- Default Theme Mode -->
-      <div v-if="form.enable_apple_theme">
+      <div>
         <label for="apple-theme-default-mode" class="input-label">
           {{ t('custom.appleTheme.defaultModeLabel') }}
         </label>

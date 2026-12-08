@@ -11,6 +11,7 @@ vi.mock('@/stores', () => ({
   useAppStore: () => stores.app,
   useAuthStore: () => stores.auth,
 }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 import PixelHomeView from '../PixelHomeView.vue'
 
