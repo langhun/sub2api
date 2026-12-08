@@ -97,9 +97,8 @@ func (m *countingConcurrencyCache) GetUserConcurrency(context.Context, int64) (i
 // stickyMemoryGatewayCache 提供进程内粘性会话绑定，驱动 scheduler 的
 // session-sticky 预占槽位路径（Acquired=true + ReleaseFunc）。
 type stickyMemoryGatewayCache struct {
-	mu         sync.Mutex
-	bindings   map[string]int64
-	bindingKey func(groupID int64, sessionHash string) string
+	mu       sync.Mutex
+	bindings map[string]int64
 }
 
 func newStickyMemoryGatewayCache() *stickyMemoryGatewayCache {

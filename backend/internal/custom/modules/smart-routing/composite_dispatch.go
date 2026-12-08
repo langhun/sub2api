@@ -115,6 +115,13 @@ func (m *Module) GatewayMiddleware(resolver *service.CompositeRouteResolver, sub
 	}
 	return func(c *gin.Context) {
 		if cfg != nil && !cfg.UsesSharedSimpleModePool() {
+			if m.codexWebSocketNeedsHTTP(c) {
+				c.Header("Cache-Control", "no-store")
+				c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{
+					"error": gin.H{"type": "invalid_request_error", "message": "Use HTTP Responses for smart routing with a cross-platform group"},
+				})
+				return
+			}
 			m.selectCompositeGroup(c, admission, cfg.RunMode == config.RunModeSimple)
 		}
 		c.Next()
@@ -146,15 +153,7 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	if !profile.Enabled || profile.Mode != "smart" || !routingProfileUsable(profile) {
 		return
 	}
-	var compositeID int64
-	for _, candidate := range profile.Groups {
-		if candidate.Enabled && candidate.Platform == service.PlatformComposite {
-			if compositeID != 0 {
-				return
-			}
-			compositeID = candidate.GroupID
-		}
-	}
+	compositeID := enabledCompositeGroupID(profile)
 	if compositeID == 0 {
 		return
 	}
@@ -281,6 +280,19 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	if m.metrics != nil {
 		m.metrics.recordDecisionByStrategy(profile.Strategy)
 	}
+}
+
+func enabledCompositeGroupID(profile *Profile) int64 {
+	var groupID int64
+	for _, candidate := range profile.Groups {
+		if candidate.Enabled && candidate.Platform == service.PlatformComposite {
+			if groupID != 0 {
+				return 0
+			}
+			groupID = candidate.GroupID
+		}
+	}
+	return groupID
 }
 
 func compositeDispatchEndpoint(c *gin.Context) string {
