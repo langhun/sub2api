@@ -1304,6 +1304,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				switch eventType {
 				case "response.created", "response.queued", "response.in_progress":
 					upstreamAccepted = true
+				case "response.failed":
+					// Admission failures can carry a response ID. Only an
+					// earlier event can establish acceptance for this failure.
 				default:
 					// An event ID is not a response ID. Accept IDs in
 					// response-specific fields or canonical IDs in legacy envelopes.

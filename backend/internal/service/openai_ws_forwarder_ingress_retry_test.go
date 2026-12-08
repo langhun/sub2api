@@ -525,10 +525,26 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingAcce
 }
 
 func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingRejectedTurnAllowsFailover(t *testing.T) {
-	testOpenAIWSIngressAdmissionFailure(t, []string{
-		`{"type":"codex.rate_limits","id":"evt_limits","rate_limits":{}}`,
-		`{"type":"error","id":"evt_rate_limit","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"slow down"}}`,
-	}, false, true)
+	for _, tt := range []struct {
+		name  string
+		event string
+	}{
+		{
+			name:  "error_with_event_id",
+			event: `{"type":"error","id":"evt_rate_limit","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"slow down"}}`,
+		},
+		{
+			name:  "failed_response_with_response_id",
+			event: `{"type":"response.failed","response":{"id":"resp_rate_limited","error":{"type":"usage_limit_reached","status_code":429,"message":"slow down"}}}`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testOpenAIWSIngressAdmissionFailure(t, []string{
+				`{"type":"codex.rate_limits","id":"evt_limits","rate_limits":{}}`,
+				tt.event,
+			}, false, true)
+		})
+	}
 }
 
 func testOpenAIWSIngressAdmissionFailure(t *testing.T, frames []string, normalClose, wantFailover bool) {
