@@ -128,7 +128,7 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	}
 	key, ok := middleware.GetAPIKeyFromContext(c)
 	if !ok || key == nil || key.User == nil || key.GroupID == nil ||
-		!smartRoutingPrimaryPlatformAllowed(key.Group, endpoint) || key.Group.ClaudeCodeOnly ||
+		!compositeDispatchPrimaryAllowed(key.Group, endpoint) || key.Group.ClaudeCodeOnly ||
 		(endpoint == service.CompositeRouteEndpointMessages && key.Group.Platform == service.PlatformOpenAI && !key.Group.AllowMessagesDispatch) {
 		return
 	}
@@ -307,8 +307,19 @@ func compositeGroupCompatible(primary, candidate *service.Group) bool {
 		primary.SubscriptionType == candidate.SubscriptionType
 }
 
+// Composite dispatch reuses the gateway selected for the candidate before the
+// native scheduler runs. Unlike same-platform retries, it can serve the OpenAI
+// HTTP text endpoints with an Anthropic primary group.
+func compositeDispatchPrimaryAllowed(primary *service.Group, endpoint string) bool {
+	if smartRoutingPrimaryPlatformAllowed(primary, endpoint) {
+		return true
+	}
+	return primary != nil && primary.Platform == service.PlatformAnthropic &&
+		(endpoint == service.CompositeRouteEndpointResponses || endpoint == service.CompositeRouteEndpointChatCompletions)
+}
+
 func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint, thinkingType string) string {
-	if m.composite == nil || !service.IsGroupContextValid(candidate) || !smartRoutingPrimaryPlatformAllowed(primary, endpoint) {
+	if m.composite == nil || !service.IsGroupContextValid(candidate) || !compositeDispatchPrimaryAllowed(primary, endpoint) {
 		return "native composite dispatch unavailable"
 	}
 	if service.NormalizeMaxReasoningEffort(primary.MaxReasoningEffort) != "" || len(primary.ReasoningEffortMappings) > 0 {
