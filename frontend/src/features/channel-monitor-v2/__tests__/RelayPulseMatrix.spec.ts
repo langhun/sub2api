@@ -15,6 +15,7 @@ const i18nT = (key: string, params?: Record<string, unknown>) => {
     'channelMonitorV2ActiveProbes.display.unavailable': '未采样',
     'channelMonitorV2ActiveProbes.display.cacheUnavailable': '—',
     'channelMonitorV2.matrix.scoreLine': '评分 {score}',
+    'channelMonitorV2.matrix.notScored': '暂未评分',
     'channelMonitorV2.metrics.successRateValue': '成功率 {value}',
     'channelMonitorV2.metrics.errorRateValue': '错误率 {value}',
     'channelMonitorV2.metrics.rpmValue': 'RPM {value}',
@@ -23,7 +24,6 @@ const i18nT = (key: string, params?: Record<string, unknown>) => {
     'channelMonitorV2.metrics.ttftValue': '首 Token {value}',
     'channelMonitorV2.metrics.durationValue': '时长 {value}',
     'channelMonitorV2.metrics.cacheRateValue': '缓存率 {value}',
-    'channelMonitorV2.matrix.noTrafficAt': '{time} 无流量',
     'channelMonitorV2.matrix.noTraffic': '无流量',
     'channelMonitorV2.matrix.legendAria': '图例',
     'channelMonitorV2.matrix.bad': '差',
@@ -31,6 +31,7 @@ const i18nT = (key: string, params?: Record<string, unknown>) => {
     'channelMonitorV2.matrix.healthyLegend': '健康',
     'channelMonitorV2.matrix.warningLegend': '警告',
     'channelMonitorV2.matrix.criticalLegend': '异常',
+    'channelMonitorV2.matrix.observedLegend': '成功率 100%，暂未评分',
     'channelMonitorV2.matrix.unknownLegend': '未知',
   }
   const template = map[key] || key
@@ -49,10 +50,12 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 import RelayPulseMatrix from '../RelayPulseMatrix.vue'
 import type { MonitorHealth, MonitorMetric } from '@/api/channelMonitorV2'
+
+enableAutoUnmount(afterEach)
 
 const health: MonitorHealth = {
   overall: 'warning',
@@ -118,7 +121,12 @@ describe('RelayPulseMatrix', () => {
     const cells = wrapper.findAll('.pulse-cell')
     expect(cells).toHaveLength(3)
     // Hover tooltip content (privacy-safe: no absolute request/error counts)
-    const tip = cells[0].text()
+    await cells[0].trigger('mouseenter')
+    expect(cells[0].attributes('title')).toBeUndefined()
+    expect(wrapper.findAll('[role="tooltip"]')).toHaveLength(0)
+    const tips = document.body.querySelectorAll('[role="tooltip"]')
+    expect(tips).toHaveLength(1)
+    const tip = tips[0].textContent ?? ''
     expect(tip).toContain('成功率')
     expect(tip).toContain('90.0%')
     expect(tip).toContain('首 Token')
@@ -140,6 +148,15 @@ describe('RelayPulseMatrix', () => {
     expect(cells[1].classes().some((c) => c.startsWith('health-score'))).toBe(true)
     expect(cells[2].classes()).toContain('health-unknown')
 
+    await cells[0].trigger('mouseleave')
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+    await cells[2].trigger('focus')
+    expect(cells[2].attributes('title')).toBeUndefined()
+    expect(cells[2].attributes('aria-label')).toContain('无流量')
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('无流量')
+    await cells[2].trigger('blur')
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+
     // Summary cells inherit the matrix glass surface. An opaque white block
     // here becomes a visible strip in the Apple theme, especially in dark mode.
     expect(wrapper.find('.dimension-cell').classes()).not.toContain('bg-white')
@@ -148,6 +165,62 @@ describe('RelayPulseMatrix', () => {
     // No click-to-open modal
     await cells[0].trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('distinguishes observed success without a score from unknown data and scored failures', async () => {
+    const unscored: MonitorHealth = {
+      overall: 'unknown',
+      error_rate: 'unknown',
+      ttft: 'unknown',
+      cache: 'unknown',
+      minimum_sample: 50,
+    }
+    // The public endpoint can hide absolute counts and throughput even when a bucket has observations.
+    const observed = { ...metrics(0, 0), rpm: 0, tpm: 0 }
+    const wrapper = mount(RelayPulseMatrix, {
+      props: {
+        rows: [{
+          platform: 'openai',
+          metrics: observed,
+          health: unscored,
+          buckets: [
+            { bucket_start: '2026-08-01T00:00:00Z', metrics: observed, health: unscored },
+            { bucket_start: '2026-08-01T00:01:00Z', metrics: { ...observed, error_rate: 0.5 }, health: unscored },
+            { bucket_start: '2026-08-01T00:02:00Z', metrics: { ...observed, error_rate: 1 }, health: { ...health, score: 0 } },
+          ],
+        }],
+        coverage: {
+          requested_start: '2026-08-01T00:00:00Z',
+          requested_end: '2026-08-01T00:04:00Z',
+          coverage_start: '2026-08-01T00:00:00Z',
+          data_through: '2026-08-01T00:04:00Z',
+          computed_at: '2026-08-01T00:04:00Z',
+          aggregation_lag_seconds: 0,
+          coverage_complete: true,
+          bucket_seconds: 60,
+        },
+        healthMode: 'overall',
+        showThroughput: false,
+      },
+    })
+
+    const cells = wrapper.findAll('.pulse-cell')
+    expect(cells[0].classes()).toContain('health-observed')
+    expect(cells[0].attributes('aria-label')).toContain('暂未评分')
+    expect(cells[0].attributes('aria-label')).toContain('100.0%')
+    expect(cells[0].attributes('aria-label')).not.toContain('RPM')
+    expect(cells[1].classes()).toContain('health-unknown')
+    expect(cells[1].attributes('aria-label')).toContain('错误率 50.0%')
+    expect(cells[2].classes()).toContain('health-score0')
+    expect(cells[3].classes()).toContain('health-unknown')
+    expect(cells[3].attributes('aria-label')).toContain('无流量')
+
+    await wrapper.setProps({ healthMode: 'success' })
+    expect(cells[0].classes()).toContain('health-observed')
+
+    await wrapper.setProps({ healthMode: 'ttft' })
+    expect(cells[0].classes()).toContain('health-unknown')
+    expect(wrapper.text()).not.toContain('成功率 100%，暂未评分')
   })
 })
 
@@ -221,7 +294,7 @@ describe('RelayPulseMatrix cache sampling', () => {
 
     const summaryValues = wrapper.findAll('.summary-value')
     expect(summaryValues.at(-1)?.text()).toBe('—')
-    expect(wrapper.find('.pulse-cell').text()).toContain('缓存率 —')
+    expect(wrapper.find('.pulse-cell').attributes('aria-label')).toContain('缓存率 —')
 
     await wrapper.setProps({ healthMode: 'cache' })
     expect(wrapper.find('.pulse-cell').classes()).toContain('health-unknown')
@@ -256,6 +329,6 @@ describe('RelayPulseMatrix cache sampling', () => {
     })
 
     expect(wrapper.findAll('.summary-value').at(-1)?.text()).toBe('50.0%')
-    expect(wrapper.find('.pulse-cell').text()).toContain('缓存率 50.0%')
+    expect(wrapper.find('.pulse-cell').attributes('aria-label')).toContain('缓存率 50.0%')
   })
 })

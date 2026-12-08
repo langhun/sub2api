@@ -86,38 +86,16 @@
                 v-for="slot in entry.slots"
                 :key="slot.start"
                 class="pulse-cell relative rounded-sm border-0 p-0 outline-offset-1"
-                :class="[
-                  slot.bucket ? cellClass(slot.bucket.health, slot.bucket.metrics.request_count) : 'health-unknown',
-                  slot.bucket ? 'has-data' : 'is-empty',
-                ]"
+                :class="bucketClass(slot.bucket)"
                 tabindex="0"
                 role="img"
-                :title="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
-                :aria-label="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
+                :aria-label="tooltipLines(slot).join('\n')"
                 @mouseenter="showTooltip($event, slot)"
                 @mousemove="moveTooltip($event)"
                 @mouseleave="hideTooltip"
                 @focus="showTooltip($event, slot)"
                 @blur="hideTooltip"
-              >
-                <span class="pulse-tooltip" role="tooltip">
-                  <template v-if="slot.bucket">
-                    <span class="pulse-tooltip-line pulse-tooltip-title">{{ formatBucketRange(slot.start) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.matrix.scoreLine', { score: formatScore(slot.bucket.health) }) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.successRateValue', { value: successRate(slot.bucket.metrics) }) }}</span>
-                    <span class="pulse-tooltip-line">{{ latencyTooltipValue(slot.bucket.metrics) }}</span>
-                    <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.tpsValue', { value: formatTps(slot.bucket.metrics.tpm) }) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.cacheRateValue', { value: formatCacheRate(slot.bucket.metrics) }) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(slot.bucket.metrics.error_rate) }) }}</span>
-                    <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.rpmValue', { value: formatRate(slot.bucket.metrics.rpm) }) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.durationValue', { value: durationPrivacy(slot.bucket.metrics.duration) }) }}</span>
-                  </template>
-                  <template v-else>
-                    <span class="pulse-tooltip-line pulse-tooltip-title">{{ formatBucketRange(slot.start) }}</span>
-                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.matrix.noTraffic') }}</span>
-                  </template>
-                </span>
-              </span>
+              />
             </div>
           </div>
         </div>
@@ -139,6 +117,7 @@
           <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score10"></i>{{ t('channelMonitorV2.matrix.healthyLegend') }}</span>
           <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score6"></i>{{ t('channelMonitorV2.matrix.warningLegend') }}</span>
           <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score2"></i>{{ t('channelMonitorV2.matrix.criticalLegend') }}</span>
+          <span v-if="canShowObservedSuccess" class="inline-flex items-center gap-1.5"><i class="status-dot health-observed"></i>{{ t('channelMonitorV2.matrix.observedLegend') }}</span>
           <span class="inline-flex items-center gap-1.5"><i class="status-dot health-unknown"></i>{{ t('channelMonitorV2.matrix.unknownLegend') }}</span>
         </div>
       </div>
@@ -224,6 +203,7 @@ const floatingTooltip = reactive({
 const scrollRef = ref<HTMLElement | null>(null)
 const zoom = ref<ZoomState>(resetZoom())
 const zoomed = computed(() => isZoomed(zoom.value))
+const canShowObservedSuccess = computed(() => props.healthMode === 'overall' || props.healthMode === 'success')
 
 const allBucketStarts = computed(() => {
   // X-axis always spans the UI-selected range [requested_start, requested_end).
@@ -348,6 +328,16 @@ function cellClass(health: MonitorHealth, requestCount: number): string {
   return healthScoreClass(health, props.healthMode, requestCount)
 }
 
+function bucketClass(bucket?: MonitorMatrixBucket): string {
+  if (!bucket) return 'health-unknown'
+  const classification = cellClass(bucket.health, bucket.metrics.request_count)
+  // A populated bucket can have observations even when the API hides counts and throughput.
+  if (classification === 'health-unknown' && canShowObservedSuccess.value && bucket.metrics.error_rate === 0) {
+    return 'health-observed'
+  }
+  return classification
+}
+
 function rowLabel(row: MonitorMatrixRow): string {
   const parts = [row.platform]
   if (row.group_name || row.group_id) parts.push(row.group_name || `#${row.group_id}`)
@@ -359,31 +349,26 @@ function rowKey(row: MonitorMatrixRow): string {
   return [row.platform, row.group_id || 0, row.model || ''].join(':')
 }
 
-function successRate(metrics: MonitorMetric): string {
+function successRate(metrics: MonitorMetric, hasObservation = false): string {
   // Empty traffic: no request count and no throughput signal.
   // When throughput is hidden for privacy, still show success from error_rate.
   const noCount = metrics.request_count <= 0
   const noTP = (metrics.rpm || 0) <= 0 && (metrics.tpm || 0) <= 0
-  if (noCount && noTP && props.showThroughput) return '-'
+  if (!hasObservation && noCount && noTP && props.showThroughput) return '-'
   return formatMonitorSuccessRateFromError(metrics.error_rate)
 }
 
-function formatScore(health: MonitorHealth): string {
+function tooltipLines({ start, bucket }: AlignedSlot): string[] {
+  const time = formatBucketRange(start)
+  if (!bucket) return [time, t('channelMonitorV2.matrix.noTraffic')]
+  const { health, metrics } = bucket
   const score = healthModeScore(health, props.healthMode)
-  if (score == null) return '—'
-  return `${Math.round(score)}`
-}
-
-function bucketTooltip(bucket: MonitorMatrixBucket): string {
-  return bucketTooltipLines(bucket).join('\n')
-}
-
-function bucketTooltipLines(bucket: MonitorMatrixBucket): string[] {
-  const metrics = bucket.metrics
   const lines = [
-    formatBucketRange(bucket.bucket_start),
-    t('channelMonitorV2.matrix.scoreLine', { score: formatScore(bucket.health) }),
-    t('channelMonitorV2.metrics.successRateValue', { value: successRate(metrics) }),
+    time,
+    score == null
+      ? t('channelMonitorV2.matrix.notScored')
+      : t('channelMonitorV2.matrix.scoreLine', { score: Math.round(score) }),
+    t('channelMonitorV2.metrics.successRateValue', { value: successRate(metrics, true) }),
     latencyTooltipValue(metrics),
   ]
   if (props.showThroughput) {
@@ -399,12 +384,9 @@ function bucketTooltipLines(bucket: MonitorMatrixBucket): string[] {
   lines.push(t('channelMonitorV2.metrics.durationValue', { value: durationPrivacy(metrics.duration) }))
   return lines
 }
-function emptyTooltipLines(start: string): string[] {
-  return [formatBucketRange(start), t('channelMonitorV2.matrix.noTraffic')]
-}
 
 function showTooltip(event: MouseEvent | FocusEvent, slot: AlignedSlot) {
-  floatingTooltip.lines = slot.bucket ? bucketTooltipLines(slot.bucket) : emptyTooltipLines(slot.start)
+  floatingTooltip.lines = tooltipLines(slot)
   floatingTooltip.visible = true
   positionTooltip(event)
 }
@@ -548,7 +530,14 @@ function formatBucketRange(value: string) {
 .health-healthy  { background: #22c55e; }
 .health-warning  { background: #f59e0b; }
 .health-critical { background: #ef4444; }
-.health-unknown  { background: #9ca3af; }
+.health-observed { background: #86efac; }
+.health-unknown {
+  background: rgb(34 197 94 / 0.09);
+  box-shadow: inset 0 0 0 1px rgb(22 163 74 / 0.38);
+}
+:global(.dark) .health-unknown {
+  box-shadow: inset 0 0 0 1px rgb(74 222 128 / 0.38);
+}
 
 .score-legend {
   background: linear-gradient(
@@ -567,76 +556,15 @@ function formatBucketRange(value: string) {
 .pulse-cell {
   position: relative;
   min-width: 0;
-}
-.pulse-cell.has-data {
   cursor: help;
 }
-.pulse-cell.is-empty {
-  opacity: 0.55;
-  cursor: default;
-}
-.pulse-cell.has-data:hover,
-.pulse-cell.has-data:focus-visible {
+.pulse-cell:hover,
+.pulse-cell:focus-visible {
   outline: 2px solid rgb(var(--color-primary-500, 99 102 241) / 0.55);
   outline-offset: 1px;
   z-index: 5;
 }
 
-/* CSS-only hover tooltip — no click modal, no absolute request counts.
-   Native title is also provided so dense/scrolling layouts can always show the
-   full content even when a browser clips transformed children. */
-.pulse-tooltip {
-  pointer-events: none;
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  z-index: 40;
-  min-width: 11.5rem;
-  max-width: 16rem;
-  transform: translateX(-50%) translateY(4px);
-  border-radius: 0.75rem;
-  border: 1px solid rgb(229 231 235);
-  background: rgb(255 255 255);
-  padding: 0.5rem 0.625rem;
-  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
-  white-space: nowrap;
-}
-:global(.dark) .pulse-tooltip {
-  border-color: rgb(55 65 81);
-  background: rgb(17 24 39);
-  color: rgb(229 231 235);
-}
-.pulse-tooltip-line {
-  display: block;
-  font-size: 11px;
-  line-height: 1.45;
-  color: rgb(75 85 99);
-}
-:global(.dark) .pulse-tooltip-line {
-  color: rgb(209 213 219);
-}
-.pulse-tooltip-title {
-  margin-bottom: 0.2rem;
-  font-weight: 600;
-  color: rgb(17 24 39);
-}
-:global(.dark) .pulse-tooltip-title {
-  color: rgb(243 244 246);
-}
-.pulse-cell:hover .pulse-tooltip,
-.pulse-cell:focus-visible .pulse-tooltip {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(0);
-}
-/* Keep semantic/test text in-cell, but render the visible tooltip through body
-   Teleport so it cannot be clipped by the matrix viewport. */
-.pulse-tooltip {
-  display: none;
-}
 .matrix-floating-tooltip {
   pointer-events: none;
   position: fixed;
