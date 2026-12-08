@@ -1,7 +1,10 @@
 <template>
   <main class="dino-page">
     <header class="dino-header">
-      <span class="brand">{{ siteName }}</span>
+      <div class="brand gap-2">
+        <SiteLogo :src="appStore.siteLogo" class="h-8 w-8 shrink-0 rounded-lg object-contain" alt="" />
+        <span>{{ siteName }}</span>
+      </div>
       <router-link class="account-link" :to="isAuthenticated ? dashboardPath : '/login'">
         {{ isAuthenticated ? '控制台' : '登录' }}
       </router-link>
@@ -17,6 +20,7 @@ import { computed } from 'vue'
 import ChromiumDinoRunner from './ChromiumDinoRunner.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { resolveSiteName } from '@/custom/branding'
+import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 
 const authStore = useAuthStore()
 const appStore = useAppStore()

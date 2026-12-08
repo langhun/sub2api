@@ -1,8 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defaultSiteLogo } from '@/custom/branding'
 
 const stores = vi.hoisted(() => ({
-  app: { siteName: 'DaiGua' },
+  app: { siteName: 'DaiGua', siteLogo: '' },
   auth: { isAuthenticated: false, isAdmin: false },
 }))
 
@@ -15,6 +16,7 @@ import PixelHomeView from '../PixelHomeView.vue'
 
 beforeEach(() => {
   stores.app.siteName = 'DaiGua'
+  stores.app.siteLogo = ''
   stores.auth.isAuthenticated = false
   stores.auth.isAdmin = false
 })
@@ -24,6 +26,17 @@ afterEach(() => {
 })
 
 describe('PixelHomeView', () => {
+  it.each([
+    ['', defaultSiteLogo],
+    ['https://example.com/custom.svg', 'https://example.com/custom.svg'],
+    ['javascript:alert(1)', defaultSiteLogo],
+  ])('shares the site logo with the other layouts (%s)', (setting, expected) => {
+    stores.app.siteLogo = setting
+    const wrapper = mount(PixelHomeView)
+    expect(wrapper.get('.av-brand img').attributes('src')).toBe(expected)
+    wrapper.unmount()
+  })
+
   it('页脚随统一当前年份更新，不固化发布年份', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2030-02-01T00:00:00Z'))

@@ -9,7 +9,7 @@
         <div
           class="mb-4 inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl shadow-lg shadow-primary-500/30"
         >
-          <img :src="siteLogo || defaultSiteLogo" alt="Logo" class="h-full w-full object-contain" />
+          <SiteLogo :src="siteLogo" class="h-full w-full object-contain" />
         </div>
         <h1 class="text-gradient mb-2 text-3xl font-bold">
           {{ siteName }}
@@ -41,7 +41,8 @@
 import { computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
-import { defaultSiteLogo, getCopyrightYear, resolveSiteName } from '@/custom/branding'
+import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
+import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 
 const appStore = useAppStore()
 

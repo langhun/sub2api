@@ -5,11 +5,7 @@
     <div class="w-full max-w-2xl">
       <!-- Logo & Title -->
       <div class="mb-8 text-center">
-        <div
-          class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 shadow-lg"
-        >
-          <Icon name="cog" size="xl" class="text-white" />
-        </div>
+        <SiteLogo class="mx-auto mb-4 h-16 w-16 rounded-2xl object-contain shadow-lg" />
         <h1 class="text-3xl font-bold text-gray-900 dark:text-white">{{ t('setup.title') }}</h1>
         <p class="mt-2 text-gray-500 dark:text-dark-400">{{ t('setup.description') }}</p>
       </div>
@@ -499,6 +495,7 @@ import { buildGatewayUrl } from '@/api/client'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
+import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t } = useI18n()

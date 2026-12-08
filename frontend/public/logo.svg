@@ -1,32 +1,71 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">Sub2API</title>
-  <desc id="desc">An interlocking S symbol representing subscription routing into APIs.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title desc">
+  <title id="title">呆瓜 DG 海外 AI 印章深松绿无头像版</title>
+  <desc id="desc">一笔连贯的深松绿 DG 捏取轮廓上叠印杂乱的海外 AI Logo，右侧保留开放缺口。</desc>
   <defs>
-    <linearGradient id="s2a-bg" x1="72" y1="44" x2="442" y2="478" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#142B56"/>
-      <stop offset=".52" stop-color="#0A1A39"/>
-      <stop offset="1" stop-color="#061127"/>
-    </linearGradient>
-    <radialGradient id="s2a-ambient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(168 92) rotate(51) scale(342 382)">
-      <stop stop-color="#3E68B0" stop-opacity=".28"/>
-      <stop offset="1" stop-color="#3E68B0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="s2a-brand" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#79F4BD"/>
-      <stop offset=".48" stop-color="#39D9E7"/>
-      <stop offset="1" stop-color="#3875F6"/>
-    </linearGradient>
-    <filter id="s2a-shadow" x="-25%" y="-25%" width="150%" height="165%" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy=".55" stdDeviation=".65" flood-color="#020817" flood-opacity=".34"/>
-    </filter>
+    <mask id="dg-shape" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+      <rect width="120" height="120" fill="#000"/>
+      <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="18">
+        <path d="M104 46C98 29 81 18 56 18H25V102H56C80 102 100 94 104 81C107 72 101 64 92 63H59"/>
+      </g>
+    </mask>
+    <mask id="stamp-wear" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+      <rect width="120" height="120" fill="#fff"/>
+      <g fill="#000">
+        <circle cx="18" cy="18" r="1.4"/><circle cx="33" cy="11" r="1"/><circle cx="52" cy="21" r="1.2"/>
+        <circle cx="73" cy="13" r="1.5"/><circle cx="96" cy="32" r="1.1"/><circle cx="106" cy="47" r="1.3"/>
+        <circle cx="25" cy="40" r="1.2"/><circle cx="17" cy="61" r="1.6"/><circle cx="28" cy="77" r="1"/>
+        <circle cx="19" cy="96" r="1.3"/><circle cx="43" cy="101" r="1.1"/><circle cx="65" cy="96" r="1.5"/>
+        <circle cx="87" cy="91" r="1.2"/><circle cx="99" cy="78" r="1.1"/><circle cx="76" cy="67" r="1.4"/>
+        <circle cx="59" cy="60" r="1"/><circle cx="89" cy="59" r="1.3"/>
+      </g>
+      <g fill="none" stroke="#000" stroke-linecap="round">
+        <path d="m12 31 11 2" stroke-width="1.2"/><path d="m39 15 13-2" stroke-width="1"/>
+        <path d="m80 24 12 4" stroke-width="1.4"/><path d="m95 41 9 5" stroke-width="1"/>
+        <path d="m15 72 12-3" stroke-width="1.4"/><path d="m24 91 14 3" stroke-width="1.1"/>
+        <path d="m52 101 15-3" stroke-width="1.3"/><path d="m81 88 12-5" stroke-width="1"/>
+        <path d="m56 72 10 2" stroke-width="1.2"/><path d="m73 58 12-2" stroke-width="1.1"/>
+      </g>
+    </mask>
+    <symbol id="openai" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/>
+    </symbol>
+    <symbol id="gemini" viewBox="0 0 24 24"><path fill="currentColor" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"/></symbol>
+    <symbol id="grok" viewBox="0 0 24 24"><path fill="currentColor" d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></symbol>
+    <symbol id="mistral" viewBox="0 0 24 24"><path fill="currentColor" d="M3.428 3.4h3.429v3.428h3.429v3.429h3.429V6.828h3.427V3.4h3.43v13.714H24v3.429H13.714v-3.428h-3.428v-3.429h-3.43v3.428h3.43v3.429H0v-3.429h3.428V3.4zm10.286 13.715h3.428v-3.429h-3.427v3.429z"/></symbol>
+    <symbol id="perplexity" viewBox="0 0 24 24"><path fill="currentColor" d="M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0zm-7.257 9.044v7.319l5.946 5.234V14.44l-5.946-5.397zm-1.099-.08l-5.946 5.398v7.235l5.946-5.234V8.965zm8.136 7.58h1.844V8.349H13.46l6.105 5.54v2.655zm-8.982-8.28H2.59v8.195h1.8v-2.576l6.192-5.62zM5.475 2.476v4.71h5.115l-5.115-4.71zm13.219 0l-5.115 4.71h5.115v-4.71z"/></symbol>
+    <symbol id="meta" viewBox="0 0 24 24"><path fill="currentColor" d="M6.897 4c1.915 0 3.516.932 5.43 3.376l.282-.373c1.452-1.9 2.83-3.003 4.616-3.003 1.273 0 2.469.557 3.491 1.516C22.74 7.48 24 10.81 24 14.397c0 1.501-.28 2.759-.818 3.7-.72 1.261-1.834 1.9-3.318 1.9-1.555 0-2.558-.57-3.391-1.562-.753-.812-1.534-1.976-2.493-3.586l-1.974-3.305-2.109 3.722C7.597 19.156 6.227 20 4.356 20 1.367 20 0 17.738 0 14.468c0-2.73.698-5.393 2.019-7.3C3.25 5.388 4.85 4 6.897 4zm-.033 2.615c-1.083 0-1.962.705-2.591 1.786-1.072 1.625-1.675 3.943-1.675 6.327 0 1.6.49 2.668 1.856 2.668 1.1 0 1.796-.676 3.696-3.641l2.629-4.1C9.11 7.3 8.084 6.616 6.864 6.616zm10.196-.552c-1.305 0-2.42.985-3.559 2.945.37.546.739 1.124 1.109 1.731l2.091 3.449c1.014 1.611 1.604 2.436 2.397 2.867.227.1.457.138.718.138 1.175 0 1.596-.947 1.596-2.77 0-3.023-.895-5.694-2.376-7.217-.67-.683-1.444-1.143-2.27-1.143z"/></symbol>
+    <symbol id="anthropic" viewBox="0 0 24 24"><path fill="currentColor" d="M17.304 3.541h-3.672l6.696 16.918H24L17.304 3.541Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541h-3.84Zm-.371 10.223 2.291-5.945 2.292 5.945H6.325Z"/></symbol>
   </defs>
 
-  <rect x="16" y="16" width="480" height="480" rx="120" fill="url(#s2a-bg)"/>
-  <rect x="16" y="16" width="480" height="480" rx="120" fill="url(#s2a-ambient)"/>
-  <rect x="16.75" y="16.75" width="478.5" height="478.5" rx="119.25" fill="none" stroke="#A5BFFF" stroke-opacity=".16" stroke-width="1.5"/>
+  <rect width="120" height="120" fill="#173F35" mask="url(#dg-shape)"/>
 
-  <g transform="translate(52 52) scale(17)" fill="none" stroke="url(#s2a-brand)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.7" filter="url(#s2a-shadow)">
-    <path d="m19.25 7.65-2.55-3.2a1.33 1.33 0 0 0-1.03-.5H8.58c-.34 0-.67.13-.91.37L4.15 7.65c-.93.88-.6 1.52.65 2.3l9.55 5.97"/>
-    <path d="m4.75 16.35 2.55 3.2c.25.31.63.5 1.03.5h7.09c.34 0 .67-.13.91-.37l3.52-3.33c.93-.88.6-1.52-.65-2.3L9.65 8.08"/>
+  <g mask="url(#dg-shape)">
+    <g color="#F6F7F2" opacity=".72" mask="url(#stamp-wear)">
+      <g transform="translate(12 4) rotate(-14 11 11)"><use href="#openai" width="23" height="23"/></g>
+      <g transform="translate(32 4) rotate(11 10 10)"><use href="#anthropic" width="21" height="21"/></g>
+      <g transform="translate(51 1) rotate(-6 12 12)"><use href="#gemini" width="24" height="24"/></g>
+      <g transform="translate(71 7) rotate(13 10 10)"><use href="#mistral" width="21" height="21"/></g>
+      <g transform="translate(89 20) rotate(-16 11 11)"><use href="#perplexity" width="23" height="23"/></g>
+      <g transform="translate(7 26) rotate(77 12 12)"><use href="#grok" width="24" height="24"/></g>
+      <g transform="translate(7 47) rotate(-18 12 12)"><use href="#meta" width="24" height="24"/></g>
+      <g transform="translate(8 69) rotate(12 11 11)"><use href="#openai" width="23" height="23"/></g>
+      <g transform="translate(10 89) rotate(-11 11 11)"><use href="#mistral" width="22" height="22"/></g>
+      <g transform="translate(30 91) rotate(13 10 10)"><use href="#gemini" width="21" height="21"/></g>
+      <g transform="translate(48 88) rotate(-9 11 11)"><use href="#anthropic" width="23" height="23"/></g>
+      <g transform="translate(68 87) rotate(16 12 12)"><use href="#meta" width="24" height="24"/></g>
+      <g transform="translate(87 75) rotate(-15 12 12)"><use href="#perplexity" width="24" height="24"/></g>
+      <g transform="translate(91 54) rotate(10 11 11)"><use href="#grok" width="22" height="22"/></g>
+      <g transform="translate(48 50) rotate(-12 11 11)"><use href="#openai" width="23" height="23"/></g>
+      <g transform="translate(66 48) rotate(11 10 10)"><use href="#gemini" width="21" height="21"/></g>
+      <g transform="translate(80 53) rotate(-8 10 10)"><use href="#mistral" width="21" height="21"/></g>
+      <g transform="translate(52 66) rotate(14 9 9)"><use href="#anthropic" width="19" height="19"/></g>
+    </g>
+    <g color="#B9F227" opacity=".78" mask="url(#stamp-wear)">
+      <g transform="translate(39 6) rotate(-7 7 7)"><use href="#gemini" width="15" height="15"/></g>
+      <g transform="translate(17 54) rotate(18 8 8)"><use href="#mistral" width="16" height="16"/></g>
+      <g transform="translate(58 54) rotate(9 8 8)"><use href="#openai" width="17" height="17"/></g>
+      <g transform="translate(76 87) rotate(-11 8 8)"><use href="#grok" width="17" height="17"/></g>
+    </g>
   </g>
+
 </svg>

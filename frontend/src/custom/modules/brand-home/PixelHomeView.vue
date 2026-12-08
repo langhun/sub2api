@@ -93,34 +93,14 @@
   }
 
   .av-brand-mark {
-    position: relative;
-    display: grid;
+    display: block;
+    flex-shrink: 0;
     width: 42px;
     height: 42px;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    gap: 3px;
-    padding: 7px;
+    object-fit: contain;
     border: 2px solid var(--av-ink);
     border-radius: 13px;
-    background: var(--av-ink);
     box-shadow: 4px 4px 0 rgba(255, 138, 92, 0.45);
-  }
-
-  .av-brand-mark i {
-    display: block;
-    background: var(--av-teal);
-  }
-
-  .av-brand-mark i:nth-child(2),
-  .av-brand-mark i:nth-child(4),
-  .av-brand-mark i:nth-child(6),
-  .av-brand-mark i:nth-child(8) {
-    background: var(--av-coral);
-  }
-
-  .av-brand-mark i:nth-child(5) {
-    background: #fff;
   }
 
   .av-nav-links,
@@ -1202,7 +1182,6 @@
     .av-brand-mark {
       width: 38px;
       height: 38px;
-      padding: 6px;
     }
 
     .av-nav-links {
@@ -1419,9 +1398,7 @@
   <header class="av-header">
     <nav class="av-shell av-nav" aria-label="主导航">
       <a class="av-brand" href="/" :aria-label="`${siteName} 首页`">
-        <span class="av-brand-mark" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </span>
+        <SiteLogo :src="appStore.siteLogo" class="av-brand-mark" alt="" />
         <span>{{ siteName }}</span>
       </a>
 
@@ -1713,6 +1690,7 @@
 import { computed } from 'vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
+import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
