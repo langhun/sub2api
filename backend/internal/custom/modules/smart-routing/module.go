@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -115,24 +116,20 @@ type stats struct {
 	FallbackSpeedP90Ms   sql.NullInt64
 }
 
-func (m *Module) loadStats(ctx context.Context, groupID int64, model string) stats {
-	if m == nil || m.repo == nil || m.repo.db == nil {
-		return stats{}
+func (m *Module) loadStats(ctx context.Context, groupIDs []int64, model string) map[int64]stats {
+	if m == nil || m.repo == nil || m.repo.db == nil || len(groupIDs) == 0 {
+		return nil
 	}
-	var st stats
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 	endpoint, stream := "", false
 	if state := service.SmartRoutingStateFromContext(ctx); state != nil {
 		endpoint, stream = state.EndpointType, state.Stream
 	}
-	// Keep the realtime and fallback windows in one query. A route with a cold
-	// candidate can otherwise issue two DB round trips per group on every first
-	// request, multiplying latency exactly when the pool is warming up.
-	// A failed scan degrades every candidate to the cold-start baseline; log it
-	// so stats outages don't silently turn routing into pure price ordering.
+	// Use one read and one timeout for both windows across the ranked groups.
+	// Groups without samples are omitted and use the cold-start baseline.
 	startTime := time.Now()
-	if err := m.repo.db.QueryRowContext(ctx, `SELECT
+	rows, err := m.repo.db.QueryContext(ctx, `SELECT group_id,
 		COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '15 minutes'),
 		COUNT(*) FILTER (WHERE success AND created_at>=NOW()-INTERVAL '15 minutes'),
 		COUNT(*) FILTER (WHERE success AND speed_ms>0 AND created_at>=NOW()-INTERVAL '15 minutes'),
@@ -140,35 +137,55 @@ func (m *Module) loadStats(ctx context.Context, groupID int64, model string) sta
 		COALESCE(percentile_cont(0.9) WITHIN GROUP (ORDER BY speed_ms) FILTER (WHERE success AND speed_ms>0 AND created_at>=NOW()-INTERVAL '15 minutes'),0)::bigint,
 		COUNT(*), COUNT(*) FILTER (WHERE success),
 		COUNT(*) FILTER (WHERE success AND speed_ms>0),
-		COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY speed_ms) FILTER (WHERE success AND speed_ms>0),0)::bigint
-		,COALESCE(percentile_cont(0.9) WITHIN GROUP (ORDER BY speed_ms) FILTER (WHERE success AND speed_ms>0),0)::bigint
+		COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY speed_ms) FILTER (WHERE success AND speed_ms>0),0)::bigint,
+		COALESCE(percentile_cont(0.9) WITHIN GROUP (ORDER BY speed_ms) FILTER (WHERE success AND speed_ms>0),0)::bigint
 		FROM (
-			SELECT DISTINCT ON (request_id, group_id) success, speed_ms, created_at
+			SELECT DISTINCT ON (request_id, group_id) group_id, success, speed_ms, created_at
 			FROM custom_route_attempts
-			WHERE group_id=$1 AND requested_model=$2 AND endpoint_type=$3 AND stream=$4
+			WHERE group_id = ANY($1::bigint[]) AND requested_model=$2 AND endpoint_type=$3 AND stream=$4
 			  AND created_at>=NOW()-INTERVAL '1 hour'
 			ORDER BY request_id, group_id, attempt DESC
-		) final_attempts`, groupID, model, endpoint, stream).Scan(
-		&st.Samples, &st.Success, &st.SpeedSamples, &st.SpeedMs, &st.SpeedP90Ms,
-		&st.FallbackSamples, &st.FallbackSuccess, &st.FallbackSpeedSamples,
-		&st.FallbackSpeedMs, &st.FallbackSpeedP90Ms,
-	); err != nil {
-		elapsed := time.Since(startTime)
-		if errors.Is(err, context.DeadlineExceeded) {
-			slog.Warn("smart_routing_stats_timeout", "group_id", groupID, "model", model, "duration_ms", elapsed.Milliseconds())
-			if m.metrics != nil {
-				m.metrics.recordStatsTimeout()
-			}
-		} else {
-			slog.Warn("smart_routing_stats_load_failed", "group_id", groupID, "model", model, "error", err, "duration_ms", elapsed.Milliseconds())
+		) final_attempts GROUP BY group_id`, pq.Array(groupIDs), model, endpoint, stream)
+	if err != nil {
+		m.recordStatsRead(ctx, groupIDs, model, startTime, err)
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	byGroup := make(map[int64]stats, len(groupIDs))
+	for rows.Next() {
+		var groupID int64
+		var st stats
+		if err := rows.Scan(&groupID, &st.Samples, &st.Success, &st.SpeedSamples, &st.SpeedMs, &st.SpeedP90Ms,
+			&st.FallbackSamples, &st.FallbackSuccess, &st.FallbackSpeedSamples, &st.FallbackSpeedMs, &st.FallbackSpeedP90Ms); err != nil {
+			m.recordStatsRead(ctx, groupIDs, model, startTime, err)
+			return nil
 		}
-	} else if elapsed := time.Since(startTime); elapsed > statsSlowThreshold {
-		slog.Warn("smart_routing_stats_slow", "group_id", groupID, "model", model, "duration_ms", elapsed.Milliseconds())
+		byGroup[groupID] = st
+	}
+	err = rows.Err()
+	m.recordStatsRead(ctx, groupIDs, model, startTime, err)
+	if err != nil {
+		return nil // A partial batch must not give earlier rows a scoring advantage.
+	}
+	return byGroup
+}
+
+func (m *Module) recordStatsRead(ctx context.Context, groupIDs []int64, model string, startTime time.Time, err error) {
+	elapsed := time.Since(startTime)
+	switch {
+	case err != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded)):
+		slog.Warn("smart_routing_stats_timeout", "group_ids", groupIDs, "model", model, "duration_ms", elapsed.Milliseconds())
+		if m.metrics != nil {
+			m.metrics.recordStatsTimeout()
+		}
+	case err != nil:
+		slog.Warn("smart_routing_stats_load_failed", "group_ids", groupIDs, "model", model, "error", err, "duration_ms", elapsed.Milliseconds())
+	case elapsed > statsSlowThreshold:
+		slog.Warn("smart_routing_stats_slow", "group_ids", groupIDs, "model", model, "duration_ms", elapsed.Milliseconds())
 		if m.metrics != nil {
 			m.metrics.recordStatsSlowQuery()
 		}
 	}
-	return st
 }
 
 type Repository struct{ db *sql.DB }
@@ -577,14 +594,14 @@ func (m *Module) preview(c *gin.Context) {
 		// request. It is still an estimate and never reserves capacity, but a
 		// cold or incompatible account must not be presented as routable merely
 		// because the preview state was missing SmartRoutingActive.
-		state := &service.SmartRoutingRequestState{EndpointType: endpoint, RequestedModel: req.Model, Stream: req.Stream, SmartRoutingActive: true}
+		var mainID int64
 		if key.GroupID != nil {
-			state.MainGroupID, state.CurrentGroupID = *key.GroupID, *key.GroupID
+			mainID = *key.GroupID
 		}
-		previewCtx = service.WithSmartRoutingState(previewCtx, state)
+		previewCtx = service.WithSmartRoutingState(previewCtx, compositeRankState(key.Group, mainID, endpoint, req.Model, req.Stream))
 	}
 	ranked, err := m.rankWithComposite(previewCtx, key, p, req.Model, nil, func(primary, candidate *service.Group) string {
-		return m.compositeCandidateReason(previewCtx, primary, candidate, req.Model, endpoint)
+		return m.compositeCandidateReason(previewCtx, primary, candidate, req.Model, endpoint, "")
 	})
 	if err != nil {
 		c.JSON(400, gin.H{"detail": err.Error()})
@@ -612,6 +629,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 		state = service.SmartRoutingStateFromContext(ctx)
 	}
 	if state != nil {
+		state.RankedAccountMetrics = nil
 		state.SmartRoutingActive = false
 		if state.ContinuityGroupID > 0 {
 			state.NoRoute = true
@@ -718,7 +736,10 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	if maxSwitches <= 0 {
 		maxSwitches = 2
 	}
-	ranked, err := m.rank(ctx, key, p, model, excluded)
+	ranked := takeInitialRoutingRank(ctx, state, model, excluded)
+	if ranked == nil {
+		ranked, err = m.rank(ctx, key, p, model, excluded)
+	}
 	if err != nil {
 		// The profile is already confirmed active. If current group state,
 		// permissions, or rates cannot be refreshed, the scheduler cannot prove
@@ -740,7 +761,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	}
 	if !hasEligible {
 		state.NoRoute = true
-		m.recordNoRoute(ctx, key, p, model, ranked)
+		m.recordNoRoute(ctx, key, p, clientModel, ranked)
 		return nil, nil
 	}
 	// Preserve account retries in the admitted group until it is explicitly
@@ -819,7 +840,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 				continue
 			}
 			decision := &service.SmartRouteDecision{GroupID: g.GroupID, FallbackDepth: len(state.TriedGroups), Reason: g.Reason}
-			m.recordDecision(ctx, key, p, model, *g, decision)
+			m.recordDecision(ctx, key, p, clientModel, *g, decision)
 			if m.metrics != nil {
 				m.metrics.recordDecisionByStrategy(p.Strategy)
 			}
@@ -831,7 +852,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 		}
 		depth := len(state.TriedGroups)
 		decision := &service.SmartRouteDecision{GroupID: g.GroupID, FallbackDepth: depth, Reason: g.Reason}
-		m.recordDecision(ctx, key, p, model, *g, decision)
+		m.recordDecision(ctx, key, p, clientModel, *g, decision)
 		if m.metrics != nil {
 			m.metrics.recordDecisionByStrategy(p.Strategy)
 		}
@@ -841,7 +862,7 @@ func (m *Module) Resolve(ctx context.Context, key *service.APIKey, model, sessio
 	// beyond the switch budget. There is no next route for this invocation;
 	// fail closed instead of reusing an exhausted primary group.
 	state.NoRoute = true
-	m.recordNoRoute(ctx, key, p, model, ranked)
+	m.recordNoRoute(ctx, key, p, clientModel, ranked)
 	return nil, nil
 }
 
@@ -1085,19 +1106,8 @@ func (m *Module) listEligibleModelAccounts(ctx context.Context, groupID int64, p
 // the scheduler uses weighted selection across the pool. The mean of the
 // fastest half is a robust approximation of the lane the speed policy can
 // actually prefer, while still requiring the same minimum sample gate used by
-// account scheduling. model is the request-level model key used by telemetry,
-// not a group-specific mapped upstream model.
-func (m *Module) accountAwareGroupSpeed(ctx context.Context, groupID int64, model string, accounts []service.Account) (float64, int64) {
-	if m == nil || len(accounts) == 0 || m.repo == nil || m.repo.db == nil {
-		return 0, 0
-	}
-	state := service.SmartRoutingStateFromContext(ctx)
-	if state == nil || strings.TrimSpace(state.EndpointType) == "" {
-		return 0, 0
-	}
-	endpoint, stream := "", false
-	endpoint, stream = state.EndpointType, state.Stream
-	metrics := m.RoutingAccountMetrics(ctx, groupID, model, endpoint, stream)
+// account scheduling.
+func accountAwareGroupSpeed(accounts []service.Account, metrics map[int64]service.SmartRoutingAccountMetric) (float64, int64) {
 	if len(metrics) == 0 {
 		return 0, 0
 	}
@@ -1236,8 +1246,15 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 		return nil, fmt.Errorf("primary group unavailable")
 	}
 	clientModel := model
-	if state := service.SmartRoutingStateFromContext(ctx); state != nil && strings.TrimSpace(state.RequestedModel) != "" {
+	state := service.SmartRoutingStateFromContext(ctx)
+	if state != nil && strings.TrimSpace(state.RequestedModel) != "" {
 		clientModel = strings.TrimSpace(state.RequestedModel)
+	}
+	ordinaryAllowlistModel := clientModel
+	if main.Platform == service.PlatformOpenAI && state != nil && state.EndpointType == service.CompositeRouteEndpointMessages {
+		// Match the native final allowlist check for ordinary OpenAI groups.
+		// The public model remains the telemetry and composite routing key.
+		ordinaryAllowlistModel = service.NormalizeOpenAICompatRequestedModel(clientModel)
 	}
 	allowed := map[int64]bool{}
 	permissionServiceUnavailable := false
@@ -1320,9 +1337,7 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 	candidates := append([]Group{mainCandidate}, p.Groups...)
 	seen := map[int64]bool{}
 	out := make([]Group, 0, len(candidates))
-	rawSpeedByGroup := make(map[int64]float64, len(candidates))
-	speedSamplesByGroup := make(map[int64]int64, len(candidates))
-	rankingSpeedByGroup := make(map[int64]float64, len(candidates))
+	statsGroupIDs := make([]int64, 0, len(candidates))
 	sparseScoringEnabled := main.Platform == service.PlatformOpenAI
 	sawComposite := false
 	for _, g := range candidates {
@@ -1368,7 +1383,11 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 				out = append(out, g)
 				continue
 			}
-			if !full.ModelAllowlist.Allows(clientModel) {
+			allowlistModel := ordinaryAllowlistModel
+			if isComposite {
+				allowlistModel = clientModel
+			}
+			if !full.ModelAllowlist.Allows(allowlistModel) {
 				g.Reason = "model not allowed by group allowlist"
 				out = append(out, g)
 				continue
@@ -1426,7 +1445,39 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 			// collecting metrics so rank and Resolve can consider it.
 			g.Eligible = true
 		}
-		st := m.loadStats(ctx, g.GroupID, model)
+		statsGroupIDs = append(statsGroupIDs, g.GroupID)
+		out = append(out, g)
+	}
+	// Attempts are recorded under the client model even if native dispatch
+	// looked up an upstream alias before calling Resolve.
+	groupStats := m.loadStats(ctx, statsGroupIDs, clientModel)
+	var accountMetrics map[int64]map[int64]service.SmartRoutingAccountMetric
+	if sparseScoringEnabled && accountAwareSpeedEnabled(p) &&
+		state != nil && strings.TrimSpace(state.EndpointType) != "" {
+		accountGroupIDs := make([]int64, 0, len(eligibleByGroup))
+		for _, groupID := range statsGroupIDs {
+			if len(eligibleByGroup[groupID]) > 0 {
+				accountGroupIDs = append(accountGroupIDs, groupID)
+			}
+		}
+		accountMetrics = m.loadAccountMetrics(ctx, accountGroupIDs, clientModel, state.EndpointType, state.Stream)
+		if accountMetrics != nil {
+			for _, groupID := range accountGroupIDs {
+				if _, covered := accountMetrics[groupID]; !covered {
+					accountMetrics[groupID] = nil
+				}
+			}
+			state.RankedAccountMetrics = &service.SmartRoutingRankedAccountMetrics{
+				Model: clientModel, Endpoint: state.EndpointType, Stream: state.Stream, ByGroup: accountMetrics,
+			}
+		}
+	}
+	for i := range out {
+		g := &out[i]
+		if !g.Eligible && g.GroupID != main.ID {
+			continue
+		}
+		st := groupStats[g.GroupID]
 		reliableSamples := st.Samples >= minSamples
 		if !reliableSamples && st.FallbackSamples >= minSamples {
 			st.Samples = st.FallbackSamples
@@ -1459,8 +1510,8 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 		// For OpenAI speed routing, prefer the current healthy upstream lane
 		// when it has enough account-level evidence. The group aggregate remains
 		// the fallback for cold accounts or unavailable telemetry.
-		if main.Platform == service.PlatformOpenAI && accountAwareSpeedEnabled(p) {
-			if upstreamSpeed, upstreamSamples := m.accountAwareGroupSpeed(ctx, g.GroupID, model, eligibleByGroup[g.GroupID]); upstreamSpeed > 0 {
+		if len(accountMetrics) != 0 {
+			if upstreamSpeed, upstreamSamples := accountAwareGroupSpeed(eligibleByGroup[g.GroupID], accountMetrics[g.GroupID]); upstreamSpeed > 0 {
 				g.UpstreamSpeedMs = upstreamSpeed
 				g.UpstreamSpeedSamples = upstreamSamples
 				g.SpeedMs = int64(math.Round(upstreamSpeed))
@@ -1470,25 +1521,17 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 				g.SpeedSamples = upstreamSamples
 			}
 		}
-		if g.Eligible {
-			rawSpeedByGroup[g.GroupID] = effectiveGroupSpeedMs(g)
-			speedSamplesByGroup[g.GroupID] = g.SpeedSamples
-			rankingSpeedByGroup[g.GroupID] = rawSpeedByGroup[g.GroupID]
-		}
-		out = append(out, g)
 	}
+	scoreAndSortGroups(out, p, sparseScoringEnabled)
+	return out, nil
+}
+
+// Score only eligible groups, using their already collected telemetry.
+func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 	eligible := make([]*Group, 0, len(out))
 	for i := range out {
 		if out[i].Eligible {
 			eligible = append(eligible, &out[i])
-		}
-	}
-	if sparseScoringEnabled {
-		for _, g := range eligible {
-			peerPrior := reliablePeerSpeedPrior(g.GroupID, rawSpeedByGroup, speedSamplesByGroup)
-			if g.SpeedSamples < minSamples {
-				rankingSpeedByGroup[g.GroupID] = shrinkSpeedTowardPeerPrior(rawSpeedByGroup[g.GroupID], g.SpeedSamples, peerPrior)
-			}
 		}
 	}
 	if len(eligible) == 0 {
@@ -1496,11 +1539,30 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 		// currently unavailable. Resolve will ignore these entries, but callers
 		// still rely on the persisted order when explaining exclusions.
 		sortRankedGroups(out)
-		return out, nil
+		return
+	}
+	rankingSpeedByGroup := make(map[int64]float64, len(eligible))
+	for _, g := range eligible {
+		rankingSpeedByGroup[g.GroupID] = effectiveGroupSpeedMs(*g)
+	}
+	if sparseScoringEnabled {
+		rawSpeedByGroup := make(map[int64]float64, len(eligible))
+		speedSamplesByGroup := make(map[int64]int64, len(eligible))
+		for _, g := range eligible {
+			rawSpeedByGroup[g.GroupID] = rankingSpeedByGroup[g.GroupID]
+			speedSamplesByGroup[g.GroupID] = g.SpeedSamples
+		}
+		for _, g := range eligible {
+			if g.SpeedSamples < minSamples {
+				peerPrior := reliablePeerSpeedPrior(g.GroupID, rawSpeedByGroup, speedSamplesByGroup)
+				rankingSpeedByGroup[g.GroupID] = shrinkSpeedTowardPeerPrior(rawSpeedByGroup[g.GroupID], g.SpeedSamples, peerPrior)
+			}
+		}
 	}
 	minP, maxP := eligible[0].Price, eligible[0].Price
 	maxS, minS := eligible[0].SuccessRate, eligible[0].SuccessRate
 	minSpeed, maxSpeed := 0.0, 0.0
+	wP, wS, wE := routingWeights(p)
 	for _, g := range eligible {
 		if g.Price < minP {
 			minP = g.Price
@@ -1532,13 +1594,11 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 			successScore = 100 * (g.SuccessRate - minS) / (maxS - minS)
 		}
 		speedScore := relativeSpeedScoreFloat(rankingSpeedByGroup[g.GroupID], minSpeed, maxSpeed)
-		wP, wS, wE := routingWeights(p)
 		g.PriceScore, g.SpeedScore, g.SuccessScore = priceScore, speedScore, successScore
 		g.Score = priceScore*wP/100 + speedScore*wS/100 + successScore*wE/100
 		g.Reason = fmt.Sprintf("score=%.2f price_score=%.2f speed_score=%.2f success_score=%.2f samples=%d speed_samples=%d upstream_speed_ms=%.0f upstream_speed_samples=%d", g.Score, priceScore, speedScore, successScore, g.Samples, g.SpeedSamples, g.UpstreamSpeedMs, g.UpstreamSpeedSamples)
 	}
 	sortRankedGroups(out)
-	return out, nil
 }
 
 func accountAwareSpeedEnabled(p *Profile) bool {

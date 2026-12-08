@@ -97,20 +97,7 @@ func (s *OpenAIGatewayService) ForwardEmbeddings(
 	}
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
-		safeErr := sanitizeUpstreamErrorMessage(err.Error())
-		setOpsUpstreamError(c, 0, safeErr, "")
-		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-			ProxyID:            opsUpstreamProxyID(account),
-			ProxyName:          opsUpstreamProxyName(account),
-			Platform:           account.Platform,
-			AccountID:          account.ID,
-			AccountName:        account.Name,
-			UpstreamStatusCode: 0,
-			Kind:               "request_error",
-			Message:            safeErr,
-		})
-		writeOpenAIEmbeddingsError(c, http.StatusBadGateway, "upstream_error", "Upstream request failed")
-		return nil, fmt.Errorf("upstream request failed: %s", safeErr)
+		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -158,10 +145,25 @@ func (s *OpenAIGatewayService) ForwardEmbeddings(
 
 	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
+		if canReplayCompatibleStream(c) && shouldClassifyOpenAIUpstreamStreamReadError(err, ctx) {
+			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		}
 		if !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
 			writeOpenAIEmbeddingsError(c, http.StatusBadGateway, "api_error", "Failed to read upstream response")
 		}
 		return nil, fmt.Errorf("read upstream body: %w", err)
+	}
+	if gjson.GetBytes(respBody, "error").IsObject() {
+		if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, respBody); failure != nil {
+			return nil, failure
+		}
+		message := extractOpenAISSEErrorMessage(respBody)
+		status := openAIStreamFailedEventSemanticStatus(respBody, message)
+		if status < http.StatusBadRequest {
+			status = http.StatusBadGateway
+		}
+		writeOpenAIEmbeddingsError(c, status, "api_error", firstNonEmpty(sanitizeUpstreamErrorMessage(message), "Upstream request failed"))
+		return nil, errors.New("upstream embeddings response contained an error")
 	}
 
 	writeOpenAIEmbeddingsUpstreamResponse(c, resp, respBody, s.responseHeaderFilter)

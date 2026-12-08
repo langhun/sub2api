@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -327,16 +329,20 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 		flushPending = false
 	}
-	scanner := s.newUpstreamSSEScanner(&flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient})
+	next, stop := s.newCCStreamReader(resp.Body, flushToClient)
+	defer stop()
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
+	holdPreamble := true
+	preambleBytes := 0
 	var terminal openAIRawStreamTerminalState
+	var terminalError string
 
 	writeLine := func(line string) {
 		if clientDisconnected {
 			return
 		}
-		if !clientOutputStarted && !refusalDetector.ShouldReleaseClientOutput() {
+		if !clientOutputStarted && (holdPreamble || !refusalDetector.ShouldReleaseClientOutput()) {
 			pendingLines = append(pendingLines, line)
 			return
 		}
@@ -364,28 +370,67 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
+	var scanErr error
+	for {
+		line, err := next()
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				scanErr = err
+			}
+			break
+		}
 		refusalDetector.ObserveSSELine(line)
+		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
+		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
+			if isCCStreamError(payload) {
+				if !clientOutputStarted {
+					if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); failure != nil {
+						return nil, failure
+					}
+					refusalDetector = nil
+					pendingLines = pendingLines[:0]
+				}
+				terminalError = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", []byte(payload), extractOpenAISSEErrorMessage([]byte(payload)))
+				holdPreamble = false
+				MarkResponseCommitted(c)
+				writeLine(line)
+				// Complete this SSE frame exactly once. It already tells the
+				// client why the stream ended; do not synthesize truncation.
+				writeLine("")
+				flushPending = true
+				break
+			}
 			trimmedPayload := strings.TrimSpace(payload)
 			terminal.ObserveDataLine(trimmedPayload)
+			roleOnly := isRawChatRoleOnlyPayload(trimmedPayload)
+			if holdPreamble && (terminal.Terminated() || !roleOnly) {
+				holdPreamble = false
+			}
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
 					usage = *u
 				}
-				if firstTokenMs == nil && !usageOnlyChunk {
+				if firstTokenMs == nil && !usageOnlyChunk && !roleOnly {
 					elapsed := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &elapsed
 				}
 			}
+		} else if strings.TrimSpace(line) != "" && strings.HasPrefix(strings.TrimSpace(line), "{") {
+			// A few raw upstreams return bare JSON to a streaming request.
+			// Keep the existing pass-through behavior for that response.
+			holdPreamble = false
 		}
-		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
-		line = stripEmptyChatToolCallIdentityFromSSELine(line)
-
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
+		if holdPreamble {
+			if preambleBytes+len(line)+1 <= 64*1024 && len(pendingLines) < 64 {
+				preambleBytes += len(line) + 1
+				pendingLines = append(pendingLines, line)
+			}
+			continue
+		}
 		writeLine(line)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
@@ -411,7 +456,10 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
-	scanErr := scanner.Err()
+	if terminalError != "" {
+		return resultWithUsage(), fmt.Errorf("upstream response failed: %s", terminalError)
+	}
+
 	if scanErr != nil && !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) {
 		logger.L().Warn("openai chat_completions raw: stream read error",
 			zap.Error(scanErr),
@@ -422,8 +470,13 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	// 客户端取消/断开后上游读失败与上游截断不可区分（取消会连带取消上游请求），
 	// 沿用既有语义：按已收到的用量正常收尾计费，不判为上游故障。
 	clientAborted := clientDisconnected ||
+		c.Request.Context().Err() != nil ||
 		errors.Is(scanErr, context.Canceled) ||
 		errors.Is(scanErr, context.DeadlineExceeded)
+
+	if !clientAborted && (errors.Is(scanErr, bufio.ErrTooLong) || errors.Is(scanErr, ErrUpstreamResponseBodyTooLarge)) {
+		return resultWithUsage(), scanErr
+	}
 
 	// 上游在任何终止信号之前结束：连接被 reset（scanErr != nil）或干净 EOF。
 	// 两者都不能再记成功——此前统一返回 nil error，把上游截断伪装成
@@ -441,7 +494,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			zap.Bool("saw_sse_data", terminal.sawDataLine),
 			zap.Bool("client_output_started", clientOutputStarted),
 		)
-		if !clientOutputStarted {
+		if !clientOutputStarted && canReplayCompatibleStream(c) {
 			// 响应头尚未提交：可以透明换号重试，客户端不会看到半截流。
 			return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, cause)
 		}
@@ -475,6 +528,33 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 
 	return resultWithUsage(), nil
+}
+
+// Unknown fields in a delta may be output (for example, a provider's thinking
+// extension). Only role and empty deltas are safe to hold for replay.
+func isRawChatRoleOnlyPayload(payload string) bool {
+	if payload == "" {
+		return true
+	}
+	choices := gjson.Get(payload, "choices")
+	if !choices.IsArray() {
+		return false
+	}
+	for _, choice := range choices.Array() {
+		delta := choice.Get("delta")
+		if !delta.IsObject() || choice.Get("message").Exists() {
+			return false
+		}
+		roleOnly := true
+		delta.ForEach(func(key, value gjson.Result) bool {
+			roleOnly = key.String() == "role" || value.Type == gjson.Null || (value.Type == gjson.String && value.String() == "")
+			return roleOnly
+		})
+		if !roleOnly {
+			return false
+		}
+	}
+	return true
 }
 
 // ensureOpenAIChatStreamUsage 确保 raw Chat Completions 流式请求会让上游返回 usage。
@@ -527,12 +607,9 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 
-	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	respBody, err := s.readCCBufferedBody(c, resp, account, upstreamModel, writeChatCompletionsError)
 	if err != nil {
-		if !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
-			writeChatCompletionsError(c, http.StatusBadGateway, "api_error", "Failed to read upstream response")
-		}
-		return nil, fmt.Errorf("read upstream body: %w", err)
+		return nil, err
 	}
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {

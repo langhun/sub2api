@@ -121,15 +121,25 @@ func IsAntigravityAccountSwitchError(err error) (*AntigravityAccountSwitchError,
 	return nil, false
 }
 
+func antigravityRetryFailoverError(err error) *UpstreamFailoverError {
+	var failover *UpstreamFailoverError
+	if errors.As(err, &failover) {
+		return failover
+	}
+	if switchErr, ok := IsAntigravityAccountSwitchError(err); ok {
+		return switchErr.failoverError()
+	}
+	return nil
+}
+
 // antigravityRetrySwitchToFailover 把二次重试（签名/预算修正等）中收到的账号切换信号
 // 转为 UpstreamFailoverError，让 Handler 切换账号；不是切换信号时返回 nil。
 // 与 Gemini 路径对二次重试切换信号的处理一致。
 func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr error) *UpstreamFailoverError {
-	switchErr, ok := IsAntigravityAccountSwitchError(retryErr)
-	if !ok {
+	failover := antigravityRetryFailoverError(retryErr)
+	if failover == nil {
 		return nil
 	}
-	failover := switchErr.failoverError()
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		ProxyID:            opsUpstreamProxyID(account),
 		ProxyName:          opsUpstreamProxyName(account),

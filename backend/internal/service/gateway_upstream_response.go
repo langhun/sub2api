@@ -957,7 +957,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		if eventName == "error" {
+		if eventName == "error" || gjson.Get(dataLine, "type").String() == "error" {
 			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
 		}
 
@@ -1182,6 +1182,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		resetKeepaliveTimer()
 	}
 
+	var preamble []string
+	preambleBytes := 0
+	holdPreamble := true
 	for {
 		select {
 		case ev, ok := <-events:
@@ -1331,14 +1334,32 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				}
 
 				// usage 与首 token 时间按原事件算一次，还原器可能把这一事件拆成多个块或整段扣住。
+				isPreamble := data == "" || isCompatibleAnthropicPreamble(data)
 				if data != "" {
-					if firstTokenMs == nil && data != "[DONE]" {
+					if firstTokenMs == nil && !isPreamble && data != "[DONE]" {
 						ms := int(time.Since(startTime).Milliseconds())
 						firstTokenMs = &ms
 					}
 					if usagePatch != nil {
 						mergeSSEUsagePatch(usage, usagePatch)
 					}
+				}
+
+				if holdPreamble && isPreamble {
+					for _, block := range outputBlocks {
+						if len(preamble) < 64 && preambleBytes+len(block) <= 64*1024 {
+							preambleBytes += len(block)
+							preamble = append(preamble, block)
+						}
+					}
+					continue
+				}
+				if holdPreamble {
+					holdPreamble = false
+					for _, block := range preamble {
+						writeRestoredBlock(block)
+					}
+					preamble = nil
 				}
 
 				if toolNameRestorer == nil {
@@ -1435,7 +1456,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				continue
 			}
 			keepaliveBlock := "event: ping\ndata: {\"type\": \"ping\"}\n\n"
-			if useNoopDeltaKeepalive && noopDeltaKeepaliveBlockIndex >= 0 {
+			if !holdPreamble && useNoopDeltaKeepalive && noopDeltaKeepaliveBlockIndex >= 0 {
 				if block, ok := buildClaudeCodeNoopDeltaKeepalive(noopDeltaKeepaliveBlockIndex, noopDeltaKeepaliveDeltaType); ok {
 					keepaliveBlock = block
 				}

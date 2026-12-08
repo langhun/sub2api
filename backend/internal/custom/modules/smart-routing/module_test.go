@@ -177,10 +177,7 @@ func TestResolveMarksNoEligiblePoolWithoutRecordingTerminalOutcome(t *testing.T)
 	mock.ExpectQuery("SELECT rg.group_id").WithArgs(keyID).WillReturnRows(sqlmock.NewRows([]string{
 		"group_id", "sort_order", "enabled", "name", "platform",
 	}).AddRow(int64(4), 0, false, "disabled candidate", service.PlatformOpenAI))
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(mainID, "gpt-5", "chat_completions", false).WillReturnRows(
-		sqlmock.NewRows([]string{"samples", "success", "speed_samples", "speed", "speed_p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90"}).
-			AddRow(0, 0, 0, sql.NullInt64{}, sql.NullInt64{}, 0, 0, 0, sql.NullInt64{}, sql.NullInt64{}),
-	)
+	expectGroupStats(mock, []int64{mainID}, "gpt-5", "chat_completions", false).WillReturnRows(groupStatsRows())
 
 	main := &service.Group{
 		ID: mainID, Name: "primary", Platform: service.PlatformOpenAI, RateMultiplier: 1,
@@ -720,27 +717,16 @@ func TestRobustFastLaneSpeedIgnoresSlowTail(t *testing.T) {
 }
 
 func TestAccountAwareGroupSpeedUsesOnlyReliableEligibleAccounts(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("sqlmock.New: %v", err)
+	metrics := map[int64]service.SmartRoutingAccountMetric{
+		11: {SpeedSamples: minSamples, SpeedMs: 100, SpeedP90Ms: 120},
+		12: {SpeedSamples: minSamples, SpeedMs: 200, SpeedP90Ms: 220},
+		13: {SpeedSamples: 1, SpeedMs: 20, SpeedP90Ms: 20},
+		14: {SpeedSamples: minSamples, SpeedMs: 10, SpeedP90Ms: 10}, // Account is ineligible.
 	}
-	defer func() { _ = db.Close() }()
-	m := &Module{repo: NewRepository(db)}
-	state := &service.SmartRoutingRequestState{EndpointType: "responses", Stream: true}
-	ctx := service.WithSmartRoutingState(context.Background(), state)
-	mock.ExpectQuery("SELECT account_id").WithArgs(int64(2), "gpt-5", "responses", true).WillReturnRows(
-		sqlmock.NewRows([]string{"account_id", "recent_samples", "recent_speed_samples", "recent_speed", "recent_speed_p90", "recent_error", "fallback_samples", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90", "fallback_error"}).
-			AddRow(int64(11), int64(minSamples), int64(minSamples), 100.0, 120.0, 0.0, int64(minSamples), int64(minSamples), 100.0, 120.0, 0.0).
-			AddRow(int64(12), int64(minSamples), int64(minSamples), 200.0, 220.0, 0.0, int64(minSamples), int64(minSamples), 200.0, 220.0, 0.0).
-			AddRow(int64(13), int64(1), int64(1), 20.0, 20.0, 0.0, int64(1), int64(1), 20.0, 20.0, 0.0),
-	)
 	accounts := []service.Account{{ID: 11}, {ID: 12}, {ID: 13}}
-	got, samples := m.accountAwareGroupSpeed(ctx, 2, "gpt-5", accounts)
+	got, samples := accountAwareGroupSpeed(accounts, metrics)
 	if got != 108 || samples != minSamples {
 		t.Fatalf("account-aware speed = %v samples=%d, want 108 and %d", got, samples, minSamples)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet SQL expectations: %v", err)
 	}
 }
 
@@ -1585,15 +1571,10 @@ func TestSparseSpeedWithoutReliablePeerIsNeutralForRanking(t *testing.T) {
 			candidateID: {{ID: 2, Status: service.StatusActive, Schedulable: true}},
 		}},
 	}
-	statsRows := func(speed int64) *sqlmock.Rows {
-		speedValue := sql.NullInt64{Int64: speed, Valid: true}
-		return sqlmock.NewRows([]string{
-			"samples", "success", "speed_samples", "speed", "speed_p90",
-			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-		}).AddRow(1, 1, 1, speedValue, speedValue, 1, 1, 1, speedValue, speedValue)
-	}
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(300))
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(100))
+	rows := groupStatsRows()
+	addGroupStatsRow(rows, primaryID, 1, 1, 1, 300)
+	addGroupStatsRow(rows, candidateID, 1, 1, 1, 100)
+	expectGroupStats(mock, []int64{primaryID, candidateID}, "gpt-5", "", false).WillReturnRows(rows)
 
 	profile := &Profile{Strategy: "speed", PriceWeight: 15, SpeedWeight: 70, SuccessWeight: 15, Groups: []Group{{GroupID: candidateID, Enabled: true}}}
 	mainID := primaryID
@@ -1632,14 +1613,7 @@ func TestSparseSuccessSmoothingIsOpenAISpecific(t *testing.T) {
 		openAIID:    {{ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
 		anthropicID: {{ID: 2, Platform: service.PlatformAnthropic, Status: service.StatusActive, Schedulable: true}},
 	}}
-	statsRows := func(speedSamples int64, speed sql.NullInt64) *sqlmock.Rows {
-		return sqlmock.NewRows([]string{
-			"samples", "success", "speed_samples", "speed", "speed_p90",
-			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-		}).AddRow(4, 1, speedSamples, speed, speed, 4, 1, speedSamples, speed, speed)
-	}
-
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(openAIID, "gpt-5", "", false).WillReturnRows(statsRows(0, sql.NullInt64{}))
+	expectGroupStats(mock, []int64{openAIID}, "gpt-5", "", false).WillReturnRows(addGroupStatsRow(groupStatsRows(), openAIID, 4, 1, 0, 0))
 	openAIKeyID := openAIID
 	openAIRanked, err := (&Module{
 		repo:            NewRepository(db),
@@ -1654,7 +1628,7 @@ func TestSparseSuccessSmoothingIsOpenAISpecific(t *testing.T) {
 		t.Fatalf("OpenAI sparse success rate = %#v, want smoothed value between 0.25 and 0.5", openAIRanked)
 	}
 
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(anthropicID, "gpt-5", "messages", false).WillReturnRows(statsRows(1, sql.NullInt64{Int64: 100, Valid: true}))
+	expectGroupStats(mock, []int64{anthropicID}, "gpt-5", "messages", false).WillReturnRows(addGroupStatsRow(groupStatsRows(), anthropicID, 4, 1, 1, 100))
 	anthropicKeyID := anthropicID
 	anthropicRanked, err := (&Module{
 		repo:            NewRepository(db),
@@ -1700,12 +1674,7 @@ func TestReliableOpenAISuccessRateKeepsEstablishedFormula(t *testing.T) {
 			groupID: {{ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
 		}},
 	}
-	statsRows := sqlmock.NewRows([]string{
-		"samples", "success", "speed_samples", "speed", "speed_p90",
-		"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-	}).AddRow(minSamples, minSamples, 0, sql.NullInt64{}, sql.NullInt64{},
-		minSamples, minSamples, 0, sql.NullInt64{}, sql.NullInt64{})
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(groupID, "gpt-5", "", false).WillReturnRows(statsRows)
+	expectGroupStats(mock, []int64{groupID}, "gpt-5", "", false).WillReturnRows(addGroupStatsRow(groupStatsRows(), groupID, minSamples, minSamples, 0, 0))
 
 	keyID := groupID
 	ranked, err := m.rank(context.Background(), &service.APIKey{ID: 45, GroupID: &keyID, Group: group}, &Profile{Strategy: "success", PriceWeight: 15, SpeedWeight: 15, SuccessWeight: 70}, "gpt-5", nil)
@@ -1748,20 +1717,11 @@ func TestRankPopulatesSparseSpeedEvidence(t *testing.T) {
 			peerID:      {{ID: 3, Status: service.StatusActive, Schedulable: true}},
 		}},
 	}
-	statsRows := func(samples, success, speedSamples int64, speed int64) *sqlmock.Rows {
-		var speedValue, p90Value sql.NullInt64
-		if speed > 0 {
-			speedValue = sql.NullInt64{Int64: speed, Valid: true}
-			p90Value = sql.NullInt64{Int64: speed, Valid: true}
-		}
-		return sqlmock.NewRows([]string{
-			"samples", "success", "speed_samples", "speed", "speed_p90",
-			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-		}).AddRow(samples, success, speedSamples, speedValue, p90Value, samples, success, speedSamples, speedValue, p90Value)
-	}
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(20, 20, 20, 300))
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(1, 1, 1, 100))
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(peerID, "gpt-5", "", false).WillReturnRows(statsRows(20, 20, 20, 50))
+	rows := groupStatsRows()
+	addGroupStatsRow(rows, primaryID, 20, 20, 20, 300)
+	addGroupStatsRow(rows, candidateID, 1, 1, 1, 100)
+	addGroupStatsRow(rows, peerID, 20, 20, 20, 50)
+	expectGroupStats(mock, []int64{primaryID, candidateID, peerID}, "gpt-5", "", false).WillReturnRows(rows)
 
 	profile := &Profile{
 		Strategy:      "speed",
@@ -1826,16 +1786,10 @@ func TestRankSparseFastSampleCannotOutrankReliablePeer(t *testing.T) {
 			candidateID: {{ID: 2, Platform: service.PlatformOpenAI, Status: service.StatusActive, Schedulable: true}},
 		}},
 	}
-	statsRows := func(samples, success, speedSamples, speed int64) *sqlmock.Rows {
-		speedValue := sql.NullInt64{Int64: speed, Valid: true}
-		return sqlmock.NewRows([]string{
-			"samples", "success", "speed_samples", "speed", "speed_p90",
-			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-		}).AddRow(samples, success, speedSamples, speedValue, speedValue,
-			samples, success, speedSamples, speedValue, speedValue)
-	}
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, "gpt-5", "", false).WillReturnRows(statsRows(minSamples, minSamples, minSamples, 300))
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, "gpt-5", "", false).WillReturnRows(statsRows(1, 1, 1, 1))
+	rows := groupStatsRows()
+	addGroupStatsRow(rows, primaryID, minSamples, minSamples, minSamples, 300)
+	addGroupStatsRow(rows, candidateID, 1, 1, 1, 1)
+	expectGroupStats(mock, []int64{primaryID, candidateID}, "gpt-5", "", false).WillReturnRows(rows)
 
 	profile := &Profile{Strategy: "custom", PriceWeight: 0, SpeedWeight: 100, SuccessWeight: 0, Groups: []Group{{GroupID: candidateID, Enabled: true}}}
 	keyID := primaryID

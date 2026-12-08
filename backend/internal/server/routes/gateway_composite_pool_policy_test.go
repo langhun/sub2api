@@ -177,6 +177,7 @@ type captureUpstream struct {
 	mu       sync.Mutex
 	captured []poolPolicyCapturedRequest
 	failHost map[string]bool
+	response func(*http.Request, int64) *http.Response
 }
 
 func (u *captureUpstream) capture(req *http.Request, accountID int64) []byte {
@@ -227,20 +228,26 @@ func (u *captureUpstream) respondFor(req *http.Request) *http.Response {
 
 func (u *captureUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
 	u.capture(req, accountID)
+	if u.response != nil {
+		if resp := u.response(req, accountID); resp != nil {
+			return resp, nil
+		}
+	}
 	return u.respondFor(req), nil
 }
 
 func (u *captureUpstream) DoWithTLS(req *http.Request, _ string, accountID int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
-	u.capture(req, accountID)
-	return u.respondFor(req), nil
+	return u.Do(req, "", accountID, 0)
 }
 
 type poolPolicyRouterInput struct {
-	group    *service.Group
-	accounts []service.Account
-	cache    *countingConcurrencyCache
-	upstream *captureUpstream
-	apiKeyID int64
+	group                     *service.Group
+	accounts                  []service.Account
+	cache                     *countingConcurrencyCache
+	gatewayCache              service.GatewayCache
+	upstream                  *captureUpstream
+	apiKeyID                  int64
+	streamDataIntervalTimeout int
 }
 
 const (
@@ -271,6 +278,7 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 	cfg.Gateway.MaxBodySize = 1024 * 1024
 	cfg.Gateway.TextMaxBodySize = 1024 * 1024
 	cfg.Gateway.MaxAccountSwitches = 3
+	cfg.Gateway.StreamDataIntervalTimeout = in.streamDataIntervalTimeout
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 
 	billingService := service.NewBillingService(cfg, nil)
@@ -279,7 +287,7 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 	deferred := &service.DeferredService{}
 
 	genericGateway := service.NewGatewayService(
-		repo, groupRepo, nil, nil, nil, nil, nil, nil, cfg, nil,
+		repo, groupRepo, nil, nil, nil, nil, nil, in.gatewayCache, cfg, nil,
 		concurrencyService, billingService, nil, billingCache, nil,
 		in.upstream, deferred, nil, nil, nil, nil, nil, nil, nil, nil,
 		compositeResolver, nil, nil,

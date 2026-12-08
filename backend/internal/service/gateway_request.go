@@ -366,9 +366,7 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, validate bo
 
 	parsed.MetadataUserID = strings.Clone(fields.metadataUID.String())
 
-	thinkingType := fields.thinkingType.String()
-	parsed.ThinkingEnabled = thinkingType == "enabled" || thinkingType == "adaptive" || thinkingType == "between_tools" ||
-		(protocol == domain.PlatformAnthropic && isClaude55SignedThinkingModel(parsed.Model))
+	parsed.ThinkingEnabled = gatewayRequestThinkingEnabled(parsed.Model, fields.thinkingType.String(), protocol)
 
 	parsed.OutputEffort = strings.Clone(strings.TrimSpace(fields.outputEffort.String()))
 	if protocol == domain.PlatformAnthropic {
@@ -732,6 +730,11 @@ func StripEmptyTextBlocks(body []byte) []byte {
 		return body
 	}
 	return out
+}
+
+func gatewayRequestThinkingEnabled(model, thinkingType, protocol string) bool {
+	return thinkingType == "enabled" || thinkingType == "adaptive" || thinkingType == "between_tools" ||
+		(protocol == domain.PlatformAnthropic && isClaude55SignedThinkingModel(model))
 }
 
 // isClaude55SignedThinkingModel identifies models (including Fable/Mythos 5.2) whose default thinking mode

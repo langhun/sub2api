@@ -1696,6 +1696,8 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 	switch {
 	case strings.Contains(combined, "rate_limit"):
 		return http.StatusTooManyRequests
+	case errType == "overloaded_error":
+		return 529
 	case strings.Contains(errType, "invalid_request"):
 		return http.StatusBadRequest
 	case strings.Contains(combined, "authentication") || strings.Contains(combined, "unauthorized") || strings.Contains(combined, "invalid_api_key"):
@@ -2203,6 +2205,9 @@ func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
 ) *UpstreamFailoverError {
 	if account == nil || IsResponseCommitted(c) {
 		return nil
+	}
+	if resp != nil && s.managesDeepSeekFailover(account) {
+		return s.deepSeekStreamFailover(c, resp, account, firstNonEmpty(canonicalModel...), payload)
 	}
 	shouldFailover := openAIStreamFailedEventShouldFailover(payload, message)
 	if terminalType == "error" {

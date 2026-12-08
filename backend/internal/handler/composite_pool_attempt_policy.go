@@ -335,6 +335,10 @@ func compositePoolAccountDelegatesToOpenAI(account *service.Account) bool {
 	switch account.Platform {
 	case service.PlatformAnthropic, service.PlatformGemini, service.PlatformAntigravity:
 		return false
+	case service.PlatformDeepseek:
+		// Use the same DeepSeek protocol detection and pre-output failover as
+		// a dedicated group, including a native Anthropic endpoint.
+		return true
 	}
 	if account.RequiresOpenAIProtocolChain() {
 		// 按模型分流的聚合平台与无 Anthropic 原生端点的供应商：只有 OpenAI 网关链
@@ -366,14 +370,13 @@ func compositePoolAccountDelegatesResponsesToOpenAI(account *service.Account) bo
 // compositePoolAccountDelegatesChatCompletionsToOpenAI 报告池请求选中的账号在入站
 // /v1/chat/completions 时是否委派 OpenAI 网关 CC 链（OpenAIGatewayService.
 // ForwardAsChatCompletions）转发。入站同族优先（零转换）：OpenAI 兼容族账号交该链，
-// 其中 adaptive 国产账号由该链直转供应商原生 CC 端点（forwardAsChatCompletions 的
-// adaptive 分支，与其在纯 OpenAI 族池中的行为一致）；anthropic-协议 / gemini /
-// antigravity 走既有 generic CC→Anthropic 转换。仅池激活时调用。
+// 其中 adaptive 国产账号由该链直转供应商原生 CC 端点。DeepSeek 的 Anthropic
+// 协议也走该链，以复用原生 Anthropic 转发的首输出前切换。仅池激活时调用。
 func compositePoolAccountDelegatesChatCompletionsToOpenAI(account *service.Account) bool {
 	if account == nil {
 		return false
 	}
-	return account.IsOpenAICompatible() && !account.IsAnthropicProtocol()
+	return account.IsOpenAICompatible() && (!account.IsAnthropicProtocol() || account.Platform == service.PlatformDeepseek)
 }
 
 // adaptOpenAIForwardResultToForwardResult 把委派链（OpenAIGatewayService 转发方法）

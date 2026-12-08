@@ -2235,14 +2235,20 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 			MarkSmartRoutingGroupExhausted(ctx)
 		}
 	}()
+	messagesDispatch := isOpenAIMessagesDispatch(ctx)
 	if state := SmartRoutingStateFromContext(ctx); state != nil {
 		state.RequiredOpenAICapability = requiredCapability
 		state.RequiredOpenAIImageCapability = ""
 		state.RequiredOpenAITransport = requiredTransport
 		state.RequireCompact = requireCompact
+		if messagesDispatch && state.RequestedModel == "" {
+			// Keep the public alias for smart routing telemetry. Admission and
+			// the native account scheduler still get the normalized model.
+			state.RequestedModel = strings.TrimSpace(requestedModel)
+		}
 	}
 	routingModel := requestedModel
-	if isOpenAIMessagesDispatch(ctx) {
+	if messagesDispatch {
 		routingModel = NormalizeOpenAICompatRequestedModel(requestedModel)
 	}
 	groupID = s.resolveSmartRoutingGroup(ctx, groupID, sessionHash, routingModel, excludedIDs)
@@ -2252,7 +2258,6 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	// after smart routing has mutated the request-local API key; otherwise a
 	// candidate group is filtered using the primary group's mapped model.
 	requestedModel = s.selectedMessagesDispatchModel(ctx, requestedModel)
-	messagesDispatch := isOpenAIMessagesDispatch(ctx)
 	if messagesDispatch {
 		ctx = WithOpenAIForwardModel(ctx, requestedModel, requireCompact)
 	} else if publicModel, _ := ctx.Value(openAIPublicSchedulingModelKey{}).(bool); publicModel && !openAICompositePoolActive(ctx) {

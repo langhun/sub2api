@@ -10,6 +10,22 @@ import (
 
 type gatewayTokenRequestPricingAtCtxKey struct{}
 type gatewayTokenRequestBillingGroupCtxKey struct{}
+type smartRoutingRequestPricingAtCtxKey struct{}
+
+// WithSmartRoutingRequestPricingAt carries the ingress pricing instant into
+// either native handler. Each handler still installs its own billing group.
+func WithSmartRoutingRequestPricingAt(ctx context.Context, pricingAt time.Time) context.Context {
+	return context.WithValue(ctx, smartRoutingRequestPricingAtCtxKey{}, pricingAt)
+}
+
+func requestPricingInstant(ctx context.Context) time.Time {
+	if ctx != nil {
+		if at, ok := ctx.Value(smartRoutingRequestPricingAtCtxKey{}).(time.Time); ok && !at.IsZero() {
+			return at
+		}
+	}
+	return timezone.Now()
+}
 
 // WithGatewayTokenRequestPricing marks a shared-gateway request as token billed
 // and freezes the downstream pricing instant for its whole lifetime. Media and
@@ -18,7 +34,7 @@ func WithGatewayTokenRequestPricing(ctx context.Context) (context.Context, time.
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	pricingAt := timezone.Now()
+	pricingAt := requestPricingInstant(ctx)
 	ctx = context.WithValue(ctx, gatewayTokenRequestPricingAtCtxKey{}, pricingAt)
 	// 调度过程中可能因 fallback/composite 路由覆盖 ctxkey.Group；计费 D 仍必须
 	// 使用认证时刻的父分组，和最终 RecordUsage 的计费归属保持一致。

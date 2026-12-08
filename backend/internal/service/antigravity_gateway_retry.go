@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	mathrand "math/rand"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -614,6 +616,12 @@ urlFallbackLoop:
 				err = errors.New("upstream returned nil response")
 			}
 			if err != nil {
+				if ctxErr := p.ctx.Err(); ctxErr != nil {
+					return nil, ctxErr
+				}
+				if errors.Is(err, context.Canceled) {
+					return nil, err
+				}
 				safeErr := sanitizeUpstreamErrorMessage(err.Error())
 				appendOpsUpstreamError(p.c, OpsUpstreamErrorEvent{
 					ProxyID:            opsUpstreamProxyID(p.account),
@@ -640,6 +648,10 @@ urlFallbackLoop:
 				}
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=request_failed retries_exhausted error=%v", p.prefix, err)
 				setOpsUpstreamError(p.c, 0, safeErr, "")
+				// TestConnection also uses this loop, but has no account dispatcher.
+				if p.c != nil && isAntigravityRequestTransportError(err, p.proxyURL != "") {
+					return nil, newAntigravityTransportFailoverError(err)
+				}
 				return nil, fmt.Errorf("upstream request failed after retries: %w", err)
 			}
 
@@ -827,6 +839,48 @@ func isAntigravityConnectionError(err error) bool {
 	// 检查连接错误（DNS 失败、连接拒绝）
 	var opErr *net.OpError
 	return errors.As(err, &opErr)
+}
+
+// HTTPUpstream.Do also returns local validation and transport construction
+// errors. Only classify errors that indicate a failed network attempt.
+func isAntigravityRequestTransportError(err error, usingProxy bool) bool {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) && requestErr.Op == "parse" {
+		return false
+	}
+	if isAntigravityConnectionError(err) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, http.ErrSchemeMismatch) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	var tlsVerifyErr *tls.CertificateVerificationError
+	var tlsRecordErr tls.RecordHeaderError
+	if errors.As(err, &dnsErr) || errors.As(err, &tlsVerifyErr) || errors.As(err, &tlsRecordErr) {
+		return true
+	}
+
+	// net/http reports an unsuccessful proxy CONNECT as a plain reason phrase
+	// inside the round-trip's *url.Error, without an upstream response.
+	if usingProxy && requestErr != nil && requestErr.Err != nil {
+		switch requestErr.Err.Error() {
+		case "Proxy Authentication Required", "Unauthorized", "Forbidden",
+			"Too Many Requests", "Bad Gateway", "Service Unavailable", "Gateway Timeout":
+			return true
+		}
+	}
+	return false
+}
+
+func newAntigravityTransportFailoverError(err error) *UpstreamFailoverError {
+	return &UpstreamFailoverError{
+		StatusCode:        http.StatusBadGateway,
+		Stage:             GatewayFailureStageInference,
+		Scope:             GatewayFailureScopeAccount,
+		Reason:            "upstream_transport_error",
+		NextAccountAction: NextAccountRetry,
+		cause:             err,
+	}
 }
 
 // shouldAntigravityFallbackToNextURL 判断是否应切换到下一个 URL

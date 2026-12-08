@@ -96,6 +96,22 @@ func TestGeminiForwardNative_UpstreamReadErrorWithLiveClientStaysError(t *testin
 	require.Nil(t, result)
 }
 
+func TestGeminiForwardNative_UpstreamReadErrorBeforeContentCanFailOver(t *testing.T) {
+	const path = "/v1beta/models/gemini-3-flash-preview:streamGenerateContent"
+	reqBody := []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
+	for _, prelude := range []string{"", ": ping\n\n", "data: {\"usageMetadata\":{\"promptTokenCount\":10}}\n\n"} {
+		svc, c, rec := newGeminiAbortingStreamService(t, path, reqBody, prelude, false)
+		result, err := svc.ForwardNative(c.Request.Context(), c, geminiVertexAPIKeyTestAccount(""), "gemini-3-flash-preview", "streamGenerateContent", true, reqBody)
+		var failover *UpstreamFailoverError
+		require.ErrorAs(t, err, &failover)
+		require.True(t, failover.ShouldRetryNextAccount())
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.Nil(t, result)
+		require.False(t, c.Writer.Written())
+		require.Empty(t, rec.Body.String())
+	}
+}
+
 func TestGeminiForwardNative_ClientDisconnectBillsOnlyDeliveredImages(t *testing.T) {
 	reqBody := []byte(`{"contents":[{"role":"user","parts":[{"text":"draw a cat"}]}]}`)
 

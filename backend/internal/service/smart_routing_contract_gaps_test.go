@@ -29,6 +29,40 @@ func (r *smartRoutingContractCountingAccountRepo) ListSchedulableByGroupIDAndPla
 	return nil, nil
 }
 
+type smartRoutingMessagesModelCapture struct {
+	publicModel  string
+	routingModel string
+}
+
+func (r *smartRoutingMessagesModelCapture) Resolve(ctx context.Context, _ *APIKey, model, _ string, _ map[int64]struct{}) (*SmartRouteDecision, error) {
+	state := SmartRoutingStateFromContext(ctx)
+	r.publicModel, r.routingModel = state.RequestedModel, model
+	state.SmartRoutingActive = true
+	return nil, nil
+}
+
+func TestOpenAIMessagesSmartRoutingPreservesPublicModel(t *testing.T) {
+	groupID := int64(4101)
+	key := &APIKey{ID: 4102, GroupID: &groupID}
+	state := &SmartRoutingRequestState{MainGroupID: groupID, CurrentGroupID: groupID, EndpointType: "messages"}
+	ctx := WithOpenAIMessagesDispatch(smartRoutingContractTestContext(key, state), true)
+	resolver := &smartRoutingMessagesModelCapture{}
+	svc := &OpenAIGatewayService{
+		smartRoutingResolver: resolver,
+		accountRepo:          &smartRoutingContractCountingAccountRepo{},
+	}
+	// This fixture intentionally has no group adapter; the resolver sees
+	// the model pair before the scheduler fails closed.
+	_, _, err := svc.SelectAccountWithSchedulerForCapability(ctx, &groupID, "", "", "gpt-5.4-high", nil,
+		OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityChatCompletions, false, false, false)
+	if !errors.Is(err, ErrNoAvailableAccounts) {
+		t.Fatalf("expected missing group adapter to stop scheduling, got %v", err)
+	}
+	if resolver.publicModel != "gpt-5.4-high" || resolver.routingModel != "gpt-5.4" {
+		t.Fatalf("resolver models: public %q, routing %q", resolver.publicModel, resolver.routingModel)
+	}
+}
+
 func smartRoutingContractTestContext(key *APIKey, state *SmartRoutingRequestState) context.Context {
 	ctx := WithAPIKeyContext(context.Background(), key)
 	return WithSmartRoutingState(ctx, state)

@@ -144,9 +144,9 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardedBody, upstreamModel)
 
 	if clientStream {
-		return s.handleCCStreamingFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+		return s.handleCCStreamingFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
 	}
-	return s.handleCCBufferedFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+	return s.handleCCBufferedFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
 }
 
 // handleCCBufferedFromNativeAnthropic reads Anthropic SSE events, assembles the
@@ -154,6 +154,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -189,6 +190,9 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 	}
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
+		if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, errAnthropicNativeStreamIdle); retry != nil {
+			return nil, retry
+		}
 		logger.L().Warn("openai cc via native anthropic buffered: data interval timeout",
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
@@ -209,22 +213,26 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 		}
 		// SSE 规范允许 `event:xxx`（冒号后无空格）：Kimi 等 Anthropic 兼容上游
 		// 返回紧凑格式，严格匹配 "event: " 会丢弃全部事件（#4653 同根因）。
-		if _, ok := extractOpenAISSEEventLine(line); !ok {
-			continue
-		}
-
-		dataLine, rerr := pump.next()
-		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
-				return onIdle()
+		dataLine := line
+		if _, ok := extractOpenAISSEEventLine(line); ok {
+			dataLine, rerr = pump.next()
+			if rerr != nil {
+				if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+					return onIdle()
+				}
+				logReadErr(rerr)
+				streamStatus.readErr = rerr
+				break
 			}
-			logReadErr(rerr)
-			streamStatus.readErr = rerr
-			break
 		}
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue
+		}
+		if isCCStreamError(payload) {
+			if retry := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); retry != nil {
+				return nil, retry
+			}
 		}
 
 		var event apicompat.AnthropicStreamEvent
@@ -267,6 +275,9 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 		}
 	}
 
+	if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, streamStatus.readErr); retry != nil {
+		return nil, retry
+	}
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		writeChatCompletionsError(c, http.StatusBadGateway, "server_error", failure.message)
@@ -318,6 +329,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -326,14 +338,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-	}
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
+	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	anthState := apicompat.NewAnthropicEventToResponsesState()
 	anthState.Model = originalModel
@@ -391,6 +396,11 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
 		if !clientDisconnected {
+			if failure := s.compatibleEarlyStreamReadFailure(c, resp, account, upstreamModel, errAnthropicNativeStreamIdle); failure != nil {
+				return nil, failure
+			}
+		}
+		if !clientDisconnected {
 			logger.L().Warn("openai cc via native anthropic stream: data interval timeout",
 				zap.String("request_id", requestID),
 				zap.Duration("interval", streamInterval),
@@ -408,6 +418,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			return false
 		}
 		out := reverseToolNamesIfPresentString(c, sse)
+		writeStreamHeaders()
 		if _, err := fmt.Fprint(c.Writer, out); err != nil {
 			clientDisconnected = true
 			return false
@@ -454,6 +465,8 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 		return false
 	}
 
+	holdPreamble := true
+	var preamble compatibleAnthropicPreambleBuffer
 	for {
 		line, rerr := pump.next()
 		if rerr != nil {
@@ -464,23 +477,26 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
-		if _, ok := extractOpenAISSEEventLine(line); !ok {
-			continue
-		}
-
-		dataLine, rerr := pump.next()
-		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
-				return onIdle()
+		dataLine := line
+		if _, ok := extractOpenAISSEEventLine(line); ok {
+			dataLine, rerr = pump.next()
+			if rerr != nil {
+				if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+					return onIdle()
+				}
+				logReadErr(rerr)
+				streamStatus.readErr = rerr
+				break
 			}
-			// EOF / 读错误：事件行后流终止，进入 finalize。
-			logReadErr(rerr)
-			streamStatus.readErr = rerr
-			break
 		}
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue
+		}
+		if isCCStreamError(payload) {
+			if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); failure != nil {
+				return nil, failure
+			}
 		}
 
 		var event apicompat.AnthropicStreamEvent
@@ -492,6 +508,17 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 		if streamStatus.upstreamErrType != "" {
 			break
 		}
+		if holdPreamble {
+			if preamble.hold(payload, &event) {
+				continue
+			}
+			for _, pending := range preamble.events {
+				ccState.IncludeUsage = ccState.IncludeUsage || pending.Message != nil
+				processAnthropicEvent(pending)
+			}
+			preamble.events = nil
+			holdPreamble = false
+		}
 
 		// Forward received usage regardless of the client stream_options.
 		// The intermediate Responses converter synthesizes usage even when absent.
@@ -502,9 +529,15 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 		}
 	}
 
+	if !clientDisconnected {
+		if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, streamStatus.readErr); retry != nil {
+			return nil, retry
+		}
+	}
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		if !clientDisconnected {
+			writeStreamHeaders()
 			writeAnthropicCompatCCStreamFailure(c, failure)
 		}
 		return resultWithUsage(), failure.err

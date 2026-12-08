@@ -202,7 +202,11 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 			},
 			{
 				name: "profit gate bound to the failed account", bound: 9401, failover: true, profitGate: true,
-				wantSeen: []int64{9401, 9499}, wantWrites: 0, checkFinal: true, wantFinal: 9401, wantSecondLookup: 9401,
+				wantSeen: []int64{9401, 9499}, wantWrites: 1, checkFinal: true, wantFinal: 9499, wantSecondLookup: 9499,
+			},
+			{
+				name: "ordinary group bound to the failed account", bound: 9401, failover: true,
+				wantSeen: []int64{9401, 9499}, wantWrites: 1, checkFinal: true, wantFinal: 9499, wantSecondLookup: 9499,
 			},
 			{
 				// Another request rebinds to a third account while the failover
@@ -213,12 +217,9 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				during: func(c *stickyWritebackCache) { c.accountID = 9455 },
 			},
 			{
-				// Without a profit gate the scheduler binds before every forward,
-				// so a failed account found in the key was bound by another request
-				// and is kept.
-				name: "rebound to the failed account during failover", failover: true, rebindOnServe: true,
-				wantSeen: []int64{9401, 9499}, checkFinal: true, wantFinal: 9401,
-				during: func(c *stickyWritebackCache) { c.accountID = 9401 },
+				name: "ordinary group rebound to a different account during failover", failover: true, rebindOnServe: true,
+				wantSeen: []int64{9401, 9499}, checkFinal: true, wantFinal: 9455,
+				during: func(c *stickyWritebackCache) { c.accountID = 9455 },
 			},
 		} {
 			t.Run(name+"/"+tt.name, func(t *testing.T) {

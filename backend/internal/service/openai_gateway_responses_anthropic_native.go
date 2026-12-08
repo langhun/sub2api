@@ -142,9 +142,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 	}
 
 	if clientStream {
-		return s.handleResponsesStreamingFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
+		return s.handleResponsesStreamingFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
 	}
-	return s.handleResponsesBufferedFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
+	return s.handleResponsesBufferedFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
 }
 
 // handleResponsesBufferedFromNativeAnthropic reads Anthropic SSE events, assembles
@@ -152,6 +152,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -188,6 +189,9 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	}
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
+		if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, errAnthropicNativeStreamIdle); retry != nil {
+			return nil, retry
+		}
 		logger.L().Warn("openai responses via native anthropic buffered: data interval timeout",
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
@@ -207,22 +211,26 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 			break
 		}
 		// SSE 规范允许 `event:xxx`（冒号后无空格）：Kimi 等上游返回紧凑格式。
-		if _, ok := extractOpenAISSEEventLine(line); !ok {
-			continue
-		}
-
-		dataLine, rerr := pump.next()
-		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
-				return onIdle()
+		dataLine := line
+		if _, ok := extractOpenAISSEEventLine(line); ok {
+			dataLine, rerr = pump.next()
+			if rerr != nil {
+				if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+					return onIdle()
+				}
+				logReadErr(rerr)
+				streamStatus.readErr = rerr
+				break
 			}
-			logReadErr(rerr)
-			streamStatus.readErr = rerr
-			break
 		}
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue
+		}
+		if isCCStreamError(payload) {
+			if retry := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); retry != nil {
+				return nil, retry
+			}
 		}
 
 		var event apicompat.AnthropicStreamEvent
@@ -267,6 +275,9 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 		}
 	}
 
+	if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, streamStatus.readErr); retry != nil {
+		return nil, retry
+	}
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		writeResponsesError(c, http.StatusBadGateway, "server_error", failure.message)
@@ -325,6 +336,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -334,14 +346,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-	}
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
+	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	state := apicompat.NewAnthropicEventToResponsesState()
 	state.Model = originalModel
@@ -396,6 +401,11 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	}
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
+		if !clientDisconnected {
+			if failure := s.compatibleEarlyStreamReadFailure(c, resp, account, upstreamModel, errAnthropicNativeStreamIdle); failure != nil {
+				return nil, failure
+			}
+		}
 		logger.L().Warn("openai responses via native anthropic stream: data interval timeout",
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
@@ -443,6 +453,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			}
 			for _, restored := range payloads {
 				eventType := gjson.GetBytes(restored, "type").String()
+				writeStreamHeaders()
 				if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", eventType, restored); err != nil {
 					clientDisconnected = true
 					return
@@ -454,6 +465,8 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		}
 	}
 
+	holdPreamble := true
+	var preamble compatibleAnthropicPreambleBuffer
 	for {
 		line, rerr := pump.next()
 		if rerr != nil {
@@ -464,22 +477,26 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
-		if _, ok := extractOpenAISSEEventLine(line); !ok {
-			continue
-		}
-
-		dataLine, rerr := pump.next()
-		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
-				return onIdle()
+		dataLine := line
+		if _, ok := extractOpenAISSEEventLine(line); ok {
+			dataLine, rerr = pump.next()
+			if rerr != nil {
+				if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+					return onIdle()
+				}
+				logReadErr(rerr)
+				streamStatus.readErr = rerr
+				break
 			}
-			logReadErr(rerr)
-			streamStatus.readErr = rerr
-			break
 		}
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue
+		}
+		if isCCStreamError(payload) {
+			if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); failure != nil {
+				return nil, failure
+			}
 		}
 
 		var event apicompat.AnthropicStreamEvent
@@ -491,13 +508,29 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		if streamStatus.upstreamErrType != "" {
 			break
 		}
+		if holdPreamble {
+			if preamble.hold(payload, &event) {
+				continue
+			}
+			for _, pending := range preamble.events {
+				processAnthropicEvent(pending)
+			}
+			preamble.events = nil
+			holdPreamble = false
+		}
 
 		processAnthropicEvent(&event)
 	}
 
+	if !clientDisconnected {
+		if retry := s.compatibleAnthropicReadFailure(c, resp, account, upstreamModel, streamStatus, streamStatus.readErr); retry != nil {
+			return nil, retry
+		}
+	}
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
 		if !clientDisconnected {
+			writeStreamHeaders()
 			writeAnthropicCompatResponsesStreamFailure(c, state, clientToolRestorer, failure)
 		}
 		return resultWithUsage(), failure.err
@@ -524,6 +557,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			}
 			for _, restored := range payloads {
 				eventType := gjson.GetBytes(restored, "type").String()
+				writeStreamHeaders()
 				if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", eventType, restored); err != nil {
 					clientDisconnected = true
 					break

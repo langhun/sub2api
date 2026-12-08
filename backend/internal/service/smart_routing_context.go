@@ -166,12 +166,13 @@ type SmartRoutingRequestState struct {
 	// RetryAccountID pins only the next pool-mode retry to the same upstream
 	// website. It is request-local and cleared as soon as that website is
 	// selected; it is not session stickiness.
-	RetryAccountID      int64
-	Observer            SmartRoutingAttemptObserver
-	ContinuityGroupID   int64
-	ContinuityAccountID int64
-	ProbeToken          string
-	AccountMetrics      map[int64]SmartRoutingAccountMetric
+	RetryAccountID       int64
+	Observer             SmartRoutingAttemptObserver
+	ContinuityGroupID    int64
+	ContinuityAccountID  int64
+	ProbeToken           string
+	AccountMetrics       map[int64]SmartRoutingAccountMetric
+	RankedAccountMetrics *SmartRoutingRankedAccountMetrics
 	// PrimaryGroupSnapshot is captured before the request-local API key is
 	// mutated to a candidate. It lets failover restore a coherent Group
 	// pointer even when the primary group repository is temporarily unable to
@@ -975,7 +976,7 @@ func TrySmartRoutingGroupFailover(ctx context.Context, failoverErr *UpstreamFail
 	if outputStarted || ctx == nil || ctx.Err() != nil {
 		return false
 	}
-	if failoverErr != nil && !failoverErr.ShouldRetryNextAccount() {
+	if failoverErr != nil && (!failoverErr.ShouldRetryNextAccount() || failoverErr.Reason == DeepSeekAmbiguousBadRequestReason) {
 		return false
 	}
 	state := SmartRoutingStateFromContext(ctx)
@@ -1066,5 +1067,5 @@ func SmartRoutingPricingAtFromContext(ctx context.Context) time.Time {
 	if pricingAt := OpenAIPricingAtFromContext(ctx); !pricingAt.IsZero() {
 		return pricingAt
 	}
-	return time.Now()
+	return requestPricingInstant(ctx)
 }

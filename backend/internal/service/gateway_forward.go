@@ -1215,12 +1215,14 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	semanticStatus := http.StatusForbidden
 	if !outputStarted && gjson.GetBytes(body, "error.type").String() == "overloaded_error" {
 		semanticStatus = 529
-		syntheticResp := &http.Response{
-			StatusCode: semanticStatus,
-			Header:     resp.Header.Clone(),
-			Body:       io.NopCloser(bytes.NewReader(body)),
+		if s.rateLimitService != nil {
+			syntheticResp := &http.Response{
+				StatusCode: semanticStatus,
+				Header:     resp.Header.Clone(),
+				Body:       io.NopCloser(bytes.NewReader(body)),
+			}
+			s.handleFailoverSideEffects(ctx, syntheticResp, account, model)
 		}
-		s.handleFailoverSideEffects(ctx, syntheticResp, account, model)
 	}
 
 	upstreamMsg := sanitizeUpstreamErrorMessage(

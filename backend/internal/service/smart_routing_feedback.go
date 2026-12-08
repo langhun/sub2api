@@ -63,6 +63,16 @@ type SmartRoutingAccountMetricProvider interface {
 	RoutingAccountMetrics(context.Context, int64, string, string, bool) map[int64]SmartRoutingAccountMetric
 }
 
+// SmartRoutingRankedAccountMetrics hands a completed rank's account metrics
+// to the immediately following scheduler selection.
+type SmartRoutingRankedAccountMetrics struct {
+	Model    string
+	Endpoint string
+	Stream   bool
+	// A present key with no metrics means the query succeeded but had no observations.
+	ByGroup map[int64]map[int64]SmartRoutingAccountMetric
+}
+
 // SmartRoutingAccountAdmission is implemented by the Overlay. A recovery lease
 // belongs to one account, never to an entire group of otherwise healthy peers.
 type SmartRoutingAccountAdmission interface {
@@ -116,8 +126,19 @@ func BeginSmartRoutingAttempt(ctx context.Context, accountID int64) (func(), err
 
 func LoadSmartRoutingAccountMetrics(ctx context.Context, resolver SmartRoutingResolver, groupID *int64) {
 	s := SmartRoutingStateFromContext(ctx)
-	if s == nil || !s.SmartRoutingActive || s.NoRoute || groupID == nil {
+	if s == nil {
 		return
+	}
+	ranked := s.RankedAccountMetrics
+	s.RankedAccountMetrics = nil
+	if !s.SmartRoutingActive || s.NoRoute || groupID == nil {
+		return
+	}
+	if ranked != nil && ranked.Model == s.RequestedModel && ranked.Endpoint == s.EndpointType && ranked.Stream == s.Stream {
+		if metrics, covered := ranked.ByGroup[*groupID]; covered {
+			s.AccountMetrics = metrics
+			return
+		}
 	}
 	if provider, ok := resolver.(SmartRoutingAccountMetricProvider); ok {
 		s.AccountMetrics = provider.RoutingAccountMetrics(ctx, *groupID, s.RequestedModel, s.EndpointType, s.Stream)

@@ -3,8 +3,8 @@ package smartrouting
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
@@ -16,6 +16,87 @@ import (
 )
 
 type requestProfileKey struct{}
+
+type initialRoutingRankKey struct{}
+
+// The ingress snapshot can age while the native handler waits for a user slot.
+const initialRoutingRankMaxAge = time.Second
+
+type initialRoutingRank struct {
+	state            *service.SmartRoutingRequestState
+	groups           []Group
+	claudeCodeClient bool
+	rankedAt         time.Time
+}
+
+// takeInitialRoutingRank is only for the first native scheduler call after
+// ingress. Refresh an expired or empty ordinary pool before returning NoRoute.
+func takeInitialRoutingRank(ctx context.Context, state *service.SmartRoutingRequestState, model string, excluded map[int64]struct{}) []Group {
+	initial, _ := ctx.Value(initialRoutingRankKey{}).(*initialRoutingRank)
+	if initial == nil || len(initial.groups) == 0 {
+		return nil
+	}
+	groups, basis := initial.groups, initial.state
+	initial.groups, initial.state = nil, nil
+	if time.Since(initial.rankedAt) >= initialRoutingRankMaxAge || !groups[0].Eligible {
+		return nil
+	}
+	nativeModel := basis.RequestedModel
+	if basis.EndpointType == service.CompositeRouteEndpointMessages && basis.RequiredOpenAICapability == service.OpenAIEndpointCapabilityChatCompletions {
+		nativeModel = service.NormalizeOpenAICompatRequestedModel(nativeModel)
+	}
+	if state.MainGroupID != basis.MainGroupID || state.CurrentGroupID != basis.CurrentGroupID ||
+		state.EndpointType != basis.EndpointType || state.Stream != basis.Stream ||
+		service.IsClaudeCodeClient(ctx) != initial.claudeCodeClient ||
+		state.RequestedModel != basis.RequestedModel || model != nativeModel ||
+		state.RequiredOpenAICapability != basis.RequiredOpenAICapability ||
+		state.RequiredOpenAITransport != basis.RequiredOpenAITransport ||
+		state.RequiredOpenAIImageCapability != "" || state.RequireCompact || state.ImageGenerationIntent ||
+		state.ContinuityLocked || state.ContinuityGroupID > 0 ||
+		state.Attempt != 0 || state.TotalAttempts != 0 || state.CapacityRetries != 0 ||
+		len(excluded) != 0 || len(state.ExhaustedGroups) != 0 || len(state.TriedGroups) != 0 ||
+		len(state.FailedAccountGroups) != 0 || len(state.BillingRejectedGroups) != 0 || len(state.PermissionRejectedGroups) != 0 {
+		return nil
+	}
+	state.RankedAccountMetrics = basis.RankedAccountMetrics
+	// Carry forward recent health exclusions only when reusing the snapshot.
+	for accountID, groupIDs := range basis.FailedAccountGroups {
+		for groupID := range groupIDs {
+			service.MarkSmartRoutingAccountFailed(ctx, accountID, groupID)
+		}
+	}
+	return groups
+}
+
+func rankNativeFallback(ranked []Group, profile *Profile, sparseScoringEnabled bool, rejection string) {
+	for i := range ranked {
+		if ranked[i].Platform != service.PlatformComposite || !ranked[i].Eligible {
+			continue
+		}
+		ranked[i].Eligible = false
+		if rejection != "" {
+			ranked[i].Reason = rejection
+			scoreAndSortGroups(ranked, profile, sparseScoringEnabled)
+		} else {
+			ranked[i].Reason = "composite candidate is only selectable before native dispatch"
+			sortRankedGroups(ranked)
+		}
+		return
+	}
+}
+
+func compositeRankState(group *service.Group, groupID int64, endpoint, model string, stream bool) *service.SmartRoutingRequestState {
+	state := &service.SmartRoutingRequestState{
+		MainGroupID: groupID, CurrentGroupID: groupID,
+		EndpointType: endpoint, RequestedModel: model, Stream: stream, SmartRoutingActive: true,
+	}
+	if group != nil && group.Platform == service.PlatformOpenAI {
+		// All admitted requests are ordinary HTTP text. Compaction and image
+		// requests have different capability checks and stay in the native path.
+		state.RequiredOpenAICapability = service.OpenAIEndpointCapabilityChatCompletions
+	}
+	return state
+}
 
 func (m *Module) requestProfile(ctx context.Context, keyID int64) (*Profile, error) {
 	if profile, ok := ctx.Value(requestProfileKey{}).(*Profile); ok && profile.APIKeyID == keyID {
@@ -116,12 +197,16 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	}
 
 	stream := gjson.GetBytes(body, "stream").Bool()
-	rankState := &service.SmartRoutingRequestState{
-		MainGroupID: state.MainGroupID, CurrentGroupID: state.CurrentGroupID,
-		EndpointType: endpoint, RequestedModel: model, Stream: stream, SmartRoutingActive: true,
-	}
+	rankState := compositeRankState(key.Group, state.MainGroupID, endpoint, model, stream)
+	rankState.ContinuityAccountID = previousAccountID
+	ctx = service.WithSmartRoutingRequestPricingAt(ctx, service.SmartRoutingPricingAtFromContext(ctx))
 	rankCtx := service.WithSmartRoutingState(ctx, rankState)
+	thinkingType := ""
+	if endpoint == service.CompositeRouteEndpointMessages {
+		thinkingType = gjson.GetBytes(body, "thinking.type").String()
+	}
 	var candidate *service.Group
+	rankedAt := time.Now()
 	ranked, err := m.rankWithComposite(rankCtx, key, profile, model, nil, func(primary, group *service.Group) string {
 		if group.ID != compositeID {
 			return "candidate group changed during selection"
@@ -130,17 +215,17 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 			(endpoint == service.CompositeRouteEndpointMessages && primary.Platform == service.PlatformOpenAI && !primary.AllowMessagesDispatch) {
 			return "primary group contract changed"
 		}
-		if reason := m.compositeCandidateReason(rankCtx, primary, group, model, endpoint); reason != "" {
+		if reason := m.compositeCandidateReason(rankCtx, primary, group, model, endpoint, thinkingType); reason != "" {
 			return reason
 		}
 		candidate = group
 		return ""
 	})
-	if err != nil || candidate == nil || len(ranked) == 0 {
+	if err != nil || len(ranked) == 0 {
 		return
 	}
 	chosen := ranked[0]
-	if previous != "" {
+	if previous != "" && candidate != nil {
 		for _, group := range ranked {
 			if group.GroupID == candidate.ID {
 				chosen = group
@@ -148,18 +233,30 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 			}
 		}
 	}
-	if chosen.GroupID != candidate.ID || !chosen.Eligible {
-		return
+	selected := candidate != nil && chosen.GroupID == candidate.ID && chosen.Eligible
+	var subscription *service.UserSubscription
+	var rejection string
+	if selected {
+		if m.apiKeys == nil {
+			rejection = "permission service unavailable"
+		} else if allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, candidate); err != nil || !allowed {
+			rejection = "permission admission rejected"
+		} else {
+			var allowed bool
+			subscription, allowed = compositeDispatchSubscription(ctx, subscriptions, simpleMode, key.UserID, candidate)
+			if !allowed {
+				rejection = "billing admission rejected"
+			}
+		}
 	}
-	if m.apiKeys == nil {
-		return
-	}
-	if allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, candidate); err != nil || !allowed {
-		return
-	}
-
-	subscription, allowed := compositeDispatchSubscription(ctx, subscriptions, simpleMode, key.UserID, candidate)
-	if !allowed {
+	if !selected || rejection != "" {
+		if previous == "" {
+			rankNativeFallback(ranked, profile, key.Group.Platform == service.PlatformOpenAI, rejection)
+			ctx = context.WithValue(ctx, initialRoutingRankKey{}, &initialRoutingRank{
+				state: rankState, groups: ranked, claudeCodeClient: service.IsClaudeCodeClient(ctx), rankedAt: rankedAt,
+			})
+		}
+		c.Request = c.Request.WithContext(ctx)
 		return
 	}
 	selectedKey := *key
@@ -212,7 +309,7 @@ func compositeGroupCompatible(primary, candidate *service.Group) bool {
 		primary.SubscriptionType == candidate.SubscriptionType
 }
 
-func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint string) string {
+func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint, thinkingType string) string {
 	if m.composite == nil || !service.IsGroupContextValid(candidate) || !smartRoutingPrimaryPlatformAllowed(primary, endpoint) {
 		return "native composite dispatch unavailable"
 	}
@@ -238,8 +335,12 @@ func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidat
 	if err != nil {
 		return "account availability unavailable"
 	}
-	if !compositeTargetAvailable(accounts, decision) {
-		return "no schedulable accounts for the composite route"
+	var ownerAccountID int64
+	if state := service.SmartRoutingStateFromContext(ctx); state != nil {
+		ownerAccountID = state.ContinuityAccountID
+	}
+	if !m.gateway.CompositeTextRouteHasAccount(ctx, candidate, decision, accounts, ownerAccountID, thinkingType) {
+		return "no schedulable accounts for the composite route model"
 	}
 	if !candidate.LongContextPricingEnabled {
 		openAIPossible := decision.TargetPlatform == service.PlatformOpenAI
@@ -263,24 +364,6 @@ func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidat
 		}
 	}
 	return ""
-}
-
-func compositeTargetAvailable(accounts []service.Account, decision service.CompositeRouteDecision) bool {
-	for i := range accounts {
-		account := &accounts[i]
-		if decision.TargetPlatform == "" {
-			if slices.Contains(decision.CandidatePlatforms, account.Platform) {
-				return true
-			}
-			continue
-		}
-		if account.Platform == decision.TargetPlatform ||
-			((decision.TargetPlatform == service.PlatformAnthropic || decision.TargetPlatform == service.PlatformGemini) &&
-				account.Platform == service.PlatformAntigravity && account.IsMixedSchedulingEnabled()) {
-			return true
-		}
-	}
-	return false
 }
 
 type compositeSubscriptionService interface {

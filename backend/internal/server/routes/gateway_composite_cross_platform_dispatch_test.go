@@ -45,6 +45,7 @@ import (
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -355,6 +356,12 @@ func (compositeDispatchSubscriptions) ListActiveByUserID(context.Context, int64)
 	return nil, nil
 }
 
+type compositeDispatchChannelRepo struct{ service.ChannelRepository }
+
+func (compositeDispatchChannelRepo) ListAll(context.Context) ([]service.Channel, error) {
+	return nil, nil
+}
+
 // compositeDispatchConcurrencyCache 放行用户/账号槽位并安全释放。
 type compositeDispatchConcurrencyCache struct {
 	service.ConcurrencyCache
@@ -428,10 +435,19 @@ func TestGatewayGroupSelectionUsesNativeAnthropicBridge(t *testing.T) {
 	testCompositeChatCompletionsDispatch(t, true, false, true)
 }
 
-func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, anthropicTarget bool) {
+func TestGatewayGroupSelectionSkipsCompositeWithoutAnAccountForMappedModel(t *testing.T) {
+	testCompositeChatCompletionsDispatch(t, true, false, true, "gpt-5")
+}
+
+func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, anthropicTarget bool, unsupportedCompositeModel ...string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
+	publicModel := compositeDispatchPublicModel
+	modelMismatch := len(unsupportedCompositeModel) > 0
+	if modelMismatch {
+		publicModel = unsupportedCompositeModel[0]
+	}
 	groupID := compositeDispatchGroupID
 	group := &service.Group{
 		ID: groupID, Platform: service.PlatformComposite, Status: service.StatusActive,
@@ -493,9 +509,12 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 			GroupIDs:      []int64{groupID},
 			AccountGroups: []service.AccountGroup{{AccountID: anthropicID, GroupID: groupID, Priority: 1}},
 		})
+		if modelMismatch {
+			repo.accounts[len(repo.accounts)-1].Credentials["model_mapping"] = map[string]any{"claude-sonnet-4-0": "claude-sonnet-4-0"}
+		}
 		compositeResolver = service.NewCompositeRouteResolver(compositeRouteRepoStub{routes: []service.CompositeModelRoute{{
 			GroupID: groupID, Enabled: true, MatchType: service.CompositeRouteMatchExact,
-			PublicModel: compositeDispatchPublicModel, Endpoint: service.CompositeRouteEndpointChatCompletions,
+			PublicModel: publicModel, Endpoint: service.CompositeRouteEndpointChatCompletions,
 			TargetPlatform: service.PlatformAnthropic, UpstreamModel: "claude-sonnet-4-5",
 		}}})
 	} else {
@@ -523,7 +542,7 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 	openAIGateway := service.NewOpenAIGatewayService(
 		repo, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
 		billingService, nil, billingCache, upstream, deferred,
-		nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, service.NewChannelService(compositeDispatchChannelRepo{}, groupRepo, nil, nil, nil), nil, nil, nil,
 	)
 
 	handlers := &handler.Handlers{
@@ -549,6 +568,15 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 			ID: primaryID, Platform: service.PlatformOpenAI, Status: service.StatusActive,
 			SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true, RateMultiplier: 2,
 		}
+		if modelMismatch {
+			repo.accounts = append(repo.accounts, service.Account{
+				ID: 4115, Name: "healthy-primary", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Status: service.StatusActive, Schedulable: true, Concurrency: 4, Priority: 1,
+				Credentials: map[string]any{"api_key": "test-primary-key", "base_url": "https://primary-fake.test/v1"},
+				Extra:       map[string]any{"openai_responses_supported": false},
+				GroupIDs:    []int64{primaryID},
+			})
+		}
 		groupRepo.revoked = revoked
 		authenticatedKey = &service.APIKey{
 			ID: apiKey.ID, GroupID: &primaryID, User: user, UserID: user.ID, Group: groupRepo.primary,
@@ -563,13 +591,16 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 			"group_id", "sort_order", "enabled", "name", "platform",
 		}).AddRow(groupID, 0, true, "composite", service.PlatformComposite))
 		statsCalls := []int64{primaryID}
-		if !revoked {
+		if !revoked && !modelMismatch {
 			statsCalls = append(statsCalls, groupID)
 		}
-		for _, id := range statsCalls {
-			mock.ExpectQuery("FROM custom_route_attempts").WithArgs(id, compositeDispatchPublicModel, "chat_completions", false).WillReturnRows(sqlmock.NewRows([]string{
-				"samples", "success", "speed_samples", "speed", "p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_p90",
-			}).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+		mock.ExpectQuery("GROUP BY group_id$").WithArgs(pq.Array(statsCalls), publicModel, "chat_completions", false).WillReturnRows(sqlmock.NewRows([]string{
+			"group_id", "samples", "success", "speed_samples", "speed", "p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_p90",
+		}))
+		if modelMismatch {
+			mock.ExpectQuery("GROUP BY group_id, account_id$").WithArgs(pq.Array([]int64{primaryID}), publicModel, "chat_completions", false).WillReturnRows(sqlmock.NewRows([]string{
+				"group_id", "account_id", "samples", "speed_samples", "speed", "p90", "error_rate", "fallback_samples", "fallback_speed_samples", "fallback_speed", "fallback_p90", "fallback_error_rate",
+			}))
 		}
 		permissions := service.NewAPIKeyService(nil, compositeDispatchUserRepo{user: user}, groupRepo, compositeDispatchSubscriptions{}, nil, nil, cfg)
 		module := smartrouting.NewModule(db, permissions, groupRepo, repo, genericGateway, openAIGateway, nil)
@@ -580,7 +611,7 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 			ctxKey, ok := service.APIKeyFromContext(c.Request.Context())
 			require.True(t, ok)
 			require.Same(t, effective, ctxKey)
-			if !revoked {
+			if !revoked && !modelMismatch {
 				require.True(t, service.SmartRoutingStateFromContext(c.Request.Context()).NativeGroupDispatch)
 				require.NotSame(t, authenticatedKey, effective)
 			}
@@ -611,7 +642,7 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 		beforeComposite...,
 	)
 
-	requestBody := `{"model":"` + compositeDispatchPublicModel + `","messages":[{"role":"user","content":"hi"}],"stream":false}`
+	requestBody := `{"model":"` + publicModel + `","messages":[{"role":"user","content":"hi"}],"stream":false}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(requestBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -619,6 +650,13 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 	router.ServeHTTP(w, req)
 
 	captured := upstream.snapshot()
+	if modelMismatch {
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, groupRepo.primary.ID, effectiveGroupID)
+		require.Len(t, captured, 1)
+		require.Equal(t, "primary-fake.test", captured[0].host)
+		return
+	}
 	if revoked {
 		require.Equal(t, groupRepo.primary.ID, effectiveGroupID)
 		require.Empty(t, captured)

@@ -1195,6 +1195,16 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 
 		responseID := ""
+		upstreamAccepted := false
+		wrapUpstreamReadFailure := func(err error) error {
+			stage := "read_upstream"
+			if upstreamAccepted {
+				// Client preambles may still be buffered when the upstream has
+				// already created the response. A read failure cannot replay it.
+				stage = "read_accepted_upstream"
+			}
+			return wrapOpenAIWSIngressTurnErrorWithClientState(stage, err, wroteDownstream, clientDisconnected)
+		}
 		usage := OpenAIUsage{}
 		imageCounter := newOpenAIImageOutputCounter()
 		var firstTokenMs *int
@@ -1228,11 +1238,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if readErr != nil {
 				lease.MarkBroken()
 				if clientDisconnected {
-					return nil, wrapOpenAIWSIngressTurnErrorWithClientState(
-						"read_upstream",
+					return nil, wrapUpstreamReadFailure(
 						fmt.Errorf("read upstream websocket event after client disconnect: %w", readErr),
-						wroteDownstream,
-						true,
 					)
 				}
 				if wroteDownstream && !errors.Is(readErr, context.Canceled) && ctx.Err() == nil {
@@ -1254,20 +1261,18 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						)
 					}
 				}
-				return nil, wrapOpenAIWSIngressTurnErrorWithClientState(
-					"read_upstream",
-					fmt.Errorf("read upstream websocket event: %w", readErr),
-					wroteDownstream,
-					clientDisconnected,
-				)
+				if upstreamAccepted && coderws.CloseStatus(readErr) == coderws.StatusNormalClosure {
+					// A clean protocol close without a terminal Responses event
+					// is an upstream failure, not a clean client disconnect.
+					return nil, wrapUpstreamReadFailure(fmt.Errorf("upstream websocket closed before terminal event: %v", readErr))
+				}
+				return nil, wrapUpstreamReadFailure(fmt.Errorf("read upstream websocket event: %w", readErr))
 			}
 			if !json.Valid(upstreamMessage) {
 				lease.MarkBroken()
 				if !wroteDownstream {
-					return nil, wrapOpenAIWSIngressTurnError(
-						"read_upstream",
+					return nil, wrapUpstreamReadFailure(
 						errors.New("upstream websocket returned malformed Responses event JSON"),
-						false,
 					)
 				}
 				terminal := buildOpenAIWSSyntheticFailedEvent(
@@ -1282,21 +1287,31 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				} else if isOpenAIWSClientDisconnectError(writeErr) {
 					clientDisconnected = true
 				}
-				return nil, wrapOpenAIWSIngressTurnErrorWithClientState(
-					"read_upstream",
+				return nil, wrapUpstreamReadFailure(
 					errors.New("upstream websocket returned malformed Responses event JSON after downstream output"),
-					true,
-					clientDisconnected,
 				)
 			}
 			if normalized, changed := normalizeCompletedImageGenerationStatus(upstreamMessage); changed {
 				upstreamMessage = normalized
 			}
 
-			eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(upstreamMessage)
+			eventType, eventResponseID, eventResponse := parseOpenAIWSEventEnvelope(upstreamMessage)
 			responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 			if responseID == "" && eventResponseID != "" {
 				responseID = eventResponseID
+			}
+			if !upstreamAccepted {
+				switch eventType {
+				case "response.created", "response.queued", "response.in_progress":
+					upstreamAccepted = true
+				default:
+					// An event ID is not a response ID. Accept IDs in
+					// response-specific fields or canonical IDs in legacy envelopes.
+					nestedID := eventResponse.Get("id")
+					upstreamAccepted = (nestedID.Type == gjson.String && strings.TrimSpace(nestedID.String()) != "") ||
+						openAIResponseIDPattern.MatchString(gjson.GetBytes(upstreamMessage, "response_id").String()) ||
+						(strings.HasPrefix(eventType, "response.") && openAIResponseIDPattern.MatchString(eventResponseID))
+				}
 			}
 			if eventType != "" {
 				eventCount++
@@ -1316,7 +1331,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				s.handleOpenAIWSErrorEventTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), upstreamMessage)
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(upstreamMessage)
 				statusCode := openAIWSRejectedFieldRetryHTTPStatus(upstreamMessage)
-				if !wroteDownstream && statusCode == http.StatusBadRequest && rejectedFieldRetryState != nil {
+				if !upstreamAccepted && !wroteDownstream && statusCode == http.StatusBadRequest && rejectedFieldRetryState != nil {
 					retryBody, retryReason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(
 						statusCode,
 						payload,
@@ -1357,6 +1372,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				recoverablePrevNotFound := fallbackReason == openAIWSIngressStagePreviousResponseNotFound &&
 					allowPrevResponseRecovery &&
 					turnPreviousResponseID != "" &&
+					!upstreamAccepted &&
 					!wroteDownstream
 				if recoverablePrevNotFound {
 					// 可恢复场景使用非 error 关键字日志，避免被 LegacyPrintf 误判为 ERROR 级别。
@@ -1408,7 +1424,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						false,
 					)
 				}
-				if !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
+				if !upstreamAccepted && !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
 					lease.MarkBroken()
 					return nil, s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, errMsgRaw)
 				}
@@ -1416,7 +1432,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				if fallbackReason == openAIWSIngressStagePreviousResponseNotFound {
 					terminateOnRelayedError = true
 				}
-				if smartRoutingActive && !wroteDownstream && canFallback && fallbackReason == "upstream_error_event" {
+				if smartRoutingActive && !upstreamAccepted && !wroteDownstream && canFallback && fallbackReason == "upstream_error_event" {
 					lease.MarkBroken()
 					return nil, wrapOpenAIWSIngressTurnError(
 						"read_upstream",
@@ -1425,7 +1441,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					)
 				}
 			}
-			if eventType == "response.failed" && !wroteDownstream {
+			if eventType == "response.failed" && !upstreamAccepted && !wroteDownstream {
 				statusCode := openAIWSResponseFailedFailoverStatus(upstreamMessage)
 				if statusCode == http.StatusTooManyRequests {
 					errCode, errType, errMessage := parseOpenAIWSErrorEventFields(upstreamMessage)
@@ -1503,10 +1519,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					if len(preOutputMessages) >= openAIWSIngressPreOutputMaxEvents ||
 						preOutputMessageBytes+int64(len(clientMessage)) > openAIFirstOutputStageMaxBytes {
 						lease.MarkBroken()
-						return nil, wrapOpenAIWSIngressTurnError(
-							"read_upstream",
+						return nil, wrapUpstreamReadFailure(
 							errors.New("OpenAI ingress first-output staging limit exceeded"),
-							false,
 						)
 					}
 					preOutputMessages = append(preOutputMessages, append([]byte(nil), clientMessage...))

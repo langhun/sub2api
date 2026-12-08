@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +22,18 @@ type openAIWSSlowPongCaptureConn struct {
 	*openAIWSCaptureConn
 	delay time.Duration
 	pings atomic.Int32
+}
+
+type openAIWSGracefulCloseCaptureConn struct {
+	*openAIWSCaptureConn
+}
+
+func (c *openAIWSGracefulCloseCaptureConn) ReadMessage(ctx context.Context) ([]byte, error) {
+	frame, err := c.openAIWSCaptureConn.ReadMessage(ctx)
+	if errors.Is(err, io.EOF) {
+		return nil, coderws.CloseError{Code: coderws.StatusNormalClosure}
+	}
+	return frame, err
 }
 
 type openAIWSErrorDialer struct {
@@ -471,7 +484,55 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_ReadFailureRetur
 	require.Equal(t, 1, retryWrites, "同账号重试连接只应处理失败的当前轮")
 }
 
-func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingDropsStagedMetadataBeforeFailover(t *testing.T) {
+func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingAcceptedTurnNeverReplays(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		events      []string
+		normalClose bool
+	}{
+		{
+			name:   "staged_response_id_then_disconnect",
+			events: []string{`{"type":"response.metadata","response":{"id":"resp_staged_first"}}`},
+		},
+		{
+			name:   "accepted_without_id_then_disconnect",
+			events: []string{`{"type":"response.queued","response":{"status":"queued"}}`},
+		},
+		{
+			name:        "accepted_then_normal_upstream_close_without_completion",
+			events:      []string{`{"type":"response.created","response":{"id":"resp_staged_first","status":"in_progress"}}`},
+			normalClose: true,
+		},
+		{
+			name: "accepted_then_malformed_frame",
+			events: []string{
+				`{"type":"response.created","response":{"id":"resp_staged_first","status":"in_progress"}}`,
+				`{"type":`,
+			},
+		},
+		{
+			name: "accepted_then_rate_limited",
+			events: []string{
+				`{"type":"response.created","response":{"id":"resp_staged_first","status":"in_progress"}}`,
+				`{"type":"error","id":"evt_rate_limit","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"slow down"}}`,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testOpenAIWSIngressAdmissionFailure(t, tt.events, tt.normalClose, false)
+		})
+	}
+}
+
+func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingRejectedTurnAllowsFailover(t *testing.T) {
+	testOpenAIWSIngressAdmissionFailure(t, []string{
+		`{"type":"codex.rate_limits","id":"evt_limits","rate_limits":{}}`,
+		`{"type":"error","id":"evt_rate_limit","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"slow down"}}`,
+	}, false, true)
+}
+
+func testOpenAIWSIngressAdmissionFailure(t *testing.T, frames []string, normalClose, wantFailover bool) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	cfg := &config.Config{}
@@ -488,16 +549,15 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingDrop
 	cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 2
 	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 2
 
-	makeMetadataConn := func(responseID string) *openAIWSCaptureConn {
-		return &openAIWSCaptureConn{
-			events: [][]byte{
-				[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"` + responseID + `","status":"in_progress"}}`),
-				[]byte(`{"type":"response.in_progress","sequence_number":1,"response":{"id":"` + responseID + `","status":"in_progress"}}`),
-			},
-		}
+	captureConn := &openAIWSCaptureConn{}
+	for _, frame := range frames {
+		captureConn.events = append(captureConn.events, []byte(frame))
 	}
-	firstConn := makeMetadataConn("resp_staged_first")
-	retryConn := makeMetadataConn("resp_staged_retry")
+	var firstConn openAIWSClientConn = captureConn
+	if normalClose {
+		firstConn = &openAIWSGracefulCloseCaptureConn{openAIWSCaptureConn: captureConn}
+	}
+	retryConn := &openAIWSCaptureConn{}
 	dialer := &openAIWSQueueDialer{conns: []openAIWSClientConn{firstConn, retryConn}}
 	pool := newOpenAIWSConnPool(cfg)
 	pool.setClientDialerForTest(dialer)
@@ -563,17 +623,25 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_SmartRoutingDrop
 	case proxyErr := <-serverErrCh:
 		require.Error(t, proxyErr)
 		var failoverErr *UpstreamFailoverError
-		require.ErrorAs(t, proxyErr, &failoverErr)
+		if wantFailover {
+			require.ErrorAs(t, proxyErr, &failoverErr)
+			require.Equal(t, http.StatusTooManyRequests, failoverErr.StatusCode)
+		} else {
+			require.False(t, errors.As(proxyErr, &failoverErr), "accepted turn must not offer the handler a cross-account replay")
+			require.NotEqual(t, coderws.StatusNormalClosure, coderws.CloseStatus(proxyErr), "an upstream close without completion is not a normal client close")
+		}
 	case <-time.After(6 * time.Second):
-		t.Fatal("等待 pre-output 智能路由 failover 超时")
+		t.Fatal("等待 WebSocket 上游失败超时")
 	}
 
-	readCtx, cancelRead := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	_, leakedMessage, readErr := clientConn.Read(readCtx)
-	cancelRead()
-	require.Error(t, readErr, "created/in_progress metadata from failed attempts must remain hidden")
-	require.Empty(t, leakedMessage)
-	require.Equal(t, 2, dialer.DialCount(), "one bounded same-account retry should precede routed failover")
+	require.Equal(t, 1, dialer.DialCount(), "the original upstream connection is the only submission")
+	if wantFailover {
+		readCtx, cancelRead := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancelRead()
+		_, leakedMessage, readErr := clientConn.Read(readCtx)
+		require.Error(t, readErr, "admission rejection must leave the socket clean for the next account")
+		require.Empty(t, leakedMessage)
+	}
 }
 
 func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_HandshakeFailureReturnsFailover(t *testing.T) {

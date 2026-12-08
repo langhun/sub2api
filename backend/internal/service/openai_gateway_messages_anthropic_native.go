@@ -345,24 +345,6 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}
 
-	writeAnthropicPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-
-	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
-	if contentType == "" {
-		contentType = "text/event-stream"
-	}
-	c.Header("Content-Type", contentType)
-	if c.Writer.Header().Get("Cache-Control") == "" {
-		c.Header("Cache-Control", "no-cache")
-	}
-	if c.Writer.Header().Get("Connection") == "" {
-		c.Header("Connection", "keep-alive")
-	}
-	c.Header("X-Accel-Buffering", "no")
-	if v := resp.Header.Get("x-request-id"); v != "" {
-		c.Header("x-request-id", v)
-	}
-
 	w := c.Writer
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -373,6 +355,33 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	var firstTokenMs *int
 	clientDisconnected := false
 	sawTerminalEvent := false
+	holdPreamble := true
+	var pending []string
+	pendingBytes := 0
+	requestID := resp.Header.Get("x-request-id")
+	headersWritten := false
+	writeHeaders := func() {
+		if headersWritten {
+			return
+		}
+		headersWritten = true
+		writeAnthropicPassthroughResponseHeaders(w.Header(), resp.Header, s.responseHeaderFilter)
+		contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+		if contentType == "" {
+			contentType = "text/event-stream"
+		}
+		c.Header("Content-Type", contentType)
+		if w.Header().Get("Cache-Control") == "" {
+			c.Header("Cache-Control", "no-cache")
+		}
+		if w.Header().Get("Connection") == "" {
+			c.Header("Connection", "keep-alive")
+		}
+		c.Header("X-Accel-Buffering", "no")
+		if requestID != "" {
+			c.Header("x-request-id", requestID)
+		}
+	}
 
 	scanner := bufio.NewScanner(resp.Body)
 	maxLineSize := defaultMaxLineSize
@@ -460,6 +469,28 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 		keepaliveTimer.Reset(keepaliveInterval)
 	}
 	inPartialEvent := false
+	writeLine := func(line string) {
+		if clientDisconnected {
+			return
+		}
+		writeHeaders()
+		restored := reverseToolNamesIfPresentString(c, line)
+		_, err := io.WriteString(w, restored)
+		if err == nil {
+			_, err = io.WriteString(w, "\n")
+		}
+		if err != nil {
+			clientDisconnected = true
+			logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
+		} else if line == "" {
+			flusher.Flush()
+			lastDataAt = time.Now()
+			resetKeepaliveTimer()
+			inPartialEvent = false
+		} else {
+			inPartialEvent = true
+		}
+	}
 
 	for {
 		select {
@@ -468,7 +499,13 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				queueBudget.release(len(ev.line))
 			}
 			if !ok {
+				if holdPreamble && !sawTerminalEvent {
+					if failure := s.compatibleEarlyStreamReadFailure(c, resp, account, upstreamModel, io.EOF); failure != nil {
+						return nil, failure
+					}
+				}
 				if !clientDisconnected {
+					writeHeaders()
 					flusher.Flush()
 				}
 				if !sawTerminalEvent {
@@ -485,6 +522,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
 						fmt.Errorf("stream usage incomplete after disconnect: %w", ev.err)
 				}
+				if holdPreamble {
+					if failure := s.compatibleEarlyStreamReadFailure(c, resp, account, upstreamModel, ev.err); failure != nil {
+						return nil, failure
+					}
+				}
 				if errors.Is(ev.err, context.Canceled) || errors.Is(ev.err, context.DeadlineExceeded) {
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
 						fmt.Errorf("stream usage incomplete: %w", ev.err)
@@ -500,11 +542,17 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			line := ev.line
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
+				if isCCStreamError(trimmed) {
+					if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(trimmed)); failure != nil {
+						return nil, failure
+					}
+				}
+				holdPreamble = holdPreamble && isCompatibleAnthropicPreamble(trimmed)
 				observer.ObserveAnthropic([]byte(trimmed))
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
 				}
-				if firstTokenMs == nil && trimmed != "" && trimmed != "[DONE]" {
+				if firstTokenMs == nil && !holdPreamble && trimmed != "" && trimmed != "[DONE]" {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
@@ -516,24 +564,19 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				}
 			}
 
-			if !clientDisconnected {
-				restored := reverseToolNamesIfPresentString(c, line)
-				if _, err := io.WriteString(w, restored); err != nil {
-					clientDisconnected = true
-					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if _, err := io.WriteString(w, "\n"); err != nil {
-					clientDisconnected = true
-					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if line == "" {
-					// 按 SSE 事件边界刷出，减少每行 flush 带来的 syscall 开销。
-					flusher.Flush()
-					lastDataAt = time.Now()
-					resetKeepaliveTimer()
-					inPartialEvent = false
-				} else {
-					inPartialEvent = true
+			if holdPreamble {
+				pendingBytes += len(line) + 1
+				if pendingBytes <= 64*1024 && len(pending) < 64 {
+					pending = append(pending, line)
+					continue
 				}
+				holdPreamble = false
 			}
+			for _, queued := range pending {
+				writeLine(queued)
+			}
+			pending = nil
+			writeLine(line)
 
 		case <-intervalCh:
 			lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))
@@ -548,6 +591,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, upstreamModel)
 			}
+			if holdPreamble {
+				if failure := s.compatibleEarlyStreamReadFailure(c, resp, account, upstreamModel, errAnthropicNativeStreamIdle); failure != nil {
+					return nil, failure
+				}
+			}
 			return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
 				fmt.Errorf("stream data interval timeout")
 
@@ -555,7 +603,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if clientDisconnected {
 				continue
 			}
-			if inPartialEvent {
+			if inPartialEvent || holdPreamble {
 				resetKeepaliveTimer()
 				continue
 			}
@@ -563,6 +611,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				resetKeepaliveTimer()
 				continue
 			}
+			writeHeaders()
 			if _, err := fmt.Fprint(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
 				clientDisconnected = true
 				logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during keepalive ping, continue draining upstream for usage: account=%d", account.ID)

@@ -703,6 +703,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					}
 				}
 				if !outputStarted {
+					if failure := s.deepSeekStreamFailover(c, resp, account, mappedModel, dataBytes); failure != nil {
+						sawFailedEvent = true
+						streamEarlyErr = failure
+						return
+					}
 					shouldFailover := false
 					if !cyberHit {
 						if eventType == "error" {
@@ -711,7 +716,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 							shouldFailover = openAIStreamFailedEventShouldFailover(dataBytes, failedMessage)
 						}
 					}
-					if shouldFailover {
+					if !s.managesDeepSeekFailover(account) && shouldFailover {
 						sawFailedEvent = true
 						streamEarlyErr = s.newOpenAIStreamFailoverErrorWithModel(c, account, false, upstreamRequestID, dataBytes, failedMessage, mappedModel, resp.Header)
 						return
@@ -1949,6 +1954,11 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
 		return nil, err
+	}
+	if isCompatibleBufferedError(body) {
+		if failure := s.compatibleStreamFailover(c, resp, account, mappedModel, body); failure != nil {
+			return nil, failure
+		}
 	}
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {

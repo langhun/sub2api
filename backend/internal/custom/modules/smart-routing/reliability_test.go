@@ -23,11 +23,14 @@ func expectRoutingProfile(mock sqlmock.Sqlmock, keyID int64) {
 	}).AddRow(21, 0, true, "candidate", service.PlatformOpenAI))
 }
 
-func expectRoutingStats(mock sqlmock.Sqlmock, groupID int64, samples, success, speed int) {
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(groupID, "gpt-5", "responses", true).WillReturnRows(sqlmock.NewRows([]string{
-		"samples", "success", "speed_samples", "speed", "speed_p90",
-		"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-	}).AddRow(samples, success, success, speed, speed, samples, success, success, speed, speed))
+func expectRoutingStats(mock sqlmock.Sqlmock, mainSpeed, candidateSpeed int64, accountGroupIDs ...int64) {
+	rows := groupStatsRows()
+	addGroupStatsRow(rows, 2, 50, 50, 50, mainSpeed)
+	addGroupStatsRow(rows, 21, 50, 50, 50, candidateSpeed)
+	expectGroupStats(mock, []int64{2, 21}, "gpt-5", "responses", true).WillReturnRows(rows)
+	if len(accountGroupIDs) > 0 {
+		expectAccountMetrics(mock, accountGroupIDs, "gpt-5", "responses", true).WillReturnRows(accountMetricsRows())
+	}
 }
 
 func TestRoutingOutcomeWriterIsBoundedAndCleansExpiredRows(t *testing.T) {
@@ -126,8 +129,7 @@ func TestResolveNeverReadmitsExhaustedGroup(t *testing.T) {
 	s := &service.SmartRoutingRequestState{MainGroupID: 2, CurrentGroupID: 2, EndpointType: "responses", Stream: true, ExhaustedGroups: map[int64]struct{}{2: {}}, TriedGroups: map[int64]struct{}{2: {}}}
 	ctx := service.WithSmartRoutingState(context.Background(), s)
 	expectRoutingProfile(mock, 9)
-	expectRoutingStats(mock, 2, 50, 50, 100)
-	expectRoutingStats(mock, 21, 50, 50, 1000)
+	expectRoutingStats(mock, 100, 1000, 2, 21)
 	decision, err := m.Resolve(ctx, key, "gpt-5", "session", nil)
 	require.NoError(t, err)
 	require.NotNil(t, decision)
@@ -136,8 +138,7 @@ func TestResolveNeverReadmitsExhaustedGroup(t *testing.T) {
 	s.ExhaustedGroups[21] = struct{}{}
 	s.TriedGroups[21] = struct{}{}
 	expectRoutingProfile(mock, 9)
-	expectRoutingStats(mock, 2, 50, 50, 100)
-	expectRoutingStats(mock, 21, 50, 50, 1000)
+	expectRoutingStats(mock, 100, 1000, 2, 21)
 	decision, err = m.Resolve(ctx, key, "gpt-5", "session", nil)
 	require.NoError(t, err)
 	require.Nil(t, decision)
@@ -153,8 +154,8 @@ func TestAttemptStatsIncludeFailuresAndSeparateRequestTypes(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	m := &Module{repo: NewRepository(db)}
 	s := &service.SmartRoutingRequestState{EndpointType: "responses", Stream: true}
-	expectRoutingStats(mock, 2, 10, 2, 250)
-	st := m.loadStats(service.WithSmartRoutingState(context.Background(), s), 2, "gpt-5")
+	expectGroupStats(mock, []int64{2}, "gpt-5", "responses", true).WillReturnRows(addGroupStatsRow(groupStatsRows(), 2, 10, 2, 2, 250))
+	st := m.loadStats(service.WithSmartRoutingState(context.Background(), s), []int64{2}, "gpt-5")[2]
 	require.Equal(t, int64(10), st.Samples)
 	require.Equal(t, int64(2), st.Success)
 	require.Equal(t, int64(250), st.SpeedMs.Int64)
@@ -166,9 +167,8 @@ func TestRoutingAccountMetricsFallsBackToReliableHourlyWindow(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	m := &Module{repo: NewRepository(db)}
-	mock.ExpectQuery("SELECT account_id").WithArgs(int64(2), "gpt-5", "responses", true).WillReturnRows(
-		sqlmock.NewRows([]string{"account_id", "recent_samples", "recent_speed_samples", "recent_speed", "recent_speed_p90", "recent_error", "fallback_samples", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90", "fallback_error"}).
-			AddRow(int64(12), int64(3), int64(2), 120.0, 180.0, 0.0, int64(minSamples), int64(minSamples), 640.0, 900.0, 0.2),
+	expectAccountMetrics(mock, []int64{2}, "gpt-5", "responses", true).WillReturnRows(
+		accountMetricsRows().AddRow(2, 12, 3, 2, 120.0, 180.0, 0.0, minSamples, minSamples, 640.0, 900.0, 0.2),
 	)
 	metrics := m.RoutingAccountMetrics(context.Background(), 2, "gpt-5", "responses", true)
 	require.Equal(t, service.SmartRoutingAccountMetric{Samples: minSamples, SpeedSamples: minSamples, SpeedMs: 640, SpeedP90Ms: 900, ErrorRate: 0.2}, metrics[12])

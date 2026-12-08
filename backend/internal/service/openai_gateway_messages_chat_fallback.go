@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -250,6 +251,19 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 	usage := scan.Usage
 
 	if scan.Err != nil {
+		var failure *UpstreamFailoverError
+		if errors.As(scan.Err, &failure) {
+			return nil, failure
+		}
+		if status, code, message, ok := scan.clientFailure(); ok && !clientDisconnected {
+			MarkResponseCommitted(c)
+			if c.Writer.Written() {
+				_, _ = fmt.Fprint(c.Writer, buildAnthropicStreamErrorSSE(code, message))
+				c.Writer.Flush()
+			} else {
+				writeAnthropicError(c, status, code, message)
+			}
+		}
 		// Broken upstream read: skip finalization so no synthetic message_stop
 		// masks the truncation, and surface the error to flag usage incomplete
 		// (mirrors forwardResponsesViaRawChatCompletions).

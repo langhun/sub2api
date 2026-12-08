@@ -2,7 +2,6 @@ package smartrouting
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -28,14 +27,7 @@ func TestResolveUsesClientModelForAllowlistAndCandidateDispatch(t *testing.T) {
 	mock.ExpectQuery("SELECT rg.group_id").WithArgs(keyID).WillReturnRows(sqlmock.NewRows([]string{
 		"group_id", "sort_order", "enabled", "name", "platform",
 	}).AddRow(candidateID, 0, true, "candidate", service.PlatformOpenAI))
-	statsRows := func() *sqlmock.Rows {
-		return sqlmock.NewRows([]string{
-			"samples", "success", "speed_samples", "speed", "speed_p90",
-			"fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
-		}).AddRow(0, 0, 0, sql.NullInt64{}, sql.NullInt64{}, 0, 0, 0, sql.NullInt64{}, sql.NullInt64{})
-	}
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(primaryID, mappedModel, "messages", true).WillReturnRows(statsRows())
-	mock.ExpectQuery("FROM custom_route_attempts").WithArgs(candidateID, mappedModel, "messages", true).WillReturnRows(statsRows())
+	expectGroupStats(mock, []int64{primaryID, candidateID}, clientModel, "messages", true).WillReturnRows(groupStatsRows())
 
 	primary := &service.Group{
 		ID: primaryID, Name: "primary", Platform: service.PlatformOpenAI,

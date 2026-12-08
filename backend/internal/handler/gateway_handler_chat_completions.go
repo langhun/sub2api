@@ -208,6 +208,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	}
 	// 3. Account selection + failover loop
 	fs := NewFailoverState(h.maxAccountSwitches, false)
+	failedStickyAccounts := make(gatewayStickyFailures)
 	if groupPlatform == service.PlatformGemini {
 		fs = NewFailoverState(h.maxAccountSwitchesGemini, false)
 	}
@@ -597,6 +598,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				}
 				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr, account.CooldownGeneration)
 				if _, failed := fs.FailedAccountIDs[account.ID]; failed {
+					failedStickyAccounts.add(apiKey.GroupID, account.ID)
 					service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 					h.gatewayService.ClearSmartRoutingStickySession(c.Request.Context(), apiKey.GroupID, selectionSessionHash)
 				}
@@ -636,6 +638,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			return
 		}
 
+		if failed := failedStickyAccounts[derefGroupID(apiKey.GroupID)]; len(failed) > 0 {
+			h.bindSuccessfulStickyAccount(c.Request.Context(), apiKey.GroupID, selectionSessionHash, account.ID, failed, reqLog)
+		}
 		submitForwardUsage(result)
 		return
 	}
@@ -658,6 +663,10 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 	}
 	if lastErr != nil {
 		applyRateLimitRetryAfter(c, lastErr, h.cfg)
+	}
+	if lastErr != nil && lastErr.Reason == service.DeepSeekAmbiguousBadRequestReason {
+		h.chatCompletionsErrorResponse(c, http.StatusBadRequest, "invalid_request_error", lastErr.ClientMessage)
+		return
 	}
 	if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(lastErr)

@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -27,9 +28,7 @@ import (
 //   - forwardAnthropicViaRawChatCompletions（/v1/messages → CC 回退）
 //
 // 以及 messages / chat_completions 两条 Responses 主路径中逐字相同的错误处理块。
-// 所有 helper 都是对既有内联代码的等价提取，不改变任何行为；各路径的差异
-// （GLM effort 归一化、fast policy、Grok 分支、ClientDisconnect 语义等）仍留在
-// 调用方，属于有意保留的行为差异，不在此强行统一。
+// 各路径独有的请求改写和协议输出仍由调用方负责。
 
 // flushBeforeUpstreamRead 在扫描器向上游读取新数据之前调用 flush。
 //
@@ -57,6 +56,40 @@ func (s *OpenAIGatewayService) newUpstreamSSEScanner(r io.Reader) *bufio.Scanner
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
 	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 	return scanner
+}
+
+// Keep response writes on the consumer goroutine. Batch buffered lines, but
+// flush before waiting for more data. The caller owns closing the body.
+func (s *OpenAIGatewayService) newCCStreamReader(body io.Reader, flush func()) (next func() (string, error), stop func()) {
+	interval := anthropicNativeStreamInterval(s.cfg)
+	if interval > 0 {
+		pump := newAnthropicNativeLinePump(s.newUpstreamSSEScanner(body), interval, s.cfg)
+		return func() (string, error) {
+			if flush != nil && len(pump.events) == 0 {
+				flush()
+			}
+			return pump.next()
+		}, pump.stop
+	}
+	if flush != nil {
+		body = &flushBeforeUpstreamRead{r: body, flush: flush}
+	}
+	scanner := s.newUpstreamSSEScanner(body)
+	return func() (string, error) {
+		if scanner.Scan() {
+			return scanner.Text(), nil
+		}
+		if err := scanner.Err(); err != nil {
+			return "", err
+		}
+		return "", io.EOF
+	}, func() {}
+}
+
+func isCCStreamError(payload string) bool {
+	return gjson.Get(payload, "error").IsObject() ||
+		gjson.Get(payload, "type").String() == "error" ||
+		gjson.Get(payload, "type").String() == "response.failed"
 }
 
 // newStreamHeaderWriter 返回幂等的 SSE 响应头写入闭包：首次调用时透传过滤后的
@@ -297,6 +330,8 @@ type ccStreamScanState struct {
 	FirstTokenMs *int
 	// SawDone 表示上游发出了 [DONE] 哨兵。
 	SawDone bool
+	// FailurePayload is a provider error carried inside the HTTP 200 stream.
+	FailurePayload []byte
 	// Err 为 scanner 读错误（客户端 context 取消不属于此类，会原样带出）。
 	// 非 nil 时调用方必须跳过 finalize 并返回 usage-incomplete 错误，避免
 	// 把上游截断伪装成正常收尾。
@@ -319,10 +354,27 @@ func (s *OpenAIGatewayService) scanCCStream(
 	emit func(*apicompat.ChatCompletionsChunk),
 ) ccStreamScanState {
 	var st ccStreamScanState
+	holdPreamble := true
+	var pending []*apicompat.ChatCompletionsChunk
+	pendingBytes := 0
+	var terminal openAIRawStreamTerminalState
+	releasePreamble := func() {
+		holdPreamble = false
+		for _, chunk := range pending {
+			emit(chunk)
+		}
+		pending = nil
+	}
 
-	scanner := s.newUpstreamSSEScanner(resp.Body)
-	for scanner.Scan() {
-		line := scanner.Text()
+	next, stop := s.newCCStreamReader(resp.Body, nil)
+	defer stop()
+	var scanErr error
+	for {
+		line, err := next()
+		if err != nil {
+			scanErr = err
+			break
+		}
 		// Ollama Cloud DeepSeek 出站：在解析成 chunk 之前把 reasoning/thinking 归一化
 		// 成 reasoning_content，让协议转换器看到与官方 DeepSeek 完全一致的形态。
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
@@ -336,8 +388,20 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 		if payload == "[DONE]" {
 			st.SawDone = true
+			releasePreamble()
 			break
 		}
+		if isCCStreamError(payload) {
+			if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); failure != nil {
+				st.Err = failure
+			} else {
+				st.FailurePayload = []byte(payload)
+				message := s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", st.FailurePayload, extractOpenAISSEErrorMessage(st.FailurePayload))
+				st.Err = fmt.Errorf("upstream response failed: %s", message)
+			}
+			return st
+		}
+		terminal.ObserveDataLine(payload)
 		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
 		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止
 		// 事件与无类型 body 报告实际处理档位）。
@@ -357,14 +421,25 @@ func (s *OpenAIGatewayService) scanCCStream(
 			)
 			continue
 		}
-		if st.FirstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) && chatChunkStartsResponsesOutput(&chunk) {
+		roleOnly := isRawChatRoleOnlyPayload(payload)
+		if holdPreamble && !terminal.Terminated() && roleOnly {
+			if pendingBytes+len(payload) <= 64*1024 && len(pending) < 64 {
+				pendingBytes += len(payload)
+				pending = append(pending, &chunk)
+			}
+			continue
+		}
+		if holdPreamble {
+			releasePreamble()
+		}
+		if st.FirstTokenMs == nil && !roleOnly && chatChunkStartsResponsesOutput(&chunk) {
 			ms := int(time.Since(startTime).Milliseconds())
 			st.FirstTokenMs = &ms
 		}
 		emit(&chunk)
 	}
 
-	if err := scanner.Err(); err != nil {
+	if err := scanErr; err != nil && !errors.Is(err, io.EOF) && !terminal.Terminated() {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn(logPrefix+": stream read error",
 				zap.Error(err),
@@ -373,7 +448,34 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 		st.Err = err
 	}
+	if !st.SawDone && !terminal.Terminated() {
+		cause := st.Err
+		if cause == nil {
+			cause = ErrOpenAIUpstreamStreamTruncated
+		}
+		if errors.Is(cause, bufio.ErrTooLong) || !shouldClassifyOpenAIUpstreamStreamReadError(cause, c.Request.Context()) {
+			return st
+		}
+		if canReplayCompatibleStream(c) {
+			st.Err = newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, cause)
+		} else {
+			recordOpenAIRawStreamTruncation(c, account, requestID, cause, "http_error")
+			st.Err = newOpenAIUpstreamStreamReadError(cause)
+		}
+	}
 	return st
+}
+
+func (st ccStreamScanState) clientFailure() (status int, code, message string, ok bool) {
+	if len(st.FailurePayload) > 0 {
+		message := sanitizeUpstreamErrorMessage(extractOpenAISSEErrorMessage(st.FailurePayload))
+		if openAIStreamFailedEventSemanticStatus(st.FailurePayload, message) == http.StatusBadRequest {
+			return http.StatusBadRequest, "invalid_request_error", message, true
+		}
+		return http.StatusBadGateway, "upstream_error", firstNonEmpty(message, "Upstream response failed"), true
+	}
+	code, message, ok = OpenAIUpstreamStreamReadErrorDetails(st.Err)
+	return http.StatusBadGateway, code, message, ok
 }
 
 // logCCStreamMissingDoneSentinel 记录"上游未发 [DONE] 哨兵即结束"的 debug 日志。
@@ -381,6 +483,40 @@ func logCCStreamMissingDoneSentinel(logPrefix, requestID string) {
 	logger.L().Debug(logPrefix+": upstream stream ended without done sentinel",
 		zap.String("request_id", requestID),
 	)
+}
+
+func (s *OpenAIGatewayService) readCCBufferedBody(c *gin.Context, resp *http.Response, account *Account, upstreamModel string, writeError compatErrorWriter) ([]byte, error) {
+	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	if err != nil {
+		if canReplayCompatibleStream(c) && shouldClassifyOpenAIUpstreamStreamReadError(err, c.Request.Context()) {
+			return nil, s.handleOpenAIUpstreamTransportError(c.Request.Context(), c, account, err, false)
+		}
+		if !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+			writeError(c, http.StatusBadGateway, "api_error", "Failed to read upstream response")
+		}
+		return nil, fmt.Errorf("read upstream body: %w", err)
+	}
+	// Some compatible relays return a JSON error with HTTP 200. Handle the
+	// envelope before converting it into an empty success or recording usage.
+	if !isCompatibleBufferedError(body) {
+		return body, nil
+	}
+	if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, body); failure != nil {
+		return nil, failure
+	}
+	message := extractOpenAISSEErrorMessage(body)
+	status := openAIStreamFailedEventSemanticStatus(body, message)
+	errType := "api_error"
+	if status == http.StatusBadRequest {
+		errType = "invalid_request_error"
+	} else if status < http.StatusBadRequest {
+		status = http.StatusBadGateway
+	}
+	message = firstNonEmpty(sanitizeUpstreamErrorMessage(message), "Upstream request failed")
+	setOpsUpstreamError(c, status, message, "")
+	MarkResponseCommitted(c)
+	writeError(c, status, errType, message)
+	return nil, errors.New("chat completions upstream returned an error")
 }
 
 // readCCUpstreamJSONResponse 读取并解析 CC 非流式 JSON 响应，失败时以调用方
@@ -394,12 +530,9 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	upstreamModel string,
 	writeError compatErrorWriter,
 ) (*apicompat.ChatCompletionsResponse, OpenAIUsage, error) {
-	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	respBody, err := s.readCCBufferedBody(c, resp, account, upstreamModel, writeError)
 	if err != nil {
-		if !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
-			writeError(c, http.StatusBadGateway, "api_error", "Failed to read upstream response")
-		}
-		return nil, OpenAIUsage{}, fmt.Errorf("read upstream body: %w", err)
+		return nil, OpenAIUsage{}, err
 	}
 
 	// Ollama Cloud DeepSeek 出站：在解析成结构体之前把 message/delta 里的

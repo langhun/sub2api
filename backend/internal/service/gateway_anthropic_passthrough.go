@@ -509,6 +509,30 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 	inPartialEvent := false
 	clientModel := compositeClientModel(ctx, "")
+	holdPreamble := true
+	var preamble []string
+	preambleBytes := 0
+	writeLine := func(line string) {
+		if clientDisconnected {
+			return
+		}
+		restored := reverseToolNamesIfPresentString(c, line)
+		_, err := io.WriteString(w, restored)
+		if err == nil {
+			_, err = io.WriteString(w, "\n")
+		}
+		if err != nil {
+			clientDisconnected = true
+			logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
+		} else if line == "" {
+			flusher.Flush()
+			lastDataAt = time.Now()
+			resetKeepaliveTimer()
+			inPartialEvent = false
+		} else {
+			inPartialEvent = true
+		}
+	}
 
 	for {
 		select {
@@ -517,7 +541,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				queueBudget.release(len(ev.line))
 			}
 			if !ok {
-				if !clientDisconnected {
+				if !clientDisconnected && !holdPreamble {
 					// 兜底补刷，确保最后一个未以空行结尾的事件也能及时送达客户端。
 					flusher.Flush()
 				}
@@ -620,11 +644,37 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			line := ev.line
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
+				if isCCStreamError(trimmed) {
+					body := []byte(trimmed)
+					message := extractOpenAISSEErrorMessage(body)
+					if holdPreamble && canReplayCompatibleStream(c) && shouldFailoverCompatibleStreamError(body, message) {
+						failure := s.sseStreamErrorEventFailover(ctx, c, account, resp, trimmed, model, false)
+						failure.StatusCode = openAIStreamFailureStatus(body, message)
+						return nil, failure
+					}
+					if holdPreamble {
+						writeLine("event: error")
+					}
+					writeLine(line)
+					writeLine("")
+					MarkResponseCommitted(c)
+					MarkOpsStreamError(c, "upstream_error", sanitizeUpstreamErrorMessage(message), openAIStreamFailureStatus(body, message))
+					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected},
+						fmt.Errorf("upstream Anthropic stream failed")
+				}
+				isPreamble := isCompatibleAnthropicPreamble(trimmed)
+				if holdPreamble && !isPreamble {
+					holdPreamble = false
+					for _, pending := range preamble {
+						writeLine(pending)
+					}
+					preamble = nil
+				}
 				observer.ObserveAnthropic([]byte(trimmed))
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
 				}
-				if firstTokenMs == nil && trimmed != "" && trimmed != "[DONE]" {
+				if firstTokenMs == nil && !isPreamble && trimmed != "" && trimmed != "[DONE]" {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
@@ -642,24 +692,17 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				}
 			}
 
-			if !clientDisconnected {
-				restored := reverseToolNamesIfPresentString(c, line)
-				if _, err := io.WriteString(w, restored); err != nil {
-					clientDisconnected = true
-					logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if _, err := io.WriteString(w, "\n"); err != nil {
-					clientDisconnected = true
-					logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if line == "" {
-					// 按 SSE 事件边界刷出，减少每行 flush 带来的 syscall 开销。
-					flusher.Flush()
-					lastDataAt = time.Now()
-					resetKeepaliveTimer()
-					inPartialEvent = false
-				} else {
-					inPartialEvent = true
+			if holdPreamble {
+				// Keep the upstream event boundary even when its opening
+				// lines are being held back from the client.
+				inPartialEvent = line != ""
+				if len(preamble) < 64 && preambleBytes+len(line)+1 <= 64*1024 {
+					preambleBytes += len(line) + 1
+					preamble = append(preamble, line)
 				}
+				continue
 			}
+			writeLine(line)
 
 		case <-intervalCh:
 			lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))

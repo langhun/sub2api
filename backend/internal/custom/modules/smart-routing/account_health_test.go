@@ -287,8 +287,7 @@ func TestResolveKeepsHealthyAccountsWhileOtherAccountsRecover(t *testing.T) {
 		require.True(t, ok)
 	}
 	expectRoutingProfile(mock, 9)
-	expectRoutingStats(mock, 2, 50, 50, 100)
-	expectRoutingStats(mock, 21, 50, 50, 200)
+	expectRoutingStats(mock, 100, 200, 2, 21)
 	state := &service.SmartRoutingRequestState{MainGroupID: 2, CurrentGroupID: 2, EndpointType: a.Endpoint, Stream: true}
 	ctx := service.WithSmartRoutingState(context.Background(), state)
 	id := int64(2)

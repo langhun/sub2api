@@ -1195,6 +1195,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					if failoverErr.ShouldReportAccountScheduleFailure() {
 						h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, nil), false, nil, err)
 					}
+					// A forwarded continuation can already have advanced state
+					// on this upstream, even if it has not returned output.
+					if previousResponseID != "" {
+						service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						return
+					}
 					if !failoverErr.ShouldRetryNextAccount() {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
@@ -2137,6 +2144,10 @@ func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, 
 	// client in-band, so its error passthrough rule is applied here instead.
 	if status, errType, msg, ok := service.ApplyOpenAIStreamFailedFrameRule(c, failoverErr); ok {
 		h.anthropicStreamingAwareError(c, status, errType, msg, streamStarted)
+		return
+	}
+	if failoverErr.Reason == service.DeepSeekAmbiguousBadRequestReason {
+		h.anthropicStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return
 	}
 	status, errType, errMsg := h.mapUpstreamError(failoverErr.StatusCode)
@@ -3726,6 +3737,40 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	ctx = wsPricingCtx
 	wsPoolDenials := newCompositePoolPlatformDenials()
 
+	// A busy upstream slot is safe to reselect only before the first proxy
+	// attempt, while the connection has no upstream response or session state.
+	// After entering the proxy, its existing turn retry contract owns recovery.
+	initialSlotCanReselect := requestPlatform == service.PlatformOpenAI &&
+		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
+		previousResponseID == "" && previousResponseCanMove &&
+		!gjson.GetBytes(firstMessage, "conversation").Exists() &&
+		strings.TrimSpace(c.GetHeader("conversation_id")) == "" &&
+		strings.TrimSpace(c.GetHeader("x-codex-turn-state")) == ""
+	upstreamProxyStarted := false
+	localSlotReselections := 0
+	retryInitialAccountSlot := func(accountID int64, decision service.OpenAIAccountScheduleDecision) bool {
+		if !initialSlotCanReselect || upstreamProxyStarted || ctx.Err() != nil ||
+			decision.StickyPreviousHit || decision.StickySessionHit {
+			return false
+		}
+		if state := service.SmartRoutingStateFromContext(ctx); state != nil {
+			if state.ContinuityLocked || state.ContinuityGroupID > 0 || state.ContinuityAccountID > 0 {
+				return false
+			}
+			if state.SmartRoutingActive {
+				return retrySmartRoutingCapacity(c, nil, accountID)
+			}
+		}
+		// Without a smart profile, only re-enter this group's selector and
+		// keep the same bounded limit as ordinary account switches.
+		if _, excluded := failedAccountIDs[accountID]; excluded || localSlotReselections >= maxAccountSwitches {
+			return false
+		}
+		localSlotReselections++
+		failedAccountIDs[accountID] = struct{}{}
+		return true
+	}
+
 	schedulerAttempted := false
 	for {
 		if ctx.Err() != nil {
@@ -3890,6 +3935,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 		if !selection.Acquired {
 			if selection.WaitPlan == nil {
+				if retryInitialAccountSlot(account.ID, scheduleDecision) {
+					continue
+				}
 				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "account is busy, please retry later")
 				return
 			}
@@ -3904,6 +3952,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return
 			}
 			if !fastAcquired {
+				if retryInitialAccountSlot(account.ID, scheduleDecision) {
+					continue
+				}
 				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "account is busy, please retry later")
 				return
 			}
@@ -4258,6 +4309,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 
 		for {
+			upstreamProxyStarted = true
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
@@ -4692,6 +4744,11 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 
 	// 先检查透传规则
 	if h.applyOpenAIFailoverPassthroughRule(c, statusCode, responseBody, streamStarted) {
+		return
+	}
+	if failoverErr.Reason == service.DeepSeekAmbiguousBadRequestReason {
+		service.SetOpsUpstreamError(c, statusCode, failoverErr.ClientMessage, "")
+		h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return
 	}
 

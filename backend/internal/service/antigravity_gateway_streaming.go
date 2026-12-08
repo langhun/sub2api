@@ -115,20 +115,22 @@ func handleStreamReadError(err error, clientDisconnected bool, prefix string) (d
 	return false, false
 }
 
+func antigravityStreamCanFailover(c *gin.Context) bool {
+	return !c.Writer.Written() && !IsResponseCommitted(c) && c.Request.Context().Err() == nil
+}
+
+func newAntigravityEmptyStreamFailoverError() *UpstreamFailoverError {
+	return &UpstreamFailoverError{
+		StatusCode:             http.StatusBadGateway,
+		ResponseBody:           []byte(`{"error":"empty stream response from upstream"}`),
+		RetryableOnSameAccount: true,
+	}
+}
+
 func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time) (*antigravityStreamResult, error) {
 	if upstreamResponseModelObserverFromContext(c) == nil {
 		beginUpstreamResponseModelObservation(c)
 	}
-	c.Status(resp.StatusCode)
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-
-	contentType := resp.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "text/event-stream; charset=utf-8"
-	}
-	c.Header("Content-Type", contentType)
 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
@@ -221,6 +223,20 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 	lastDataAt := time.Now()
 
 	cw := newAntigravityClientWriter(c.Writer, flusher, "antigravity gemini")
+	cw.beforeFirstWrite = func() {
+		c.Status(resp.StatusCode)
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		if requestID := resp.Header.Get("x-request-id"); requestID != "" {
+			c.Header("x-request-id", requestID)
+		}
+		contentType := resp.Header.Get("Content-Type")
+		if contentType == "" {
+			contentType = "text/event-stream; charset=utf-8"
+		}
+		c.Header("Content-Type", contentType)
+	}
 
 	// 仅发送一次错误事件，避免多次写入导致协议混乱
 	errorEventSent := false
@@ -229,8 +245,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 			return
 		}
 		errorEventSent = true
-		_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: {\"error\":\"%s\"}\n\n", reason)
-		flusher.Flush()
+		cw.Fprintf("event: error\ndata: {\"error\":\"%s\"}\n\n", reason)
 	}
 
 	var needsEventSeparator bool
@@ -241,6 +256,9 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 				queueBudget.release(len(ev.line))
 			}
 			if !ok {
+				if !cw.Disconnected() && antigravityStreamCanFailover(c) {
+					return nil, newAntigravityEmptyStreamFailoverError()
+				}
 				return &antigravityStreamResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: cw.Disconnected()}, nil
 			}
 			if ev.err != nil {
@@ -252,15 +270,22 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 					sendErrorEvent("response_too_large")
 					return &antigravityStreamResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
 				}
+				if antigravityStreamCanFailover(c) && isAntigravityRequestTransportError(ev.err, false) {
+					return nil, newAntigravityTransportFailoverError(ev.err)
+				}
 				sendErrorEvent("stream_read_error")
 				return nil, ev.err
 			}
 
-			lastDataAt = time.Now()
-
 			line := ev.line
 			s.observeAntigravityGeminiSSELine(c, line)
 			trimmed := strings.TrimRight(line, "\r\n")
+			// A leading upstream comment is only a heartbeat. The configured
+			// downstream keepalive can still commit the response when needed.
+			if strings.HasPrefix(trimmed, ":") && (rejectComments || !c.Writer.Written()) {
+				continue
+			}
+			lastDataAt = time.Now()
 			if strings.HasPrefix(trimmed, "data:") {
 				needsEventSeparator = false
 				payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
@@ -313,10 +338,6 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 				}
 				continue
 			}
-			if rejectComments && strings.HasPrefix(trimmed, ":") {
-				continue
-			}
-
 			cw.Fprintf("%s\n", line)
 			needsEventSeparator = true
 
@@ -330,8 +351,12 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 				return &antigravityStreamResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 			}
 			logger.LegacyPrintf("service.antigravity_gateway", "Stream data interval timeout (antigravity)")
+			timeoutErr := errors.New("stream data interval timeout")
+			if antigravityStreamCanFailover(c) {
+				return nil, newAntigravityTransportFailoverError(timeoutErr)
+			}
 			sendErrorEvent("stream_timeout")
-			return &antigravityStreamResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
+			return &antigravityStreamResult{usage: usage, firstTokenMs: firstTokenMs}, timeoutErr
 
 		case <-keepaliveCh:
 			if cw.Disconnected() {
@@ -995,20 +1020,29 @@ func (s *AntigravityGatewayService) handleClaudeStreamToNonStreaming(c *gin.Cont
 
 // handleClaudeStreamingResponse 处理 Claude 流式响应（Gemini SSE → Claude SSE 转换）
 func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) (*antigravityStreamResult, error) {
-	return streamGeminiSSEAsClaude(c, resp, startTime, originalModel, s.settingService.cfg, func(line string) {
+	return streamGeminiSSEAsClaudeWithPolicy(c, resp, startTime, originalModel, s.settingService.cfg, func(line string) {
 		s.observeAntigravityGeminiSSELine(c, line)
-	}, antigravity.ResponseTransformOptions{})
+	}, antigravity.ResponseTransformOptions{}, true)
 }
 
 // streamGeminiSSEAsClaude 把上游 Gemini SSE 转换为 Claude SSE 写给客户端。
 // 每读到一行上游 SSE 先交给 observeLine，由调用方记录它需要的上游信息。
 // opts 与非流式 antigravity.TransformGeminiToClaudeWithOptions 的选项含义相同；零值不改变输出。
 func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string), opts antigravity.ResponseTransformOptions) (*antigravityStreamResult, error) {
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
+	return streamGeminiSSEAsClaudeWithPolicy(c, resp, startTime, originalModel, cfg, observeLine, opts, false)
+}
+
+func streamGeminiSSEAsClaudeWithPolicy(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string), opts antigravity.ResponseTransformOptions, allowPreOutputFailover bool) (*antigravityStreamResult, error) {
+	writeStreamHeaders := func() {
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		c.Status(http.StatusOK)
+	}
+	if !allowPreOutputFailover {
+		writeStreamHeaders()
+	}
 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
@@ -1110,6 +1144,14 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 	lastDataAt := time.Now()
 
 	cw := newAntigravityClientWriter(c.Writer, flusher, "antigravity claude")
+	if allowPreOutputFailover {
+		cw.beforeFirstWrite = func() {
+			writeStreamHeaders()
+			if requestID := resp.Header.Get("x-request-id"); requestID != "" {
+				c.Header("x-request-id", requestID)
+			}
+		}
+	}
 
 	// 仅发送一次错误事件，避免多次写入导致协议混乱
 	errorEventSent := false
@@ -1118,6 +1160,7 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 			return
 		}
 		errorEventSent = true
+		cw.prepareFirstWrite()
 		_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: {\"error\":\"%s\"}\n\n", reason)
 		flusher.Flush()
 	}
@@ -1142,11 +1185,13 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 				} else if !processor.MessageStartSent() && !cw.Disconnected() {
 					// 整个流未收到任何可解析的上游数据（全部 SSE 行均无法被 JSON 解析），
 					// 触发 failover 在同账号重试，避免向客户端发出缺少 message_start 的残缺流
-					logger.LegacyPrintf("service.antigravity_gateway", "[antigravity-Claude-Stream] empty stream response (no valid events parsed), triggering failover")
-					return nil, &UpstreamFailoverError{
-						StatusCode:             http.StatusBadGateway,
-						ResponseBody:           []byte(`{"error":"empty stream response from upstream"}`),
-						RetryableOnSameAccount: true,
+					if !allowPreOutputFailover || antigravityStreamCanFailover(c) {
+						logger.LegacyPrintf("service.antigravity_gateway", "[antigravity-Claude-Stream] empty stream response (no valid events parsed), triggering failover")
+						return nil, newAntigravityEmptyStreamFailoverError()
+					}
+					if c.Request.Context().Err() == nil {
+						sendErrorEvent("empty_stream_response")
+						return nil, errors.New("empty stream response from upstream")
 					}
 				}
 				return &antigravityStreamResult{usage: convertUsage(agUsage), firstTokenMs: firstTokenMs, clientDisconnect: cw.Disconnected()}, nil
@@ -1159,6 +1204,9 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 					logger.LegacyPrintf("service.antigravity_gateway", "SSE line too long (antigravity): max_size=%d error=%v", maxLineSize, ev.err)
 					sendErrorEvent("response_too_large")
 					return &antigravityStreamResult{usage: convertUsage(nil), firstTokenMs: firstTokenMs}, ev.err
+				}
+				if allowPreOutputFailover && antigravityStreamCanFailover(c) && isAntigravityRequestTransportError(ev.err, false) {
+					return nil, newAntigravityTransportFailoverError(ev.err)
 				}
 				sendErrorEvent("stream_read_error")
 				return nil, fmt.Errorf("stream read error: %w", ev.err)
@@ -1187,8 +1235,12 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 				return &antigravityStreamResult{usage: finishUsage(), firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 			}
 			logger.LegacyPrintf("service.antigravity_gateway", "Stream data interval timeout (antigravity)")
+			timeoutErr := errors.New("stream data interval timeout")
+			if allowPreOutputFailover && antigravityStreamCanFailover(c) {
+				return nil, newAntigravityTransportFailoverError(timeoutErr)
+			}
 			sendErrorEvent("stream_timeout")
-			return &antigravityStreamResult{usage: convertUsage(nil), firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
+			return &antigravityStreamResult{usage: convertUsage(nil), firstTokenMs: firstTokenMs}, timeoutErr
 
 		case <-keepaliveCh:
 			if cw.Disconnected() {

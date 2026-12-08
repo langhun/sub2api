@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 type routeFeedback struct {
@@ -54,12 +55,16 @@ type routeAuditEvent struct {
 }
 
 func (m *Module) RoutingAccountMetrics(ctx context.Context, groupID int64, model, endpoint string, stream bool) map[int64]service.SmartRoutingAccountMetric {
-	if m.repo == nil || m.repo.db == nil {
+	return m.loadAccountMetrics(ctx, []int64{groupID}, model, endpoint, stream)[groupID]
+}
+
+func (m *Module) loadAccountMetrics(ctx context.Context, groupIDs []int64, model, endpoint string, stream bool) map[int64]map[int64]service.SmartRoutingAccountMetric {
+	if m == nil || m.repo == nil || m.repo.db == nil || len(groupIDs) == 0 {
 		return nil
 	}
-	readCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	readCtx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
-	rows, err := m.repo.db.QueryContext(readCtx, `SELECT account_id,
+	rows, err := m.repo.db.QueryContext(readCtx, `SELECT group_id, account_id,
 		COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '15 minutes'),
 		COUNT(*) FILTER (WHERE success AND account_speed_ms>0 AND created_at>=NOW()-INTERVAL '15 minutes'),
 		COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY account_speed_ms) FILTER (WHERE success AND account_speed_ms>0 AND created_at>=NOW()-INTERVAL '15 minutes'),0),
@@ -71,23 +76,24 @@ func (m *Module) RoutingAccountMetrics(ctx context.Context, groupID int64, model
 		COALESCE(percentile_cont(0.9) WITHIN GROUP (ORDER BY account_speed_ms) FILTER (WHERE success AND account_speed_ms>0),0),
 		COUNT(*) FILTER (WHERE NOT success)::float / GREATEST(COUNT(*),1)
         FROM (
-			SELECT DISTINCT ON (request_id, group_id, account_id) account_id, success, account_speed_ms, created_at
+			SELECT DISTINCT ON (request_id, group_id, account_id) group_id, account_id, success, account_speed_ms, created_at
             FROM custom_route_attempts
-            WHERE group_id=$1 AND requested_model=$2 AND endpoint_type=$3 AND stream=$4
+            WHERE group_id = ANY($1::bigint[]) AND requested_model=$2 AND endpoint_type=$3 AND stream=$4
 			  AND created_at>=NOW()-INTERVAL '1 hour'
             ORDER BY request_id, group_id, account_id, attempt DESC
-        ) final_attempts GROUP BY account_id`, groupID, model, endpoint, stream)
+        ) final_attempts GROUP BY group_id, account_id`, pq.Array(groupIDs), model, endpoint, stream)
 	if err != nil {
 		slog.Warn("smart_routing_account_metrics_failed", "error", err)
 		return nil
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[int64]service.SmartRoutingAccountMetric{}
+	out := make(map[int64]map[int64]service.SmartRoutingAccountMetric, len(groupIDs))
 	for rows.Next() {
-		var id int64
+		var groupID, id int64
 		var recentSamples, recentSpeedSamples, fallbackSamples, fallbackSpeedSamples int64
 		var recentSpeed, recentP90, recentError, fallbackSpeed, fallbackP90, fallbackError float64
-		if rows.Scan(&id, &recentSamples, &recentSpeedSamples, &recentSpeed, &recentP90, &recentError, &fallbackSamples, &fallbackSpeedSamples, &fallbackSpeed, &fallbackP90, &fallbackError) != nil {
+		if err := rows.Scan(&groupID, &id, &recentSamples, &recentSpeedSamples, &recentSpeed, &recentP90, &recentError, &fallbackSamples, &fallbackSpeedSamples, &fallbackSpeed, &fallbackP90, &fallbackError); err != nil {
+			slog.Warn("smart_routing_account_metrics_failed", "error", err)
 			return nil
 		}
 		metric := service.SmartRoutingAccountMetric{Samples: recentSamples, SpeedSamples: recentSpeedSamples, SpeedMs: recentSpeed, SpeedP90Ms: recentP90, ErrorRate: recentError}
@@ -97,9 +103,13 @@ func (m *Module) RoutingAccountMetrics(ctx context.Context, groupID int64, model
 		if recentSpeedSamples < minSamples && fallbackSpeedSamples >= minSamples {
 			metric.SpeedSamples, metric.SpeedMs, metric.SpeedP90Ms = fallbackSpeedSamples, fallbackSpeed, fallbackP90
 		}
-		out[id] = metric
+		if out[groupID] == nil {
+			out[groupID] = make(map[int64]service.SmartRoutingAccountMetric)
+		}
+		out[groupID][id] = metric
 	}
-	if rows.Err() != nil {
+	if err := rows.Err(); err != nil {
+		slog.Warn("smart_routing_account_metrics_failed", "error", err)
 		return nil
 	}
 	return out

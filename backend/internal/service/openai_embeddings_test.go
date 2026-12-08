@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,4 +186,43 @@ func TestForwardEmbeddings_NonAccessFailoverKeepsLegacyShape(t *testing.T) {
 	require.Empty(t, failoverErr.ClientMessage)
 	require.Nil(t, failoverErr.ResponseHeaders)
 	require.False(t, c.Writer.Written())
+}
+
+func TestForwardEmbeddings_DoesNotCommitRetryableFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		up            *httpUpstreamRecorder
+		switchAccount bool
+	}{
+		{"failed connection", &httpUpstreamRecorder{err: io.ErrUnexpectedEOF}, true},
+		{"interrupted body", &httpUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusOK, Body: passthroughErrReadCloser{},
+		}}, true},
+		{"embedded rate limit", &httpUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"rate_limit_error","message":"Rate limited"}}`)),
+		}}, true},
+		{"invalid input", &httpUpstreamRecorder{resp: &http.Response{
+			StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","param":"input","message":"Invalid input; please retry with text."}}`)),
+		}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := []byte(`{"model":"text-embedding-3-small","input":"hi"}`)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", bytes.NewReader(body))
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: tt.up}
+			account := &Account{ID: 45, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}}
+			result, err := svc.ForwardEmbeddings(c.Request.Context(), c, account, body, "")
+			require.Nil(t, result)
+			var failure *UpstreamFailoverError
+			if tt.switchAccount {
+				require.ErrorAs(t, err, &failure)
+				require.False(t, c.Writer.Written())
+				return
+			}
+			require.Error(t, err)
+			require.False(t, errors.As(err, &failure))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
 }

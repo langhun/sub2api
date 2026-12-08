@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/gemini"
@@ -581,6 +582,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		}
 	}
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
+	var failedOverAccountIDs []int64
 
 	// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
 	// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
@@ -786,7 +788,13 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
+				if service.GatewayStreamSemanticOutputStarted(c) {
+					return
+				}
 				failoverAction := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr, account.CooldownGeneration)
+				if _, failed := fs.FailedAccountIDs[account.ID]; failed && !slices.Contains(failedOverAccountIDs, account.ID) {
+					failedOverAccountIDs = append(failedOverAccountIDs, account.ID)
+				}
 				switch failoverAction {
 				case FailoverContinue:
 					continue
@@ -806,6 +814,17 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			failoverClientGone(c)
 			reqLog.Error("gemini.forward_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 			return
+		}
+
+		if len(failedOverAccountIDs) > 0 && cachedContentBinding == nil && sessionKey != "" {
+			// A temporary admission veto preserves the sticky key. An upstream
+			// failure followed by success on a backup should replace that binding.
+			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
+			bindErr := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, apiKey.GroupID, sessionKey, account.ID, failedOverAccountIDs)
+			cancelBind()
+			if bindErr != nil {
+				reqLog.Warn("gemini.failover_sticky_writeback_failed", zap.Error(bindErr))
+			}
 		}
 
 		// 捕获请求信息（用于异步记录，避免在 goroutine 中访问 gin.Context）

@@ -267,6 +267,20 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	})
 
 	if scan.Err != nil {
+		var failure *UpstreamFailoverError
+		if errors.As(scan.Err, &failure) {
+			return nil, failure
+		}
+		if status, code, message, ok := scan.clientFailure(); ok && !clientDisconnected {
+			MarkResponseCommitted(c)
+			if c.Writer.Written() {
+				source, _ := json.Marshal(gin.H{"error": gin.H{"code": code, "message": message}})
+				_, _ = fmt.Fprint(c.Writer, buildOpenAIResponseFailedSSEWithCreatedAtSequence(state.ResponseID, originalModel, state.Created, int64(state.SequenceNumber), source, message))
+				c.Writer.Flush()
+			} else {
+				writeOpenAIResponsesFallbackError(c, status, code, message)
+			}
+		}
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,

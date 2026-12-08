@@ -677,7 +677,10 @@ func (s *OpenAIGatewayService) handleAnthropicBufferedStreamingResponse(
 			return nil, fmt.Errorf("openai cyber_policy: %s", msg)
 		}
 		message := openAICompatFailedResponseMessage(finalResponse)
-		if openAIStreamFailedEventShouldFailover(payload, message) {
+		if failure := s.deepSeekStreamFailover(c, resp, account, upstreamModel, payload); failure != nil {
+			return nil, failure
+		}
+		if !s.managesDeepSeekFailover(account) && openAIStreamFailedEventShouldFailover(payload, message) {
 			return nil, s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payload, message, upstreamModel, resp.Header)
 		}
 		message = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", payload, message)
@@ -1064,6 +1067,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	searchCount := 0
 	streamSearchSeen := make(map[string]struct{})
 	countSearch := account != nil && account.IsGrok()
+	deepSeek := s.managesDeepSeekFailover(account)
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 
@@ -1210,7 +1214,13 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 				if isBareErrorEvent {
 					shouldFailover = openAIStreamErrorEventShouldFailover(payloadBytes, message)
 				}
-				if !clientOutputStarted && shouldFailover {
+				if !clientOutputStarted {
+					if failure := s.deepSeekStreamFailover(c, resp, account, upstreamModel, payloadBytes); failure != nil {
+						streamFailoverErr = failure
+						return true
+					}
+				}
+				if !clientOutputStarted && !s.managesDeepSeekFailover(account) && shouldFailover {
 					streamFailoverErr = s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payloadBytes, message, upstreamModel, resp.Header)
 					return true
 				}
@@ -1253,7 +1263,11 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 					)
 					continue
 				}
-				if err := emit(sse, isTerminalEvent || evt.Type == "content_block_delta"); err != nil {
+				release := isTerminalEvent || evt.Type == "content_block_delta"
+				if deepSeek {
+					release = release || openAIStreamDataStartsClientOutput(payload, eventType) || held.Len()+len(sse) > 64*1024
+				}
+				if err := emit(sse, release); err != nil {
 					clientDisconnected = true
 					logger.L().Info("openai messages stream: client disconnected, continuing to drain upstream for billing",
 						zap.String("request_id", requestID),

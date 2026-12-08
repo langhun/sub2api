@@ -1419,7 +1419,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	if requestID == "" {
 		requestID = resp.Header.Get("x-goog-request-id")
 	}
-	if requestID != "" {
+	if requestID != "" && !stream && resp.StatusCode >= 400 {
 		c.Header("x-request-id", requestID)
 	}
 
@@ -1578,18 +1578,34 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	} else {
 		if useUpstreamStream {
 			var best geminiResponseSignal
+			var failoverPayload []byte
 			collected, usageObj, stats, err := collectGeminiSSEObserved(s.cfg, resp.Body, isOAuth, func(rawBytes []byte) {
 				if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
 					best = sig
+					if geminiNativeSignalCanFailOver(sig) {
+						failoverPayload = rawBytes
+					}
 				}
 			})
 			if err != nil {
 				return nil, s.writeGoogleError(c, http.StatusBadGateway, "Failed to read upstream stream")
 			}
+			if len(failoverPayload) > 0 {
+				return nil, geminiNativeOutputFailover(c, account, requestID, best, failoverPayload, nil)
+			}
+			if stats.dataEvents == 0 {
+				raw := stats.fallback.Bytes()
+				if sig, ok := detectGeminiResponseSignal(raw); ok && geminiNativeSignalCanFailOver(sig) {
+					return nil, geminiNativeOutputFailover(c, account, requestID, sig, raw, nil)
+				}
+			}
 			s.finalizeGeminiSSESignal(c, account, false, requestID, best, stats.dataEvents > 0, stats.fallback)
 			b, _ := json.Marshal(collected)
 			upstreamResponseModelObserverFromContext(c).ObserveGemini(b)
 			observeGeminiImageOutputs(c, b)
+			if requestID != "" {
+				c.Header("x-request-id", requestID)
+			}
 			c.Data(http.StatusOK, "application/json", b)
 			usage = usageObj
 		} else {
@@ -2963,12 +2979,18 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	observer.ObserveGemini(respBody)
 	observeGeminiImageOutputs(c, respBody)
 	if sig, ok := detectGeminiResponseSignalInBody(respBody); ok {
+		if gjson.ParseBytes(respBody).IsObject() && geminiNativeSignalCanFailOver(sig) {
+			return nil, geminiNativeOutputFailover(c, account, upstreamRequestID, sig, respBody, nil)
+		}
 		s.markGeminiResponseSignal(c, account, sig, false, upstreamRequestID)
 	} else if isGeminiEmptyResponseBody(respBody) {
 		s.markGeminiEmptyResponse(c, account, false, upstreamRequestID)
 	}
 
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	if upstreamRequestID != "" {
+		c.Header("x-request-id", upstreamRequestID)
+	}
 
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
@@ -2993,20 +3015,10 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 		logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] ====================================================")
 	}
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-	}
-
-	c.Status(resp.StatusCode)
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "text/event-stream; charset=utf-8"
 	}
-	c.Header("Content-Type", contentType)
 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
@@ -3025,37 +3037,67 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	fallback := &geminiSSEFallbackBody{}
 	clientDisconnect := false
 	finished := false
+	outputStarted := false
+	var prelude bytes.Buffer
+	write := func(chunk string) {
+		if !outputStarted {
+			outputStarted = true
+			if s.responseHeaderFilter != nil {
+				responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+			}
+			c.Status(resp.StatusCode)
+			c.Header("Content-Type", contentType)
+			c.Header("Cache-Control", "no-cache")
+			c.Header("Connection", "keep-alive")
+			c.Header("X-Accel-Buffering", "no")
+			if upstreamRequestID != "" {
+				c.Header("x-request-id", upstreamRequestID)
+			}
+			if prelude.Len() > 0 {
+				_, _ = c.Writer.Write(prelude.Bytes())
+				prelude = bytes.Buffer{}
+			}
+		}
+		_, _ = io.WriteString(c.Writer, chunk)
+		flusher.Flush()
+	}
+
+	failBeforeOutput := func(sig geminiResponseSignal, body []byte, cause error) error {
+		return geminiNativeOutputFailover(c, account, upstreamRequestID, sig, body, cause)
+	}
+	emptyResponse := geminiResponseSignal{
+		Status: http.StatusBadGateway, Message: "Gemini upstream returned an empty stream body", Reason: geminiSignalEmptyStreamReason,
+	}
 
 	for {
 		line, err := reader.ReadLineString()
 		// 读错误时 line 是未以换行结尾的残行，不透传也不参与用量统计；EOF 时的末行完整有效。
 		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
 			trimmed := strings.TrimRight(line, "\r\n")
+			chunk := line
+			hasOutput := false
 			if strings.HasPrefix(trimmed, "data:") {
 				payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
-				// Keepalive / done markers
-				if payload == "" || payload == "[DONE]" {
-					_, _ = io.WriteString(c.Writer, line)
-					flusher.Flush()
-				} else {
-					var rawToWrite string
-					rawToWrite = payload
-
-					var rawBytes []byte
+				if payload != "" && payload != "[DONE]" {
+					rawBytes := []byte(payload)
 					if isOAuth {
-						innerBytes, err := unwrapGeminiResponse([]byte(payload))
-						if err == nil {
-							rawToWrite = string(innerBytes)
+						if innerBytes, unwrapErr := unwrapGeminiResponse(rawBytes); unwrapErr == nil {
 							rawBytes = innerBytes
 						}
-					} else {
-						rawBytes = []byte(payload)
+						chunk = "data: " + string(rawBytes) + "\n\n"
 					}
 
 					sawDataEvent = true
-					if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
-						best = sig
+					sig, hasSignal := detectGeminiResponseSignal(rawBytes)
+					if hasSignal {
+						if !outputStarted && geminiNativeSignalCanFailOver(sig) {
+							return nil, failBeforeOutput(sig, rawBytes, nil)
+						}
+						if sig.Kind > best.Kind {
+							best = sig
+						}
 					}
+					hasOutput = outputStarted || hasSignal || geminiNativeChunkHasOutput(rawBytes)
 					if u := extractGeminiUsage(rawBytes); u != nil {
 						usage = u
 					}
@@ -3066,26 +3108,28 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 						finished = true
 					}
 
-					if firstTokenMs == nil {
+					if hasOutput && firstTokenMs == nil {
 						ms := int(time.Since(startTime).Milliseconds())
 						firstTokenMs = &ms
 					}
+				}
+			} else if !sawDataEvent {
+				fallback.AddLine(trimmed)
+			}
 
-					if isOAuth {
-						// SSE format requires double newline (\n\n) to separate events
-						_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", rawToWrite)
-					} else {
-						// Pass-through for AI Studio responses.
-						_, _ = io.WriteString(c.Writer, line)
-					}
-					flusher.Flush()
-				}
+			if outputStarted || hasOutput {
+				write(chunk)
+			} else if len(chunk) <= geminiSSEFallbackBodyLimit-prelude.Len() {
+				prelude.WriteString(chunk)
 			} else {
-				if !sawDataEvent {
-					fallback.AddLine(trimmed)
+				if !sawDataEvent && !strings.HasPrefix(strings.ToLower(contentType), "text/event-stream") {
+					// Keep the opaque passthrough for unusually large non-SSE responses.
+					write(chunk)
+				} else {
+					return nil, failBeforeOutput(geminiResponseSignal{
+						Status: http.StatusBadGateway, Reason: "UPSTREAM_STREAM_TOO_LARGE", Message: "Gemini upstream stream prelude exceeded the buffer limit",
+					}, nil, nil)
 				}
-				_, _ = io.WriteString(c.Writer, line)
-				flusher.Flush()
 			}
 		}
 
@@ -3094,6 +3138,11 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 		}
 		if err != nil {
 			if !geminiStreamAbortedWithBillableOutput(c, err, usage) {
+				if !outputStarted && c.Request.Context().Err() == nil {
+					return nil, failBeforeOutput(geminiResponseSignal{
+						Status: http.StatusBadGateway, Reason: "UPSTREAM_STREAM_READ_ERROR", Message: "Gemini upstream stream ended before output",
+					}, nil, err)
+				}
 				return nil, err
 			}
 			clientDisconnect = true
@@ -3102,9 +3151,76 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 		}
 	}
 
+	if !outputStarted {
+		if err := c.Request.Context().Err(); err != nil {
+			return nil, err
+		}
+		fallbackBody := fallback.Bytes()
+		if sawDataEvent || isGeminiEmptyResponseBody(fallbackBody) || !gjson.ValidBytes(fallbackBody) {
+			return nil, failBeforeOutput(emptyResponse, nil, nil)
+		}
+		if sig, ok := detectGeminiResponseSignalInBody(fallbackBody); ok && geminiNativeSignalCanFailOver(sig) {
+			return nil, failBeforeOutput(sig, fallbackBody, nil)
+		}
+		// Some upstream gateways return the full JSON response to a streaming request.
+		write("")
+	}
 	s.finalizeGeminiSSESignal(c, account, true, upstreamRequestID, best, sawDataEvent, fallback)
 
 	return &geminiNativeStreamResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnect, finished: finished}, nil
+}
+
+func geminiNativeSignalCanFailOver(sig geminiResponseSignal) bool {
+	return sig.Kind == geminiSignalError && (sig.Status == http.StatusTooManyRequests || sig.Status >= 500)
+}
+
+func geminiNativeOutputFailover(c *gin.Context, account *Account, upstreamRequestID string, sig geminiResponseSignal, body []byte, cause error) *UpstreamFailoverError {
+	// A successful retry must not inherit an application error from this attempt.
+	event := OpsUpstreamErrorEvent{
+		ProxyID:            opsUpstreamProxyID(account),
+		ProxyName:          opsUpstreamProxyName(account),
+		Platform:           PlatformGemini,
+		UpstreamStatusCode: sig.Status,
+		UpstreamRequestID:  upstreamRequestID,
+		Kind:               "failover",
+		Message:            sanitizeUpstreamErrorMessage(sig.Message),
+	}
+	if account != nil {
+		event.Platform, event.AccountID, event.AccountName = account.Platform, account.ID, account.Name
+	}
+	appendOpsUpstreamError(c, event)
+	if len(body) == 0 {
+		body, _ = json.Marshal(map[string]any{"error": map[string]any{
+			"code": sig.Status, "message": sig.Message, "status": sig.Reason,
+		}})
+	}
+	return &UpstreamFailoverError{
+		StatusCode:        sig.Status,
+		ResponseBody:      body,
+		Scope:             GatewayFailureScopeAccount,
+		NextAccountAction: NextAccountRetry,
+		cause:             cause,
+	}
+}
+
+func geminiNativeChunkHasOutput(body []byte) bool {
+	if !gjson.ValidBytes(body) {
+		return false
+	}
+	for _, candidate := range gjson.GetBytes(body, "candidates").Array() {
+		if candidate.Get("finishReason").String() != "" {
+			return true
+		}
+		for _, part := range candidate.Get("content.parts").Array() {
+			if part.Get("text").String() != "" || part.Get("inlineData").IsObject() ||
+				part.Get("functionCall").IsObject() || part.Get("functionResponse").IsObject() ||
+				part.Get("fileData").IsObject() || part.Get("executableCode").IsObject() ||
+				part.Get("codeExecutionResult").IsObject() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // unwrapGeminiResponse 解包 Gemini OAuth 响应中的 response 字段
