@@ -124,6 +124,10 @@ if (typeof window !== 'undefined') {
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
   const onMediaChange = (event: MediaQueryListEvent) => {
     systemTheme.value = event.matches ? 'dark' : 'light'
+    // Keep the document class synchronized immediately. The reactive watcher
+    // is batched, while browser media-query events can arrive during module
+    // replacement or other global theme updates.
+    applyTheme()
   }
   if (typeof mediaQuery.addEventListener === 'function') mediaQuery.addEventListener('change', onMediaChange)
   else mediaQuery.addListener?.(onMediaChange)
