@@ -25,6 +25,47 @@ type geminiCompatHTTPUpstreamStub struct {
 	lastReq  *http.Request
 }
 
+func TestGeminiStream_FirstOutputDeadline(t *testing.T) {
+	for _, protocol := range []string{"native", "messages", "chat", "responses"} {
+		t.Run(protocol, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/stream", nil)
+			body := newOpenAICompatBlockingReadCloser([]byte(": heartbeat\n\ndata: {\"usageMetadata\":{\"promptTokenCount\":2}}\n\n"))
+			defer func() { _ = body.Close() }()
+			resp := &http.Response{StatusCode: http.StatusOK, Body: body}
+			svc := &GeminiMessagesCompatService{cfg: &config.Config{Gateway: config.GatewayConfig{StreamFirstOutputTimeoutSeconds: 1}}}
+			done := make(chan error, 1)
+			go func() {
+				var err error
+				switch protocol {
+				case "native":
+					_, err = svc.handleNativeStreamingResponse(c, resp, time.Now(), false, &Account{ID: 1, Platform: PlatformGemini}, "", false)
+				case "messages":
+					_, err = svc.handleStreamingResponse(c, resp, time.Now(), "gemini", nil, false)
+				default:
+					opts := geminiOpenAIForwardOptions{protocol: geminiOpenAIProtocolChatCompletions}
+					if protocol == "responses" {
+						opts.protocol = geminiOpenAIProtocolResponses
+					}
+					_, err = svc.handleOpenAIStreamingResponseFromGemini(c.Request.Context(), c, resp, time.Now(), "gemini", false, opts, nil)
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				var failover *UpstreamFailoverError
+				require.ErrorAs(t, err, &failover)
+				require.True(t, failover.ShouldRetryNextAccount())
+				require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
+				require.Empty(t, rec.Body.String())
+			case <-time.After(2500 * time.Millisecond):
+				t.Fatal("first-output deadline did not terminate the attempt")
+			}
+		})
+	}
+}
+
 func (s *geminiCompatHTTPUpstreamStub) Do(req *http.Request, proxyURL string, accountID int64, accountConcurrency int) (*http.Response, error) {
 	s.calls++
 	s.lastReq = req
@@ -1267,13 +1308,13 @@ func TestGeminiStreamsRetainUsageAfterEmptyMetadata(t *testing.T) {
 				require.Contains(t, rec.Body.String(), "data: [DONE]")
 			})
 			t.Run("Messages", func(t *testing.T) {
-				result, err := svc.handleStreamingResponse(newContext(httptest.NewRecorder()), newResponse(), time.Now(), model)
+				result, err := svc.handleStreamingResponse(newContext(httptest.NewRecorder()), newResponse(), time.Now(), model, nil, false)
 				require.NoError(t, err)
 				require.Equal(t, &want, result.usage)
 			})
 			t.Run("Gemini native", func(t *testing.T) {
 				rec := httptest.NewRecorder()
-				result, err := svc.handleNativeStreamingResponse(newContext(rec), newResponse(), time.Now(), false, nil, "")
+				result, err := svc.handleNativeStreamingResponse(newContext(rec), newResponse(), time.Now(), false, nil, "", false)
 				require.NoError(t, err)
 				require.Equal(t, &want, result.usage)
 				require.Equal(t, stream, rec.Body.String())
@@ -1491,7 +1532,7 @@ func TestGeminiMessagesHandleStreamingResponse_ClosesToolBlockBeforeText(t *test
 	c, _ := gin.CreateTestContext(rec)
 
 	svc := &GeminiMessagesCompatService{}
-	result, err := svc.handleStreamingResponse(c, resp, time.Now(), "claude-3-5-sonnet")
+	result, err := svc.handleStreamingResponse(c, resp, time.Now(), "claude-3-5-sonnet", nil, false)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 

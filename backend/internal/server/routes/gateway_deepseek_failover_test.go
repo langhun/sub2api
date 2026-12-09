@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,7 +48,7 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 		groupPlatform, protocol, success string
 		status, wantStatus               int
 		wantSecond, repeat, mixed        bool
-		allFail                          bool
+		allFail, stall                   bool
 	}{
 		{name: "chat and sticky retry", path: "/v1/chat/completions", request: chat, failure: opaque, status: 400, wantStatus: 200, wantSecond: true, repeat: true},
 		{name: "messages bridge", path: "/v1/messages", request: msg, failure: opaque, status: 400, wantStatus: 200, wantSecond: true},
@@ -74,9 +75,12 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 		{name: "stream overloaded", path: "/v1/chat/completions", request: stream, failure: role + busy, status: 200, wantStatus: 200, wantSecond: true},
 		{name: "stream after text", path: "/v1/chat/completions", request: stream, failure: role + text + "data: " + opaque + "\n\n", status: 200, wantStatus: 200},
 		{name: "stream empty after role", path: "/v1/chat/completions", request: stream, failure: role, status: 200, wantStatus: 200, wantSecond: true},
+		{name: "stream stalls after role", path: "/v1/chat/completions", request: stream, failure: role, status: 200, wantStatus: 200, wantSecond: true, repeat: true, stall: true},
 		{name: "stream messages bridge", path: "/v1/messages", request: msgStream, failure: role + inBand, status: 200, wantStatus: 200, wantSecond: true},
+		{name: "stream messages bridge stalls after role", path: "/v1/messages", request: msgStream, failure: role, status: 200, wantStatus: 200, wantSecond: true, stall: true},
 		{name: "stream messages bridge after text", path: "/v1/messages", request: msgStream, failure: role + text + inBand, status: 200, wantStatus: 200},
 		{name: "stream responses bridge", path: "/v1/responses", request: respStream, failure: role + inBand, status: 200, wantStatus: 200, wantSecond: true},
+		{name: "stream responses bridge stalls after role", path: "/v1/responses", request: respStream, failure: role, status: 200, wantStatus: 200, wantSecond: true, stall: true},
 		{name: "stream responses bridge after text", path: "/v1/responses", request: respStream, failure: role + text, status: 200, wantStatus: 200},
 		{name: "stream native responses", path: "/v1/responses", request: respStream, failure: respStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "responses", success: respGood},
 		{name: "stream chat via responses", path: "/v1/chat/completions", request: stream, failure: respStart + inBand, status: 200, wantStatus: 200, wantSecond: true, protocol: "responses", success: respGood},
@@ -119,6 +123,12 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 					}
 					r := compositeDispatchResponse(contentType, tc.failure)
 					r.StatusCode = tc.status
+					if tc.stall {
+						reader, writer := io.Pipe()
+						r.Body = reader
+						go func() { _, _ = io.WriteString(writer, tc.failure) }()
+						t.Cleanup(func() { _ = writer.Close(); _ = reader.Close() })
+					}
 					return r
 				}
 				if tc.success != "" {
@@ -133,7 +143,13 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 			if tc.mixed {
 				accounts = append(accounts, newPoolPolicyAccountWithMapping(4913, service.PlatformAnthropic, 90, map[string]any{"deepseek-flash": "claude-sonnet-4-5"}))
 			}
-			router, _ := newCompositePoolPolicyTestRouter(t, poolPolicyRouterInput{group: group, accounts: accounts, upstream: upstream})
+			firstOutputTimeout := 0
+			if tc.stall {
+				firstOutputTimeout = 1
+			}
+			router, _ := newCompositePoolPolicyTestRouter(t, poolPolicyRouterInput{
+				group: group, accounts: accounts, upstream: upstream, streamFirstOutputTimeout: firstOutputTimeout,
+			})
 			send := func() *httptest.ResponseRecorder {
 				req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.request))
 				req.Header.Set("Content-Type", "application/json")
@@ -177,6 +193,14 @@ func TestDeepSeekGatewaySwitchesUpstreamsBeforeOutput(t *testing.T) {
 			if tc.repeat {
 				send()
 				wantIDs = append(wantIDs, second)
+			}
+			if tc.stall {
+				if tc.path == "/v1/responses" {
+					require.Equal(t, 1, strings.Count(w.Body.String(), "event: response.output_text.delta"), w.Body.String())
+				} else {
+					require.Equal(t, 1, strings.Count(w.Body.String(), "second text"), w.Body.String())
+				}
+				require.NotContains(t, w.Body.String(), "first_output_timeout")
 			}
 			var ids []int64
 			for _, req := range upstream.capturedSnapshot() {

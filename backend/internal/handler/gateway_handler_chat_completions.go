@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -103,6 +104,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	reqLog = reqLog.With(zap.String("model", reqModel), zap.Bool("stream", reqStream))
 
 	setOpsRequestContext(c, reqModel, reqStream)
+	bindAdaptiveAccountRanking(c, h.cfg, apiKey, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
 	c.Request = c.Request.WithContext(pricingCtx)
@@ -658,6 +660,19 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if gatewayStreamHasOnlyHeartbeats(c) {
+		status := http.StatusBadGateway
+		if lastErr != nil && lastErr.StatusCode > 0 {
+			status = lastErr.StatusCode
+		}
+		const message = "All available accounts exhausted"
+		service.MarkOpsStreamError(c, "server_error", message, status)
+		payload, _ := json.Marshal(gin.H{"error": gin.H{"type": "server_error", "message": message}})
+		if _, err := c.Writer.WriteString("data: " + string(payload) + "\n\ndata: [DONE]\n\n"); err == nil {
+			c.Writer.Flush()
+		}
+		return
+	}
 	if streamStarted {
 		return
 	}

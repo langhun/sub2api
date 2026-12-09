@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -115,6 +116,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	if geminiImageGenerationDenied(c, geminiReq, originalModel, req.Model, mappedModel) {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
 	}
+	opts.imageIntent = isGeminiImageGenerationIntent(geminiReq, originalModel, req.Model, mappedModel)
 	geminiReq = ensureGeminiFunctionCallThoughtSignatures(geminiReq)
 	geminiReq = applyGeminiCompatThinkingConfig(geminiReq, claudeBody, mappedModel, clientStream)
 	geminiReq = applyGeminiChatResponseFormat(geminiReq, opts.responseFormat, mappedModel)
@@ -270,7 +272,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	clientDisconnect := false
 	streamFinished := false
 	if clientStream {
-		streamRes, err := s.handleOpenAIStreamingResponseFromGemini(ctx, c, resp, startTime, originalModel, account.Type == AccountTypeOAuth, opts)
+		streamRes, err := s.handleOpenAIStreamingResponseFromGemini(ctx, c, resp, startTime, originalModel, account.Type == AccountTypeOAuth, opts, account)
 		if err != nil {
 			return nil, err
 		}
@@ -551,7 +553,7 @@ func (s *GeminiMessagesCompatService) handleChatCompletionsStreamingResponseFrom
 	return s.handleOpenAIStreamingResponseFromGemini(ctx, c, resp, startTime, originalModel, isOAuth, geminiOpenAIForwardOptions{
 		protocol:     geminiOpenAIProtocolChatCompletions,
 		includeUsage: includeUsage,
-	})
+	}, nil)
 }
 
 func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
@@ -562,16 +564,8 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 	originalModel string,
 	isOAuth bool,
 	opts geminiOpenAIForwardOptions,
+	account *Account,
 ) (*geminiStreamResult, error) {
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-	}
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
-
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		return nil, errors.New("streaming not supported")
@@ -591,7 +585,6 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 
 	var usage ClaudeUsage
 	var firstTokenMs *int
-	firstChunk := true
 	finishReason := ""
 	clientDisconnect := false
 	var finalResponse *apicompat.ResponsesResponse
@@ -661,20 +654,59 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 		return emitResponsesEvents(apicompat.AnthropicEventToResponsesEvents(evt, anthState))
 	}
 
-	messageID := generateAnthropicMsgID()
-	if emitAnthropicEvent(&apicompat.AnthropicStreamEvent{
-		Type: "message_start",
-		Message: &apicompat.AnthropicResponse{
-			ID:         messageID,
-			Type:       "message",
-			Role:       "assistant",
-			Model:      originalModel,
-			Content:    []apicompat.AnthropicContentBlock{},
-			StopReason: nil, // JSON null
-			Usage:      apicompat.AnthropicUsage{},
-		},
-	}) {
-		return streamResult(), nil
+	timeout := streamFirstOutputTimeout(s.cfg)
+	imageIntent := opts.imageIntent || isImageGenerationModel(originalModel) || OpenAIImageGenerationIntentFromContext(ctx)
+	if imageIntent {
+		timeout = 0
+	}
+	deadline := newUpstreamBodyDeadline(resp.Body, startTime, timeout)
+	defer deadline.stop()
+	requestID := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("x-goog-request-id"))
+	started := false
+	failBeforeOutput := func(reason, message string, cause error) error {
+		if !canReplayCompatibleStream(c) || imageIntent {
+			return fmt.Errorf("%s: %w", message, cause)
+		}
+		return geminiNativeOutputFailover(c, account, requestID, geminiResponseSignal{
+			Status: http.StatusBadGateway, Reason: reason, Message: message,
+		}, nil, cause)
+	}
+	timeoutError := func() error {
+		if !canReplayCompatibleStream(c) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return fmt.Errorf("first output: %w", context.DeadlineExceeded)
+		}
+		return geminiFirstOutputTimeout(c, account, requestID)
+	}
+	startMessage := func() error {
+		if started {
+			return nil
+		}
+		if !deadline.stop() {
+			return timeoutError()
+		}
+		started = true
+		if s.responseHeaderFilter != nil {
+			responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+		}
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		c.Status(http.StatusOK)
+		emitAnthropicEvent(&apicompat.AnthropicStreamEvent{
+			Type: "message_start",
+			Message: &apicompat.AnthropicResponse{
+				ID:      generateAnthropicMsgID(),
+				Type:    "message",
+				Role:    "assistant",
+				Model:   originalModel,
+				Content: []apicompat.AnthropicContentBlock{},
+			},
+		})
+		return nil
 	}
 
 	sawToolUse := false
@@ -713,7 +745,10 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 	reader := newBoundedSSELineReader(resp.Body, s.cfg)
 	for {
 		line, err := reader.ReadLineString()
-		if len(line) > 0 {
+		if deadline.expired() {
+			return nil, timeoutError()
+		}
+		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
 			trimmed := strings.TrimRight(line, "\r\n")
 			if strings.HasPrefix(trimmed, "data:") {
 				payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
@@ -724,14 +759,13 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 							rawBytes = innerBytes
 						}
 					}
+					if sig, ok := detectGeminiResponseSignal(rawBytes); ok && geminiNativeSignalCanFailOver(sig) &&
+						!started && canReplayCompatibleStream(c) && !imageIntent {
+						return nil, geminiNativeOutputFailover(c, account, requestID, sig, rawBytes, nil)
+					}
 
 					var geminiResp map[string]any
 					if err := json.Unmarshal(rawBytes, &geminiResp); err == nil {
-						if firstChunk {
-							firstChunk = false
-							ms := int(time.Since(startTime).Milliseconds())
-							firstTokenMs = &ms
-						}
 						if fr := extractGeminiFinishReason(geminiResp); fr != "" {
 							finishReason = fr
 						}
@@ -741,6 +775,20 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 						}
 
 						for _, part := range extractGeminiParts(geminiResp) {
+							text, _ := part["text"].(string)
+							fc, _ := part["functionCall"].(map[string]any)
+							if text != "" || fc != nil {
+								if err := startMessage(); err != nil {
+									return nil, err
+								}
+								if clientDisconnect {
+									return streamResult(), nil
+								}
+								if firstTokenMs == nil {
+									ms := int(time.Since(startTime).Milliseconds())
+									firstTokenMs = &ms
+								}
+							}
 							if text, ok := part["text"].(string); ok && isGeminiThoughtPart(part) {
 								delta := seenThought.next(text)
 								if delta == "" {
@@ -879,11 +927,23 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 				clientDisconnect = true
 				return streamResult(), nil
 			}
+			if !started && !errors.Is(err, bufio.ErrTooLong) && shouldClassifyOpenAIUpstreamStreamReadError(err, ctx) {
+				return nil, failBeforeOutput("UPSTREAM_STREAM_READ_ERROR", "Gemini upstream stream ended before output", err)
+			}
 			return nil, fmt.Errorf("stream read error: %w", err)
 		}
 	}
 
 	groundingInfo := grounding.Build()
+	if !started && finishReason == "" && groundingInfo == nil && timeout > 0 {
+		return nil, failBeforeOutput("UPSTREAM_EMPTY_STREAM", "Gemini upstream returned an empty stream", io.ErrUnexpectedEOF)
+	}
+	if err := startMessage(); err != nil {
+		return nil, err
+	}
+	if clientDisconnect {
+		return streamResult(), nil
+	}
 	if groundingInfo != nil {
 		if annotations := geminiGroundingToResponsesAnnotations(groundingInfo, seenText.seen.String()); len(annotations) > 0 {
 			if emitResponsesEvents(anthState.AppendTextAnnotations(annotations)) {

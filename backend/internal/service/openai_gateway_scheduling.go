@@ -1611,9 +1611,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 
 func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
 	if openAICompositePoolActive(ctx) {
-		return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+		accounts, err := s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+		return filterAdaptiveRecoveryAccounts(ctx, accounts), err
 	}
-	return s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	accounts, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	return filterAdaptiveRecoveryAccounts(ctx, accounts), err
 }
 
 // listSchedulableAccountsForCompositePool 逐候选 platform 读取既有单平台桶并把

@@ -891,6 +891,7 @@ func (e *UpstreamFailoverError) ShouldReportAccountScheduleFailure() bool {
 	if e == nil ||
 		e.Stage == GatewayFailureStageRequestCompatibility ||
 		e.Reason == SmartRoutingAccountUnavailableReason ||
+		e.Reason == AdaptiveAccountUnavailableReason ||
 		e.Reason == SmartRoutingAttemptBudgetExceededReason ||
 		e.Reason == SmartRoutingTurnAttemptBudgetExceededReason ||
 		e.Reason == SmartRoutingSiteAttemptBudgetExceededReason {
@@ -1207,7 +1208,7 @@ func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, gro
 // only after the terminal post-slot check, otherwise a rejected candidate could
 // overwrite a healthy pre-existing sticky binding.
 func (s *GatewayService) bindGatewayStickySessionDuringSelection(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
-	if gatewayProfitControlGateActive(ctx) {
+	if gatewayProfitControlGateActive(ctx) || adaptiveRecoveryAccountID(ctx) > 0 {
 		return nil
 	}
 	return s.BindStickySession(ctx, groupID, sessionHash, accountID)

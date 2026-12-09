@@ -2615,7 +2615,36 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	selectWith := func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+		return s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excluded, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	}
+	if ranking := adaptiveAccountRankingFromContext(ctx); ranking != nil && strings.TrimSpace(previousResponseID) == "" {
+		var bound int64
+		if sessionHash != "" && SmartRoutingRetryAccountID(ctx) == 0 {
+			bound, _ = s.getStickySessionAccountID(ctx, groupID, sessionHash)
+		}
+		if trialCtx, trialID := adaptiveRecoverySelectionContext(ctx, ranking, excludedIDs, bound); trialID > 0 {
+			trial, decision, trialErr := selectWith(trialCtx, excludedIDs)
+			if !SmartRoutingContractValid(ctx) {
+				return trial, decision, trialErr
+			}
+			if trialErr == nil && acceptAdaptiveRecoverySelection(trial, trialID) {
+				return trial, decision, nil
+			}
+		}
+		passes := adaptiveAccountPriorityPasses(ranking, excludedIDs, bound)
+		for i, excluded := range passes {
+			if i == len(passes)-1 {
+				excludedIDs = excluded
+				break
+			}
+			selection, decision, err := selectWith(ctx, excluded)
+			if (!errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts)) || !SmartRoutingContractValid(ctx) {
+				return selection, decision, err
+			}
+		}
+	}
+	selection, decision, err := selectWith(ctx, excludedIDs)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
 	}
@@ -2636,7 +2665,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 		return selection, decision, err
 	}
 	s.logOpenAIProxyStreamQuarantineFailOpen(requestedModel, blocked)
-	return s.selectAccountWithSchedulerBySize(withOpenAIProxyStreamQuarantineBypass(ctx), groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	return selectWith(withOpenAIProxyStreamQuarantineBypass(ctx), excludedIDs)
 }
 
 // selectAccountWithSchedulerBySize runs selectAccountWithSchedulerOnce once per

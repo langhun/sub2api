@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/tidwall/gjson"
@@ -355,10 +356,14 @@ func (s *GatewayService) readUpstreamErrorBody(resp *http.Response) ([]byte, err
 		return nil, nil
 	}
 	limit := gatewayUpstreamErrorBodyReadLimit
-	if s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody && s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes > int(limit) {
-		limit = int64(s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
+	var cfg *config.Config
+	if s != nil {
+		cfg = s.cfg
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, limit))
+	if cfg != nil && cfg.Gateway.LogUpstreamErrorBody && cfg.Gateway.LogUpstreamErrorBodyMaxBytes > int(limit) {
+		limit = int64(cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
+	}
+	return readUpstreamErrorBodyPrefix(resp.Body, limit, cfg)
 }
 
 func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, requestedModel ...string) (*ForwardResult, error) {
@@ -780,6 +785,8 @@ func sseEventNeedsJSONParse(eventName string, data []byte, useNoopDeltaKeepalive
 }
 
 func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel string, mimicClaudeCode bool) (*streamingResult, error) {
+	firstOutputDeadline := newUpstreamBodyDeadline(resp.Body, startTime, adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg))
+	defer firstOutputDeadline.stop()
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -1191,6 +1198,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if ok {
 				queueBudget.release(len(ev.line))
 			}
+			if firstOutputDeadline.expired() {
+				return nil, gatewayAdaptiveFirstOutputError(ctx, c, account, "semantic_output")
+			}
 			if !ok {
 				// 上游完成，返回结果
 				flushCarry()
@@ -1335,6 +1345,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 				// usage 与首 token 时间按原事件算一次，还原器可能把这一事件拆成多个块或整段扣住。
 				isPreamble := data == "" || isCompatibleAnthropicPreamble(data)
+				if !isPreamble && !firstOutputDeadline.stop() {
+					return nil, gatewayAdaptiveFirstOutputError(ctx, c, account, "semantic_output")
+				}
 				if data != "" {
 					if firstTokenMs == nil && !isPreamble && data != "[DONE]" {
 						ms := int(time.Since(startTime).Milliseconds())
@@ -1356,6 +1369,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 						continue
 					}
 					MarkResponseCommitted(c)
+					firstOutputDeadline.stop()
 				}
 				if holdPreamble {
 					holdPreamble = false
@@ -1742,8 +1756,11 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	// 更新5h窗口状态
 	s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, anthropicTooLargeError)
+	body, err := readTextUpstreamResponseBody(resp.Body, s.cfg, c, anthropicTooLargeError)
 	if err != nil {
+		if failover := textUpstreamBodyTimeoutFailover(c, account, resp, err); failover != nil {
+			return nil, failover
+		}
 		return nil, err
 	}
 	observer := upstreamResponseModelObserverFromContext(c)

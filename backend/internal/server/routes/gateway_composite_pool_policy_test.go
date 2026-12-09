@@ -70,6 +70,14 @@ func (m *countingConcurrencyCache) GetAccountConcurrencyBatch(_ context.Context,
 	return result, nil
 }
 
+func (m *countingConcurrencyCache) GetAccountsLoadBatch(_ context.Context, accounts []service.AccountWithConcurrency) (map[int64]*service.AccountLoadInfo, error) {
+	loads := make(map[int64]*service.AccountLoadInfo, len(accounts))
+	for _, account := range accounts {
+		loads[account.ID] = &service.AccountLoadInfo{AccountID: account.ID}
+	}
+	return loads, nil
+}
+
 func (m *countingConcurrencyCache) IncrementAccountWaitCount(context.Context, int64, int) (bool, error) {
 	return true, nil
 }
@@ -247,6 +255,11 @@ type poolPolicyRouterInput struct {
 	upstream                  *captureUpstream
 	apiKeyID                  int64
 	streamDataIntervalTimeout int
+	streamFirstOutputTimeout  int
+	streamKeepaliveInterval   int
+	enableAntigravity         bool
+	adaptiveAccountRanking    bool
+	loadBatch                 bool
 }
 
 const (
@@ -278,6 +291,10 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 	cfg.Gateway.TextMaxBodySize = 1024 * 1024
 	cfg.Gateway.MaxAccountSwitches = 3
 	cfg.Gateway.StreamDataIntervalTimeout = in.streamDataIntervalTimeout
+	cfg.Gateway.StreamFirstOutputTimeoutSeconds = in.streamFirstOutputTimeout
+	cfg.Gateway.StreamKeepaliveInterval = in.streamKeepaliveInterval
+	cfg.Gateway.Scheduling.AdaptiveAccountRankingEnabled = in.adaptiveAccountRanking
+	cfg.Gateway.Scheduling.LoadBatchEnabled = in.loadBatch
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 
 	billingService := service.NewBillingService(cfg, nil)
@@ -297,9 +314,15 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 		nil, nil, nil, nil, nil, nil, nil,
 	)
 
+	var antigravity *service.AntigravityGatewayService
+	if in.enableAntigravity {
+		antigravity = service.NewAntigravityGatewayService(repo, in.gatewayCache, nil,
+			service.NewAntigravityTokenProvider(repo, nil, nil), nil, in.upstream,
+			service.NewSettingService(nil, cfg), nil)
+	}
 	handlers := &handler.Handlers{
 		Gateway: handler.NewGatewayHandler(
-			genericGateway, openAIGateway, nil, nil, nil,
+			genericGateway, openAIGateway, nil, antigravity, nil,
 			concurrencyService, billingCache, nil, nil, nil, nil, nil, nil,
 			cfg, nil,
 		),

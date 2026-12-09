@@ -543,6 +543,9 @@ func TestSmartRoutingPrimaryPlatformScope(t *testing.T) {
 		{name: "anthropic chat excluded", platform: service.PlatformAnthropic, endpoint: "chat_completions", allowed: false},
 		{name: "gemini excluded", platform: service.PlatformGemini, endpoint: "chat_completions", allowed: false},
 		{name: "grok excluded", platform: service.PlatformGrok, endpoint: "chat_completions", allowed: false},
+		{name: "deepseek chat excluded", platform: service.PlatformDeepseek, endpoint: "chat_completions", allowed: false},
+		{name: "deepseek responses excluded", platform: service.PlatformDeepseek, endpoint: "responses", allowed: false},
+		{name: "deepseek messages excluded", platform: service.PlatformDeepseek, endpoint: "messages", allowed: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

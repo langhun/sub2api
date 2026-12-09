@@ -44,10 +44,12 @@ func TestGeminiNativeFailoverKeepsSuccessfulAccountSticky(t *testing.T) {
 		body     string
 		wantNext int64
 		rebind   bool
+		stall    bool
 	}{
-		{"HTTP unavailable", http.StatusServiceUnavailable, `{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}`, b, false},
-		{"overload before stream content", http.StatusOK, ": upstream keepalive\n\ndata: {\"usageMetadata\":{\"promptTokenCount\":1}}\n\ndata: {\"error\":{\"code\":503,\"message\":\"unavailable\",\"status\":\"UNAVAILABLE\"}}\n\n", b, false},
-		{"does not overwrite a concurrent rebind", http.StatusServiceUnavailable, `{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}`, c, true},
+		{"HTTP unavailable", http.StatusServiceUnavailable, `{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}`, b, false, false},
+		{"overload before stream content", http.StatusOK, ": upstream keepalive\n\ndata: {\"usageMetadata\":{\"promptTokenCount\":1}}\n\ndata: {\"error\":{\"code\":503,\"message\":\"unavailable\",\"status\":\"UNAVAILABLE\"}}\n\n", b, false, false},
+		{"does not overwrite a concurrent rebind", http.StatusServiceUnavailable, `{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}`, c, true, false},
+		{"silent stream switches before output", http.StatusOK, ": upstream keepalive\n\n", b, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			gid := groupID
@@ -73,9 +75,16 @@ func TestGeminiNativeFailoverKeepsSuccessfulAccountSticky(t *testing.T) {
 					if tt.status != http.StatusOK {
 						contentType = "application/json"
 					}
+					body := io.NopCloser(strings.NewReader(tt.body))
+					if tt.stall {
+						reader, writer := io.Pipe()
+						body = reader
+						go func() { _, _ = io.WriteString(writer, tt.body) }()
+						t.Cleanup(func() { _ = writer.Close(); _ = reader.Close() })
+					}
 					return &http.Response{
 						StatusCode: tt.status, Header: http.Header{"Content-Type": []string{contentType}},
-						Body: io.NopCloser(strings.NewReader(tt.body)),
+						Body: body,
 					}, nil
 				case b, c:
 					if tt.rebind && id == b {
@@ -91,6 +100,9 @@ func TestGeminiNativeFailoverKeepsSuccessfulAccountSticky(t *testing.T) {
 				}
 			}}
 			cfg := &config.Config{RunMode: config.RunModeSimple}
+			if tt.stall {
+				cfg.Gateway.StreamFirstOutputTimeoutSeconds = 1
+			}
 			repo := &fakeGroupRepo{group: group}
 			snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account(a, 1), account(b, 2), account(c, 3)}}, nil, nil, nil, nil)
 			gateway := service.NewGatewayService(

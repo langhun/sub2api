@@ -27,6 +27,7 @@ type geminiOpenAIForwardOptions struct {
 	clientToolMapping  apicompat.ResponsesClientToolMapping
 	storeResponseState bool
 	resolvedInputItems []json.RawMessage
+	imageIntent        bool
 }
 
 // ForwardAsResponses serves OpenAI Responses API clients through Gemini native

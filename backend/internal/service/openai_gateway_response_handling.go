@@ -61,10 +61,12 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 	firstOutputTimeout := time.Duration(0)
 	if account != nil && account.Platform == PlatformOpenAI {
-		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffort)
+		firstOutputTimeout = adaptiveFirstOutputLimit(ctx, startTime, s.openAIFirstOutputTimeout(reasoningEffort))
+	} else if account != nil && account.Platform != PlatformGemini {
+		firstOutputTimeout = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
 	}
 	guardFirstOutput := firstOutputTimeout > 0
-	stageFirstOutput := account != nil && account.Platform == PlatformOpenAI
+	stageFirstOutput := guardFirstOutput || (account != nil && account.Platform == PlatformOpenAI)
 	var attemptResponseHeaders http.Header
 	if stageFirstOutput {
 		if s.responseHeaderFilter != nil {

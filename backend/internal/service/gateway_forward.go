@@ -469,6 +469,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	retryStart := time.Now()
 	smartRoutingActive := smartRoutingActiveForward(ctx, account)
 	retriedRotatedToken := false
+	var firstOutputLimit time.Duration
+	if reqStream {
+		firstOutputLimit = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+	}
 	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
 		// 构建上游请求（每次重试需要重新构建，因为请求体需要重新读取）
 		upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, reqStream)
@@ -485,7 +489,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, err
 		}
 		// 发送请求
-		resp, err = s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
+		resp, err = roundTripAdaptiveFirstOutput(upstreamReq, startTime, firstOutputLimit, func() error {
+			return gatewayAdaptiveFirstOutputError(ctx, c, account, "response_headers")
+		}, func(req *http.Request) (*http.Response, error) {
+			return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, tlsProfile)
+		})
 		if err != nil {
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()

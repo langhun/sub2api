@@ -72,7 +72,7 @@ func TestGeminiParallelToolStreams(t *testing.T) {
 				if protocol == "chat" {
 					result, err = svc.handleChatCompletionsStreamingResponseFromGemini(c, resp, time.Now(), "gemini-test", false, true)
 				} else {
-					result, err = svc.handleStreamingResponse(c, resp, time.Now(), "gemini-test")
+					result, err = svc.handleStreamingResponse(c, resp, time.Now(), "gemini-test", nil, false)
 				}
 				require.NoError(t, err)
 				require.NotNil(t, result)

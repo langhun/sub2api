@@ -576,8 +576,19 @@ func TestLoadDefaultSchedulingConfig(t *testing.T) {
 	}
 }
 
-func TestLoadDefaultOpenAIFirstOutputTimeoutsDisabled(t *testing.T) {
+func TestLoadDefaultOpenAIFirstOutputTimeouts(t *testing.T) {
 	resetViperWithJWTSecret(t)
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 120, cfg.Gateway.OpenAIFirstOutputTimeoutSeconds)
+	require.Equal(t, 300, cfg.Gateway.OpenAIHighEffortFirstOutputTimeoutSeconds)
+}
+
+func TestLoadOpenAIFirstOutputTimeoutsDisabledFromEnv(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_OPENAI_FIRST_OUTPUT_TIMEOUT_SECONDS", "0")
+	t.Setenv("GATEWAY_OPENAI_HIGH_EFFORT_FIRST_OUTPUT_TIMEOUT_SECONDS", "0")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -602,6 +613,39 @@ func TestValidateOpenAIFirstOutputTimeoutMinimum(t *testing.T) {
 	require.NoError(t, err)
 	cfg.Gateway.OpenAIFirstOutputTimeoutSeconds = 30
 	require.NoError(t, cfg.Validate())
+}
+
+func TestLoadStreamFirstOutputTimeout(t *testing.T) {
+	resetViperWithJWTSecret(t)
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 120, cfg.Gateway.StreamFirstOutputTimeoutSeconds)
+
+	t.Setenv("GATEWAY_STREAM_FIRST_OUTPUT_TIMEOUT_SECONDS", "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.StreamFirstOutputTimeoutSeconds)
+
+	t.Setenv("GATEWAY_STREAM_FIRST_OUTPUT_TIMEOUT_SECONDS", "29")
+	_, err = Load()
+	require.ErrorContains(t, err, "gateway.stream_first_output_timeout_seconds")
+}
+
+func TestLoadUpstreamResponseBodyTimeout(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 600, cfg.Gateway.UpstreamResponseBodyTimeoutSeconds)
+
+	t.Setenv("GATEWAY_UPSTREAM_RESPONSE_BODY_TIMEOUT_SECONDS", "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.UpstreamResponseBodyTimeoutSeconds)
+
+	t.Setenv("GATEWAY_UPSTREAM_RESPONSE_BODY_TIMEOUT_SECONDS", "3601")
+	_, err = Load()
+	require.ErrorContains(t, err, "gateway.upstream_response_body_timeout_seconds")
 }
 
 func TestLoadDefaultOpenAIWSConfig(t *testing.T) {

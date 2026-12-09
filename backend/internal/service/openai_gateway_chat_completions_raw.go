@@ -331,6 +331,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	next, stop := s.newCCStreamReader(resp.Body, flushToClient)
 	defer stop()
+	firstOutputTimeout := adaptiveFirstOutputLimit(c.Request.Context(), startTime, streamFirstOutputTimeout(s.cfg))
+	firstOutputDeadline := newUpstreamBodyDeadline(resp.Body, startTime, firstOutputTimeout)
+	defer firstOutputDeadline.stop()
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	holdPreamble := true
@@ -380,6 +383,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	var scanErr error
 	for {
 		line, err := next()
+		if firstOutputDeadline.expired() {
+			break
+		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
 				scanErr = err
@@ -391,6 +397,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			if isCCStreamError(payload) {
+				if !firstOutputDeadline.stop() {
+					break
+				}
 				if !clientOutputStarted {
 					if failure := s.compatibleStreamFailover(c, resp, account, upstreamModel, []byte(payload)); failure != nil {
 						return nil, failure
@@ -413,12 +422,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				terminal.ObserveDataLine(trimmedPayload)
 			}
 			roleOnly := (holdPreamble || firstTokenMs == nil) && isRawChatRoleOnlyPayload(trimmedPayload)
-			if holdPreamble && (terminal.Terminated() || !roleOnly) {
+			usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
+			if terminal.Terminated() || (!roleOnly && !usageOnlyChunk) {
+				if !firstOutputDeadline.stop() {
+					break
+				}
 				holdPreamble = false
 			}
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
-				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
 					usage = *u
 				}
@@ -430,7 +442,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		} else if strings.TrimSpace(line) != "" && strings.HasPrefix(strings.TrimSpace(line), "{") {
 			// A few raw upstreams return bare JSON to a streaming request.
 			// Keep the existing pass-through behavior for that response.
+			if !firstOutputDeadline.stop() {
+				break
+			}
 			holdPreamble = false
+		}
+		if firstOutputDeadline != nil && holdPreamble && !clientOutputStarted &&
+			(len(pendingLines) >= compatibleStreamPreambleMaxItems || preambleBytes+len(line)+1 > compatibleStreamPreambleMaxBytes) &&
+			canReplayCompatibleStream(c) {
+			return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream prelude exceeded the buffer limit"))
 		}
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
 		writeLine(line)
@@ -456,6 +476,18 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
 		}
+	}
+
+	if firstOutputDeadline.expired() {
+		if !clientDisconnected && !clientOutputStarted && canReplayCompatibleStream(c) {
+			return nil, s.newOpenAIFirstOutputTimeoutError(c.Request.Context(), c, account,
+				opsUpstreamProxyID(account), opsUpstreamProxyName(account), startTime,
+				originalModel, "", firstOutputTimeout, "raw_chat_stream", resp.Header)
+		}
+		if err := c.Request.Context().Err(); err != nil {
+			return resultWithUsage(), err
+		}
+		return resultWithUsage(), fmt.Errorf("first output: %w", context.DeadlineExceeded)
 	}
 
 	if terminalError != "" {

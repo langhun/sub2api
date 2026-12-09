@@ -90,10 +90,14 @@ func (s *GeminiMessagesCompatService) readUpstreamErrorBody(resp *http.Response)
 		return nil
 	}
 	limit := gatewayUpstreamErrorBodyReadLimit
-	if s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody && s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes > int(limit) {
-		limit = int64(s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
+	var cfg *config.Config
+	if s != nil {
+		cfg = s.cfg
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if cfg != nil && cfg.Gateway.LogUpstreamErrorBody && cfg.Gateway.LogUpstreamErrorBodyMaxBytes > int(limit) {
+		limit = int64(cfg.Gateway.LogUpstreamErrorBodyMaxBytes)
+	}
+	body, _ := readUpstreamErrorBodyPrefix(resp.Body, limit, cfg)
 	return body
 }
 
@@ -1033,7 +1037,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 		if renderWithAntigravity {
 			streamRes, err = s.handleStreamingResponseWithAntigravity(c, resp, startTime, originalModel)
 		} else {
-			streamRes, err = s.handleStreamingResponse(c, resp, startTime, originalModel)
+			streamRes, err = s.handleStreamingResponse(c, resp, startTime, originalModel, account, isGeminiImageGenerationIntent(geminiReq, originalModel, mappedModel))
 		}
 		if err != nil {
 			return nil, err
@@ -1568,7 +1572,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	streamFinished := false
 
 	if stream {
-		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID)
+		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID, isGeminiImageGenerationIntent(body, originalModel, mappedModel))
 		if err != nil {
 			return nil, err
 		}
@@ -2176,7 +2180,7 @@ type geminiStreamResult struct {
 // handleNonStreamingResponse 转换非流式响应。renderWithAntigravity 为 true 时响应体由 antigravity 的非流式处理器渲染，
 // 计费用量仍取自上游 usageMetadata。
 func (s *GeminiMessagesCompatService) handleNonStreamingResponse(c *gin.Context, resp *http.Response, originalModel string, renderWithAntigravity bool) (*ClaudeUsage, error) {
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	body, err := readUpstreamErrorBodyPrefix(resp.Body, 8<<20, s.cfg)
 	if err != nil {
 		return nil, s.writeClaudeError(c, http.StatusBadGateway, "upstream_error", "Failed to read upstream response")
 	}
@@ -2267,13 +2271,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponseWithAntigravity(c *
 	}, nil
 }
 
-func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) (*geminiStreamResult, error) {
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
-
+func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, account *Account, imageIntent bool) (*geminiStreamResult, error) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		return nil, errors.New("streaming not supported")
@@ -2296,8 +2294,34 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 			},
 		},
 	}
-	writeSSE(c.Writer, "message_start", messageStart)
-	flusher.Flush()
+	timeout := streamFirstOutputTimeout(s.cfg)
+	replayableText := !imageIntent
+	if !replayableText {
+		timeout = 0
+	}
+	deadline := newUpstreamBodyDeadline(resp.Body, startTime, timeout)
+	defer deadline.stop()
+	requestID := resp.Header.Get("x-request-id")
+	if requestID == "" {
+		requestID = resp.Header.Get("x-goog-request-id")
+	}
+	started := false
+	startMessage := func() error {
+		if started {
+			return nil
+		}
+		if !deadline.stop() {
+			return geminiFirstOutputTimeout(c, account, requestID)
+		}
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		c.Status(http.StatusOK)
+		writeSSE(c.Writer, "message_start", messageStart)
+		started = true
+		return nil
+	}
 
 	var firstTokenMs *int
 	var usage ClaudeUsage
@@ -2319,6 +2343,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 	reader := newBoundedSSELineReader(resp.Body, s.cfg)
 	for {
 		line, err := reader.ReadLineString()
+		if deadline.expired() {
+			return nil, geminiFirstOutputTimeout(c, account, requestID)
+		}
 		if err != nil && !errors.Is(err, io.EOF) {
 			if geminiStreamAbortedWithBillableOutput(c, err, &usage) {
 				logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] Client disconnected during messages stream, billing collected usage: %v", err)
@@ -2328,6 +2355,13 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 					clientDisconnect: true,
 					finished:         finishReason != "",
 				}, nil
+			}
+			if replayableText && !started && c.Request.Context().Err() == nil && !errors.Is(err, context.Canceled) &&
+				!errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, bufio.ErrTooLong) &&
+				!errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+				return nil, geminiNativeOutputFailover(c, account, requestID, geminiResponseSignal{
+					Status: http.StatusBadGateway, Reason: "UPSTREAM_STREAM_READ_ERROR", Message: "Gemini upstream stream ended before output",
+				}, nil, err)
 			}
 			return nil, fmt.Errorf("stream read error: %w", err)
 		}
@@ -2349,6 +2383,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 		unwrappedBytes, err := unwrapGeminiResponse([]byte(payload))
 		if err != nil {
 			continue
+		}
+		if sig, ok := detectGeminiResponseSignal(unwrappedBytes); ok && replayableText && !started && geminiNativeSignalCanFailOver(sig) {
+			return nil, geminiNativeOutputFailover(c, account, requestID, sig, unwrappedBytes, nil)
 		}
 		observer := upstreamResponseModelObserverFromContext(c)
 		if observer == nil {
@@ -2373,6 +2410,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 				delta := seenThought.next(text)
 				if delta == "" {
 					continue
+				}
+				if err := startMessage(); err != nil {
+					return nil, err
 				}
 				if openToolIndex >= 0 {
 					writeSSE(c.Writer, "content_block_stop", map[string]any{
@@ -2441,6 +2481,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 				if delta == "" {
 					continue
 				}
+				if err := startMessage(); err != nil {
+					return nil, err
+				}
 
 				if openBlockType != "text" {
 					if openBlockIndex >= 0 {
@@ -2479,6 +2522,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 			}
 
 			if fc, ok := part["functionCall"].(map[string]any); ok && fc != nil {
+				if err := startMessage(); err != nil {
+					return nil, err
+				}
 				name, _ := fc["name"].(string)
 				if strings.TrimSpace(name) == "" {
 					name = "tool"
@@ -2552,6 +2598,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 		}
 	}
 
+	if err := startMessage(); err != nil {
+		return nil, err
+	}
 	groundingInfo := grounding.Build()
 	if groundingInfo != nil && openBlockType == "text" && openBlockIndex >= 0 {
 		for _, citation := range geminiGroundingToAnthropicCitations(groundingInfo) {
@@ -3005,7 +3054,7 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	return &ClaudeUsage{}, nil
 }
 
-func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string) (*geminiNativeStreamResult, error) {
+func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string, imageIntent bool) (*geminiNativeStreamResult, error) {
 	if s.cfg != nil && s.cfg.Gateway.GeminiDebugResponseHeaders {
 		logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] ========== Streaming Response Headers ==========")
 		for key, values := range resp.Header {
@@ -3027,6 +3076,12 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	}
 
 	reader := newBoundedSSELineReader(resp.Body, s.cfg)
+	timeout := streamFirstOutputTimeout(s.cfg)
+	if imageIntent {
+		timeout = 0
+	}
+	deadline := newUpstreamBodyDeadline(resp.Body, startTime, timeout)
+	defer deadline.stop()
 	usage := &ClaudeUsage{}
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
@@ -3078,6 +3133,9 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 
 	for {
 		line, err := reader.ReadLineString()
+		if deadline.expired() {
+			return nil, geminiFirstOutputTimeout(c, account, upstreamRequestID)
+		}
 		// 读错误时 line 是未以换行结尾的残行，不透传也不参与用量统计；EOF 时的末行完整有效。
 		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
 			trimmed := strings.TrimRight(line, "\r\n")
@@ -3125,12 +3183,18 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 			}
 
 			if outputStarted || hasOutput {
+				if !deadline.stop() {
+					return nil, geminiFirstOutputTimeout(c, account, upstreamRequestID)
+				}
 				write(chunk)
 			} else if len(chunk) <= geminiSSEFallbackBodyLimit-prelude.Len() {
 				_, _ = prelude.WriteString(chunk)
 			} else {
 				if !sawDataEvent && !strings.HasPrefix(strings.ToLower(contentType), "text/event-stream") {
 					// Keep the opaque passthrough for unusually large non-SSE responses.
+					if !deadline.stop() {
+						return nil, geminiFirstOutputTimeout(c, account, upstreamRequestID)
+					}
 					write(chunk)
 				} else {
 					return nil, failStreamLimit(fmt.Errorf("gemini upstream stream prelude exceeded the buffer limit: %w", bufio.ErrTooLong))
@@ -3172,11 +3236,24 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 			return nil, failBeforeOutput(sig, fallbackBody, nil)
 		}
 		// Some upstream gateways return the full JSON response to a streaming request.
+		if !deadline.stop() {
+			return nil, geminiFirstOutputTimeout(c, account, upstreamRequestID)
+		}
 		write("")
 	}
 	s.finalizeGeminiSSESignal(c, account, true, upstreamRequestID, best, sawDataEvent, fallback)
 
 	return &geminiNativeStreamResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnect, finished: finished}, nil
+}
+
+func geminiFirstOutputTimeout(c *gin.Context, account *Account, requestID string) error {
+	if err := c.Request.Context().Err(); err != nil {
+		return err
+	}
+	return geminiNativeOutputFailover(c, account, requestID, geminiResponseSignal{
+		Status: http.StatusGatewayTimeout, Reason: "UPSTREAM_FIRST_OUTPUT_TIMEOUT",
+		Message: "Gemini upstream produced no output before the deadline",
+	}, nil, context.DeadlineExceeded)
 }
 
 func geminiNativeSignalCanFailOver(sig geminiResponseSignal) bool {

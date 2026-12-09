@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
@@ -125,11 +126,12 @@ func (s *OpenAIGatewayService) readOpenAIUpstreamError(resp *http.Response) ([]b
 }
 
 func (s *OpenAIGatewayService) readOpenAIUpstreamErrorWithCompleteness(resp *http.Response) ([]byte, string, bool) {
-	limit := openAIUpstreamErrorBodyReadLimitForConfig(nil)
+	var cfg *config.Config
 	if s != nil {
-		limit = openAIUpstreamErrorBodyReadLimitForConfig(s.cfg)
+		cfg = s.cfg
 	}
-	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	limit := openAIUpstreamErrorBodyReadLimitForConfig(cfg)
+	respBody, readErr := readUpstreamErrorBodyPrefix(resp.Body, limit+1, cfg)
 	complete := readErr == nil && int64(len(respBody)) <= limit
 	if int64(len(respBody)) > limit {
 		respBody = respBody[:limit]
@@ -317,8 +319,23 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+	started := time.Now()
+	var limit time.Duration
+	if stream && account.Platform != PlatformGemini {
+		limit = adaptiveStreamFirstOutputLimit(ctx, started, s.cfg)
+	}
+	resp, err := roundTripAdaptiveFirstOutput(upstreamReq, started, limit, func() error {
+		model := gjson.GetBytes(body, "model").String()
+		return s.newOpenAIFirstOutputTimeoutError(ctx, c, account, opsUpstreamProxyID(account),
+			opsUpstreamProxyName(account), started, model, "", limit, "response_headers", nil)
+	}, func(req *http.Request) (*http.Response, error) {
+		return s.doOpenAIUpstream(req, proxyURL, account)
+	})
 	if err != nil {
+		var failover *UpstreamFailoverError
+		if errors.As(err, &failover) {
+			return nil, err
+		}
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	return resp, nil
@@ -357,6 +374,20 @@ func (s *OpenAIGatewayService) scanCCStream(
 	emit func(*apicompat.ChatCompletionsChunk),
 ) ccStreamScanState {
 	var st ccStreamScanState
+	firstOutputTimeout := adaptiveFirstOutputLimit(c.Request.Context(), startTime, streamFirstOutputTimeout(s.cfg))
+	deadline := newUpstreamBodyDeadline(resp.Body, startTime, firstOutputTimeout)
+	defer deadline.stop()
+	timeoutError := func() error {
+		if err := c.Request.Context().Err(); err != nil {
+			return err
+		}
+		if !canReplayCompatibleStream(c) {
+			return fmt.Errorf("first output: %w", context.DeadlineExceeded)
+		}
+		return s.newOpenAIFirstOutputTimeoutError(c.Request.Context(), c, account,
+			opsUpstreamProxyID(account), opsUpstreamProxyName(account), startTime,
+			upstreamModel, "", firstOutputTimeout, "chat_conversion_stream", resp.Header)
+	}
 	holdPreamble := true
 	var pending []*apicompat.ChatCompletionsChunk
 	pendingBytes := 0
@@ -374,6 +405,10 @@ func (s *OpenAIGatewayService) scanCCStream(
 	var scanErr error
 	for {
 		line, err := next()
+		if deadline.expired() {
+			st.Err = timeoutError()
+			return st
+		}
 		if err != nil {
 			scanErr = err
 			break
@@ -390,6 +425,10 @@ func (s *OpenAIGatewayService) scanCCStream(
 			continue
 		}
 		if payload == "[DONE]" {
+			if !deadline.stop() {
+				st.Err = timeoutError()
+				return st
+			}
 			st.SawDone = true
 			releasePreamble()
 			break
@@ -426,19 +465,28 @@ func (s *OpenAIGatewayService) scanCCStream(
 			)
 			continue
 		}
+		startsOutput := chatChunkStartsResponsesOutput(&chunk)
 		roleOnly := (holdPreamble || st.FirstTokenMs == nil) && isRawChatRoleOnlyPayload(payload)
-		if holdPreamble && !terminal.Terminated() && roleOnly {
+		if holdPreamble && !terminal.Terminated() && (roleOnly || (deadline != nil && !startsOutput)) {
 			if pendingBytes+len(payload) <= compatibleStreamPreambleMaxBytes && len(pending) < compatibleStreamPreambleMaxItems {
 				pendingBytes += len(payload)
 				pending = append(pending, &chunk)
 				continue
 			}
+			if deadline != nil && canReplayCompatibleStream(c) {
+				// Structural frames are discarded at the cap; they cannot force a commit.
+				continue
+			}
 			MarkResponseCommitted(c)
+		}
+		if (startsOutput || terminal.Terminated()) && !deadline.stop() {
+			st.Err = timeoutError()
+			return st
 		}
 		if holdPreamble {
 			releasePreamble()
 		}
-		if st.FirstTokenMs == nil && !roleOnly && chatChunkStartsResponsesOutput(&chunk) {
+		if st.FirstTokenMs == nil && !roleOnly && startsOutput {
 			ms := int(time.Since(startTime).Milliseconds())
 			st.FirstTokenMs = &ms
 		}
@@ -492,8 +540,11 @@ func logCCStreamMissingDoneSentinel(logPrefix, requestID string) {
 }
 
 func (s *OpenAIGatewayService) readCCBufferedBody(c *gin.Context, resp *http.Response, account *Account, upstreamModel string, writeError compatErrorWriter) ([]byte, error) {
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	body, err := readTextUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
+		if failover := textUpstreamBodyTimeoutFailover(c, account, resp, err); failover != nil {
+			return nil, failover
+		}
 		if canReplayCompatibleStream(c) && shouldClassifyOpenAIUpstreamStreamReadError(err, c.Request.Context()) {
 			return nil, s.handleOpenAIUpstreamTransportError(c.Request.Context(), c, account, err, false)
 		}

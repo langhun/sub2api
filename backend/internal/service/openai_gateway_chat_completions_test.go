@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -25,6 +26,91 @@ type openAIChatFailingWriter struct {
 	gin.ResponseWriter
 	failAfter int
 	writes    int
+}
+
+func TestHandleChatStreamingResponse_FirstOutputDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		preamble string
+	}{
+		{name: "silent"},
+		{name: "role and heartbeat", preamble: ": keepalive\n\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"old_attempt\"}}\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			body := newOpenAICompatBlockingReadCloser([]byte(tc.preamble))
+			defer func() { _ = body.Close() }()
+			svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{StreamFirstOutputTimeoutSeconds: 1}}}
+			account := &Account{ID: 1, Platform: PlatformOpenAI}
+			resp := &http.Response{StatusCode: http.StatusOK, Body: body}
+			done := make(chan error, 1)
+			go func() {
+				_, err := svc.handleChatStreamingResponse(resp, c, account, "m", "m", "m", time.Now(), 0)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				var failover *UpstreamFailoverError
+				require.ErrorAs(t, err, &failover)
+				require.True(t, failover.ShouldRetryNextAccount())
+				require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
+				require.Empty(t, rec.Body.String())
+			case <-time.After(2500 * time.Millisecond):
+				t.Fatal("first-output deadline did not terminate the attempt")
+			}
+		})
+	}
+}
+
+func TestRawChatFirstOutputDeadline(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	body := newOpenAICompatBlockingReadCloser([]byte("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n"))
+	defer func() { _ = body.Close() }()
+	svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{StreamFirstOutputTimeoutSeconds: 1}}}
+	account := &Account{ID: 1, Platform: PlatformDeepseek}
+	resp := &http.Response{StatusCode: http.StatusOK, Body: body}
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.streamRawChatCompletions(c, resp, account, "m", "m", "m", nil, nil, time.Now(), 0)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		var failover *UpstreamFailoverError
+		require.ErrorAs(t, err, &failover)
+		require.True(t, failover.ShouldRetryNextAccount())
+		require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
+		require.Empty(t, rec.Body.String())
+	case <-time.After(2500 * time.Millisecond):
+		t.Fatal("first-output deadline did not terminate the raw Chat attempt")
+	}
+}
+
+func TestRawChatFirstOutputDeadlineDisarmsAfterText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		reader, writer := io.Pipe()
+		defer func() { _ = reader.Close() }()
+		go func() {
+			defer func() { _ = writer.Close() }()
+			_, _ = io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n")
+			time.Sleep(2 * time.Second)
+			_, _ = io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		}()
+		svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{StreamFirstOutputTimeoutSeconds: 1}}}
+		resp := &http.Response{StatusCode: http.StatusOK, Body: reader}
+		account := &Account{ID: 1, Platform: PlatformDeepseek}
+		_, err := svc.streamRawChatCompletions(c, resp, account, "m", "m", "m", nil, nil, time.Now(), 0)
+		require.NoError(t, err)
+		require.Contains(t, rec.Body.String(), `"content":"second"`)
+		require.Equal(t, 1, strings.Count(rec.Body.String(), "data: [DONE]"))
+	})
 }
 
 func (w *openAIChatFailingWriter) Write(p []byte) (int, error) {

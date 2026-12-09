@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -58,33 +59,60 @@ func retrySmartRoutingCapacity(c *gin.Context, err error, accountID int64) bool 
 	return true
 }
 
-func observeSmartRoutingForward(c *gin.Context, account *service.Account, stream bool, started time.Time, result any, err error) {
+func bindAdaptiveAccountRanking(c *gin.Context, cfg *config.Config, key *service.APIKey, model string, stream bool) {
+	if cfg == nil || !cfg.Gateway.Scheduling.AdaptiveAccountRankingEnabled || key == nil || key.GroupID == nil ||
+		c.GetHeader("x-codex-turn-state") != "" {
+		return
+	}
+	endpoint := GetInboundEndpoint(c)
+	switch endpoint {
+	case EndpointChatCompletions, EndpointMessages, EndpointResponses, EndpointResponsesCompact:
+		c.Request = c.Request.WithContext(service.WithAdaptiveAccountRanking(c.Request.Context(), *key.GroupID, model, endpoint, stream))
+	}
+}
+
+func observeSmartRoutingForward(c *gin.Context, account *service.Account, stream bool, started time.Time, result any, err error) (*int, bool) {
 	var firstToken *int
 	switch r := result.(type) {
 	case *service.OpenAIForwardResult:
 		if r == nil && err == nil {
-			return
+			return nil, false
 		}
 		if r != nil {
 			firstToken = r.FirstTokenMs
 		}
 	case *service.ForwardResult:
 		if r == nil && err == nil {
-			return
+			return nil, false
 		}
 		if r != nil {
 			firstToken = r.FirstTokenMs
 		}
 	}
 	service.ObserveSmartRoutingAttempt(c.Request.Context(), account, stream, time.Since(started), firstToken, err)
+	return firstToken, true
 }
 
-func forwardWithSmartRouting[T any](c *gin.Context, account *service.Account, stream bool, forward func() (T, error)) (T, error) {
+func forwardWithSmartRouting[T any](c *gin.Context, account *service.Account, stream bool, forward func() (T, error)) (result T, err error) {
 	var zero T
 	if account == nil {
 		return zero, errors.New("smart routing account is nil")
 	}
-	release, err := service.BeginSmartRoutingAttempt(c.Request.Context(), account.ID)
+	originalRequest := c.Request
+	attemptCtx, err := service.BeginAdaptiveFirstOutputAttempt(originalRequest.Context(), time.Now())
+	if err != nil {
+		return zero, err
+	}
+	adaptive, err := service.BeginAdaptiveAccountAttempt(originalRequest.Context(), account)
+	if err != nil {
+		return zero, err
+	}
+	var firstToken *int
+	var observed bool
+	if adaptive != nil {
+		defer func() { adaptive.Finish(originalRequest.Context(), firstToken, err, observed) }()
+	}
+	release, err := service.BeginSmartRoutingAttempt(originalRequest.Context(), account.ID)
 	if err != nil {
 		return zero, err
 	}
@@ -97,13 +125,12 @@ func forwardWithSmartRouting[T any](c *gin.Context, account *service.Account, st
 		service.PrepareSmartRoutingOpenAIRequestBudget(c.Request.Context())
 	}
 	defer release()
-	originalRequest := c.Request
-	attemptCtx, cancelAttempt := service.SmartRoutingAttemptContext(originalRequest.Context())
+	attemptCtx, cancelAttempt := service.SmartRoutingAttemptContext(attemptCtx)
 	defer cancelAttempt()
 	defer func() { c.Request = originalRequest }()
 	c.Request = originalRequest.WithContext(attemptCtx)
 	started := time.Now()
-	result, err := forward()
+	result, err = forward()
 	// Observe against the uncancelled request context so a budget deadline is
 	// still attributable as the terminal attempt before the request returns.
 	c.Request = originalRequest
@@ -119,6 +146,6 @@ func forwardWithSmartRouting[T any](c *gin.Context, account *service.Account, st
 			ClientMessage:     "smart routing time budget exhausted",
 		}
 	}
-	observeSmartRoutingForward(c, account, stream, started, result, err)
+	firstToken, observed = observeSmartRoutingForward(c, account, stream, started, result, err)
 	return result, err
 }

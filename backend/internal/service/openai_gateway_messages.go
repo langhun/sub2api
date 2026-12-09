@@ -442,6 +442,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	// account/cache identity. Match forwardGrokResponses: one strip+retry before
 	// treating the 400 as a hard failure / failover trigger.
 	var resp *http.Response
+	var firstOutputLimit time.Duration
+	if clientStream {
+		firstOutputLimit = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+	}
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			if account.Platform != PlatformGrok {
@@ -454,8 +458,16 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 				return nil, fmt.Errorf("build grok retry request: %w", err)
 			}
 		}
-		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		resp, err = roundTripAdaptiveFirstOutput(upstreamReq, startTime, firstOutputLimit, func() error {
+			return gatewayAdaptiveFirstOutputError(ctx, c, account, "response_headers")
+		}, func(req *http.Request) (*http.Response, error) {
+			return s.doOpenAIUpstream(req, proxyURL, account)
+		})
 		if err != nil {
+			var failover *UpstreamFailoverError
+			if errors.As(err, &failover) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return nil, err
+			}
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 		}
 		if account.Platform != PlatformGrok || attempt > 0 || resp.StatusCode != http.StatusBadRequest {
@@ -1049,6 +1061,10 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	upstreamModel string,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
+	ctx := c.Request.Context()
+	firstOutputDeadline := newUpstreamBodyDeadline(resp.Body, startTime, adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg))
+	defer firstOutputDeadline.stop()
+	timeoutError := func() error { return gatewayAdaptiveFirstOutputError(ctx, c, account, "semantic_output") }
 	requestID := resp.Header.Get("x-request-id")
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
@@ -1058,7 +1074,6 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	var usage OpenAIUsage
 	responseID := ""
 	var firstTokenMs *int
-	firstChunk := true
 	clientDisconnected := false
 	clientOutputStarted := false
 	var streamFailoverErr error
@@ -1122,6 +1137,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			_, _ = held.WriteString(sse)
 			return nil
 		}
+		if !firstOutputDeadline.stop() {
+			return context.DeadlineExceeded
+		}
 		writeStreamHeaders()
 		if held.Len() > 0 {
 			sse = held.String() + sse
@@ -1144,11 +1162,6 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	// processDataLine handles a single "data: ..." SSE line from upstream.
 	processDataLine := func(payload string) bool {
 		payload = string(restoreCodexToolNamesFromContext(c, []byte(payload)))
-		if firstChunk {
-			firstChunk = false
-			ms := int(time.Since(startTime).Milliseconds())
-			firstTokenMs = &ms
-		}
 		if countSearch {
 			searchCount += countGrokNativeSearchCallsInSSEDataDedup([]byte(payload), streamSearchSeen)
 			searchCount = grokSearchCountWithTerminalUsage(searchCount, []byte(payload))
@@ -1166,6 +1179,10 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 
 		eventType := strings.TrimSpace(event.Type)
+		if firstTokenMs == nil && openAIStreamDataStartsClientOutput(payload, eventType) {
+			ms := int(time.Since(startTime).Milliseconds())
+			firstTokenMs = &ms
+		}
 		isBareErrorEvent := eventType == "error"
 		isTerminalEvent := isOpenAICompatResponsesTerminalEvent(eventType) || isBareErrorEvent
 		if isTerminalEvent {
@@ -1286,6 +1303,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 
 	// finalizeStream sends any remaining Anthropic events and returns the result.
 	finalizeStream := func() (*OpenAIForwardResult, error) {
+		if firstOutputDeadline.expired() {
+			return nil, timeoutError()
+		}
 		if streamFailoverErr != nil {
 			return resultWithUsage(), streamFailoverErr
 		}
@@ -1353,6 +1373,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	if streamInterval <= 0 && keepaliveInterval <= 0 {
 		var parser openAICompatSSEFrameParser
 		for scanner.Scan() {
+			if firstOutputDeadline.expired() {
+				return nil, timeoutError()
+			}
 			line := scanner.Text()
 			if isOpenAICompatDoneSentinelLine(line) {
 				return missingTerminalErr()
@@ -1364,6 +1387,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if processFrame(frame) {
 				return finalizeStream()
 			}
+		}
+		if firstOutputDeadline.expired() {
+			return nil, timeoutError()
 		}
 		if err := scanner.Err(); err != nil {
 			handleScanErr(err)
@@ -1434,6 +1460,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		case ev, ok := <-events:
 			if ok {
 				queueBudget.release(len(ev.line))
+			}
+			if firstOutputDeadline.expired() {
+				return nil, timeoutError()
 			}
 			if !ok {
 				// Upstream closed

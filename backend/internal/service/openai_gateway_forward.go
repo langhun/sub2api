@@ -1107,8 +1107,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		reasoningEffortValue = *reasoningEffort
 	}
 	firstOutputTimeout := time.Duration(0)
-	if reqStream && account.Platform == PlatformOpenAI {
-		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
+	if reqStream {
+		if account.Platform == PlatformOpenAI {
+			firstOutputTimeout = adaptiveFirstOutputLimit(ctx, startTime, s.openAIFirstOutputTimeout(reasoningEffortValue))
+		} else if account.Platform != PlatformGemini {
+			firstOutputTimeout = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+		}
 	}
 
 	httpInvalidEncryptedContentRetryTried := false

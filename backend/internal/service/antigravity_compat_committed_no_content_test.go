@@ -14,12 +14,12 @@ import (
 
 // runCompatStreamToEnd drives the compat stream handler with an upstream that
 // sends nothing and closes after closeAfter.
-func runCompatStreamToEnd(t *testing.T, keepaliveInterval, maxWait, closeAfter time.Duration) error {
+func runCompatStreamToEnd(t *testing.T, keepaliveInterval, maxWait, closeAfter time.Duration) (string, error) {
 	t.Helper()
 	svc := newAntigravityCompatService(config.GatewayConfig{
 		MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 30, StreamKeepaliveInterval: 0,
 	}, nil)
-	c, _ := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
+	c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
 	reader, pipeWriter := io.Pipe()
 	defer func() { _ = reader.Close() }()
 	resp := &http.Response{StatusCode: http.StatusOK, Body: reader}
@@ -35,28 +35,34 @@ func runCompatStreamToEnd(t *testing.T, keepaliveInterval, maxWait, closeAfter t
 	_ = pipeWriter.Close()
 	select {
 	case err := <-done:
-		return err
+		return rec.Body.String(), err
 	case <-time.After(2 * time.Second):
 		t.Fatal("compat stream handler did not return")
-		return nil
+		return "", nil
 	}
 }
 
-func TestAntigravityCompatEmptyStreamAfterKeepaliveIsCommittedNoContent(t *testing.T) {
-	err := runCompatStreamToEnd(t, 10*time.Millisecond, time.Second, 50*time.Millisecond)
-	require.Error(t, err)
-	require.True(t, IsAntigravityCompatCommittedNoContent(err), "got %v", err)
+func TestAntigravityCompatEmptyStreamAfterKeepaliveCanFailover(t *testing.T) {
+	body, err := runCompatStreamToEnd(t, 10*time.Millisecond, time.Second, 50*time.Millisecond)
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.True(t, failover.ShouldRetryNextAccount())
+	require.Contains(t, body, ": ping\n\n")
+	require.NotContains(t, body, "empty_stream")
 }
 
-func TestAntigravityCompatPreContentTimeoutAfterKeepaliveIsCommittedNoContent(t *testing.T) {
-	err := runCompatStreamToEnd(t, 10*time.Millisecond, 40*time.Millisecond, 200*time.Millisecond)
-	require.Error(t, err)
-	require.ErrorContains(t, err, "pre-content stream timeout")
-	require.True(t, IsAntigravityCompatCommittedNoContent(err), "got %v", err)
+func TestAntigravityCompatPreContentTimeoutAfterKeepaliveCanFailover(t *testing.T) {
+	body, err := runCompatStreamToEnd(t, 10*time.Millisecond, 40*time.Millisecond, 200*time.Millisecond)
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.True(t, failover.ShouldRetryNextAccount())
+	require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
+	require.Contains(t, body, ": ping\n\n")
+	require.NotContains(t, body, "stream_timeout")
 }
 
 func TestAntigravityCompatEmptyStreamBeforeKeepaliveStaysFailover(t *testing.T) {
-	err := runCompatStreamToEnd(t, time.Second, 2*time.Second, 10*time.Millisecond)
+	_, err := runCompatStreamToEnd(t, time.Second, 2*time.Second, 10*time.Millisecond)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr), "got %v", err)
 	require.False(t, IsAntigravityCompatCommittedNoContent(err))

@@ -2,9 +2,12 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
@@ -77,4 +80,24 @@ func TestReadUpstreamResponseBody(t *testing.T) {
 		require.False(t, errors.Is(err, ErrUpstreamResponseBodyTooLarge))
 		require.False(t, called)
 	})
+}
+
+func TestReadUpstreamResponseBodyWithTimeout(t *testing.T) {
+	cfg := &config.Config{Gateway: config.GatewayConfig{UpstreamResponseBodyTimeoutSeconds: 1}}
+	reader, writer := io.Pipe()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
+	done := make(chan error, 1)
+	go func() {
+		_, err := readTextUpstreamResponseBody(reader, cfg, nil, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		_, err = writer.Write([]byte("reader should already be closed"))
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+	case <-time.After(2500 * time.Millisecond):
+		t.Fatal("response body read did not terminate")
+	}
 }

@@ -65,6 +65,33 @@ func TestGatewayChatAntigravityCredentialFailureReturnsActionableMessage(t *test
 	require.NotContains(t, strings.ToLower(recorder.Body.String()), "refresh_token")
 }
 
+func TestCompatFailoverExhaustedAfterHeartbeatWritesOneTerminalFrame(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name     string
+		write    func(*GatewayHandler, *gin.Context, *service.UpstreamFailoverError, bool)
+		terminal string
+	}{
+		{"chat", (*GatewayHandler).handleCCFailoverExhausted, "data: [DONE]"},
+		{"responses", (*GatewayHandler).handleResponsesFailoverExhausted, "event: response.failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			c.Header("Content-Type", "text/event-stream")
+			n, err := c.Writer.WriteString(": ping\n\n")
+			require.NoError(t, err)
+			service.RecordGatewayStreamHeartbeat(c, n)
+			c.Writer.Flush()
+
+			tc.write(&GatewayHandler{}, c, &service.UpstreamFailoverError{StatusCode: http.StatusGatewayTimeout}, false)
+			require.Equal(t, 1, strings.Count(rec.Body.String(), tc.terminal))
+			require.Contains(t, rec.Body.String(), "All available accounts exhausted")
+		})
+	}
+}
+
 func TestOpenAIAccessStateCredentialFailureUsesTypedSafeResponse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

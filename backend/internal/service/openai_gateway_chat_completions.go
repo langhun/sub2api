@@ -408,8 +408,21 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+	var limit time.Duration
+	if clientStream {
+		limit = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+	}
+	resp, err := roundTripAdaptiveFirstOutput(upstreamReq, startTime, limit, func() error {
+		return s.newOpenAIFirstOutputTimeoutError(ctx, c, account, opsUpstreamProxyID(account),
+			opsUpstreamProxyName(account), startTime, originalModel, "", limit, "response_headers", nil)
+	}, func(req *http.Request) (*http.Response, error) {
+		return s.doOpenAIUpstream(req, proxyURL, account)
+	})
 	if err != nil {
+		var failover *UpstreamFailoverError
+		if errors.As(err, &failover) {
+			return nil, err
+		}
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	defer func() {
@@ -960,6 +973,20 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		return !clientDisconnected && !clientOutputStarted && c.Request.Context().Err() == nil &&
 			!IsResponseCommitted(c) && !GatewayStreamSemanticOutputStarted(c)
 	}
+	firstOutputTimeout := adaptiveFirstOutputLimit(c.Request.Context(), startTime, streamFirstOutputTimeout(s.cfg))
+	firstOutputDeadline := newUpstreamBodyDeadline(resp.Body, startTime, firstOutputTimeout)
+	defer firstOutputDeadline.stop()
+	firstOutputFailure := func() (*OpenAIForwardResult, error) {
+		if canReplay() {
+			return nil, s.newOpenAIFirstOutputTimeoutError(c.Request.Context(), c, account,
+				opsUpstreamProxyID(account), opsUpstreamProxyName(account), startTime,
+				originalModel, "", firstOutputTimeout, "chat_stream", resp.Header)
+		}
+		if err := c.Request.Context().Err(); err != nil {
+			return resultWithUsage(), err
+		}
+		return resultWithUsage(), fmt.Errorf("first output: %w", context.DeadlineExceeded)
+	}
 
 	processDataLine := func(payload string) bool {
 		payload = string(restoreCodexToolNamesFromContext(c, []byte(payload)))
@@ -981,6 +1008,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 
 		isTerminalEvent := isOpenAICompatResponsesTerminalEvent(event.Type)
+		if isTerminalEvent && !firstOutputDeadline.stop() {
+			return true
+		}
 		if isTerminalEvent {
 			terminalEventType = strings.TrimSpace(event.Type)
 			if event.Usage != nil {
@@ -1091,6 +1121,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 					continue
 				}
 				if hasOutput && firstTokenMs == nil {
+					if !firstOutputDeadline.stop() {
+						return true
+					}
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
@@ -1127,6 +1160,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	}
 
 	finalizeStream := func() (*OpenAIForwardResult, error) {
+		if firstOutputDeadline.expired() {
+			return firstOutputFailure()
+		}
 		if streamFailoverErr != nil {
 			return nil, streamFailoverErr
 		}
@@ -1216,6 +1252,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		}
 	}
 	streamReadFailure := func(cause error) (*OpenAIForwardResult, error) {
+		if firstOutputDeadline.expired() {
+			return firstOutputFailure()
+		}
 		if clientDisconnected || errors.Is(cause, bufio.ErrTooLong) ||
 			!shouldClassifyOpenAIUpstreamStreamReadError(cause, c.Request.Context()) {
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", cause)
@@ -1226,6 +1265,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
+		if firstOutputDeadline.expired() {
+			return true
+		}
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
 		if strings.TrimSpace(payload) == "[DONE]" {
 			return false
@@ -1353,6 +1395,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			}
 
 		case <-intervalCh:
+			if firstOutputDeadline.expired() {
+				return firstOutputFailure()
+			}
 			lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))
 			if time.Since(lastRead) < streamInterval {
 				continue
@@ -1365,6 +1410,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				zap.String("model", originalModel),
 				zap.Duration("interval", streamInterval),
 			)
+			if canReplay() {
+				return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream data interval timeout before output"))
+			}
 			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 
 		case <-keepaliveCh:

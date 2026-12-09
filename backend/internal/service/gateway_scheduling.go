@@ -190,8 +190,6 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		"session", shortSessionHash(sessionHash),
 		"excluded_ids", excludedIDsList)
 
-	cfg := s.schedulingConfig()
-
 	// 检查 Claude Code 客户端限制（可能会替换 groupID 为降级分组）
 	selectedSmartGroupID := groupID
 	origGroupID := derefGroupID(groupID)
@@ -255,9 +253,43 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	}
 
 	// [DEBUG-STICKY] 调度器入口日志
+	adaptiveBoundAccountID := stickyAccountID
 	if SmartRoutingSpeedPreferred(ctx) || SmartRoutingRetryAccountID(ctx) > 0 {
 		stickyAccountID = 0
 	}
+	selectWith := func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
+		return s.selectGatewayAccountInGroup(ctx, group, groupID, platform, hasForcePlatform, sessionHash, requestedModel, excluded, metadataUserID, sub2apiUserID, stickyAccountID, stickySource)
+	}
+	ranking := adaptiveAccountRankingFromContext(ctx)
+	if trialCtx, trialID := adaptiveRecoverySelectionContext(ctx, ranking, excludedIDs, adaptiveBoundAccountID); trialID > 0 {
+		trial, trialErr := selectWith(trialCtx, excludedIDs)
+		if !SmartRoutingContractValid(ctx) {
+			return trial, trialErr
+		}
+		if trialErr == nil && acceptAdaptiveRecoverySelection(trial, trialID) {
+			if !gatewayProfitControlGateActive(ctx) && s.cache != nil {
+				_ = s.BindStickySessionUnlessRebound(ctx, groupID, sessionHash, trialID, nil)
+			}
+			return trial, nil
+		}
+	}
+	for _, excluded := range adaptiveAccountPriorityPasses(ranking, excludedIDs, adaptiveBoundAccountID) {
+		selection, err = selectWith(ctx, excluded)
+		if !errors.Is(err, ErrNoAvailableAccounts) || !SmartRoutingContractValid(ctx) {
+			return selection, err
+		}
+	}
+	if err != nil {
+		return selection, err
+	}
+	return selectWith(ctx, excludedIDs)
+}
+
+func (s *GatewayService) selectGatewayAccountInGroup(ctx context.Context, group *Group, groupID *int64, platform string, hasForcePlatform bool,
+	sessionHash, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64,
+	stickyAccountID int64, stickySource string,
+) (*AccountSelectionResult, error) {
+	cfg := s.schedulingConfig()
 	slog.Info("sticky.scheduler_entry",
 		"group_id", derefGroupID(groupID),
 		"session_hash", shortSessionHash(sessionHash),
@@ -303,6 +335,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 
 			// 对于等待计划的情况，也需要先检查会话限制
+			if adaptiveRecoveryAccountID(ctx) > 0 {
+				return nil, ErrNoAvailableAccounts
+			}
 			if !s.checkAndRegisterSession(ctx, account, sessionHash) {
 				localExcluded[account.ID] = struct{}{}
 				continue
@@ -1477,6 +1512,11 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 }
 
 func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
+	accounts, mixed, err := s.listGatewayAccountPool(ctx, groupID, platform, hasForcePlatform)
+	return filterAdaptiveRecoveryAccounts(ctx, accounts), mixed, err
+}
+
+func (s *GatewayService) listGatewayAccountPool(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
 	if GenericCompositePoolActive(ctx) {
 		accounts, err := s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
 		return accounts, false, err

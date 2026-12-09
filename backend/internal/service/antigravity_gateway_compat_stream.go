@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,8 +155,7 @@ func (s *antigravityCompatStreamSession) hasMeaningfulData() bool {
 }
 
 func (s *antigravityCompatStreamSession) writePreContentKeepalive(now time.Time) {
-	// Intentional tradeoff: this commits HTTP 200 after the keepalive interval, so later upstream
-	// failures cannot fail over; report them as SSE errors to the client instead.
+	// A comment keeps the connection open without sending any attempt's content.
 	if s.hasMeaningfulData() || s.writer.Disconnected() || (!s.preContentKeepaliveSent && now.Sub(s.startTime) < s.preContentKeepaliveInterval) {
 		return
 	}
@@ -169,10 +169,6 @@ func (s *antigravityCompatStreamSession) finish() (*antigravityStreamResult, err
 	mergeAntigravityCompatUsage(s.usage, usage)
 	s.consumeClaudeEvents(finalEvents)
 	if !s.hasMeaningfulData() && !s.writer.Disconnected() {
-		if s.preContentKeepaliveSent {
-			s.adapter.WriteError(s.writer, "empty_stream")
-			return s.result(false), newAntigravityCompatCommittedNoContentError("empty Antigravity compatibility stream after keepalive")
-		}
 		return nil, antigravityCompatEmptyStreamError()
 	}
 	s.adapter.Finalize(s.writer)
@@ -375,11 +371,19 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 	deadlineTimer := time.NewTimer(deadlineDelay)
 	defer deadlineTimer.Stop()
 	preContentTimeout := func() (*antigravityStreamResult, error) {
-		if session.preContentKeepaliveSent {
-			writeAntigravityCompatStreamError(c, adapter, writer, "stream_timeout")
-			return session.collectResult(false), newAntigravityCompatCommittedNoContentError("pre-content stream timeout")
+		if err := c.Request.Context().Err(); err != nil {
+			return nil, err
 		}
-		return nil, antigravityCompatEmptyStreamError()
+		if !canReplayCompatibleStream(c) {
+			writeAntigravityCompatStreamError(c, adapter, writer, "stream_timeout")
+			return session.collectResult(false), fmt.Errorf("pre-content stream timeout: %w", context.DeadlineExceeded)
+		}
+		return nil, &UpstreamFailoverError{
+			StatusCode: http.StatusGatewayTimeout, Scope: GatewayFailureScopeAccount,
+			NextAccountAction: NextAccountRetry, SafeToFailoverAfterWrite: true,
+			ResponseBody: []byte(`{"error":{"type":"first_output_timeout","message":"Upstream produced no output before the deadline"}}`),
+			cause:        context.DeadlineExceeded,
+		}
 	}
 
 	for {
@@ -393,7 +397,14 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 			}
 			if !open {
 				if !session.hasMeaningfulData() && !writer.Disconnected() {
-					return handleAntigravityCompatEmptyStream(c, session)
+					if err := c.Request.Context().Err(); err != nil {
+						return nil, err
+					}
+					if !canReplayCompatibleStream(c) {
+						writeAntigravityCompatStreamError(c, session.adapter, session.writer, "empty_stream")
+						return session.collectResult(false), newAntigravityCompatCommittedNoContentError("empty Antigravity compatibility stream after response commit")
+					}
+					return nil, antigravityCompatEmptyStreamError()
 				}
 				return session.finish()
 			}
@@ -423,7 +434,11 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 			if !session.hasMeaningfulData() && !writer.Disconnected() && !now.Before(preContentDeadline) {
 				return preContentTimeout()
 			}
+			before := c.Writer.Size()
 			session.writePreContentKeepalive(now)
+			if after := c.Writer.Size(); after > before {
+				RecordGatewayStreamHeartbeat(c, after-max(before, 0))
+			}
 			if !session.hasMeaningfulData() && !writer.Disconnected() {
 				preContentTimer.Reset(interval)
 			}
@@ -433,14 +448,6 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 			}
 		}
 	}
-}
-
-func handleAntigravityCompatEmptyStream(c *gin.Context, session *antigravityCompatStreamSession) (*antigravityStreamResult, error) {
-	if session.preContentKeepaliveSent {
-		writeAntigravityCompatStreamError(c, session.adapter, session.writer, "empty_stream")
-		return session.collectResult(false), newAntigravityCompatCommittedNoContentError("empty Antigravity compatibility stream after keepalive")
-	}
-	return nil, antigravityCompatEmptyStreamError()
 }
 
 func (s *AntigravityGatewayService) startAntigravityCompatScanner(
@@ -551,11 +558,13 @@ func (s *AntigravityGatewayService) handleAntigravityCompatReadError(
 	prefix string,
 ) (*antigravityStreamResult, error) {
 	if !session.hasMeaningfulData() && !session.writer.Disconnected() {
-		if session.preContentKeepaliveSent {
-			writeAntigravityCompatStreamError(c, session.adapter, session.writer, "stream_read_error")
-			return session.collectResult(false), fmt.Errorf("stream read error: %w", err)
+		if ctxErr := c.Request.Context().Err(); ctxErr != nil {
+			return nil, ctxErr
 		}
-		return nil, antigravityCompatEmptyStreamError()
+		if canReplayCompatibleStream(c) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+			!errors.Is(err, bufio.ErrTooLong) && !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+			return nil, antigravityCompatEmptyStreamError()
+		}
 	}
 	if disconnect, handled := handleStreamReadError(err, session.writer.Disconnected(), prefix); handled {
 		return session.collectResult(disconnect), nil
@@ -582,9 +591,11 @@ func writeAntigravityCompatStreamError(
 func antigravityCompatEmptyStreamError() error {
 	logger.LegacyPrintf("service.antigravity_gateway", "Empty Antigravity compatibility stream, triggering failover")
 	return &UpstreamFailoverError{
-		StatusCode:             http.StatusBadGateway,
-		ResponseBody:           []byte(`{"error":"empty stream response from upstream"}`),
-		RetryableOnSameAccount: true,
+		StatusCode:               http.StatusBadGateway,
+		ResponseBody:             []byte(`{"error":"empty stream response from upstream"}`),
+		Scope:                    GatewayFailureScopeAccount,
+		NextAccountAction:        NextAccountRetry,
+		SafeToFailoverAfterWrite: true,
 	}
 }
 

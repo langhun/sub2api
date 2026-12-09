@@ -257,14 +257,20 @@ gateway:
   # Grok 文本 Responses 首字节超时时间（秒，0=禁用；默认 120）
   grok_response_header_timeout: 120
   # Native OpenAI HTTP Responses first semantic output timeout (seconds, 0=disabled)
-  # Includes response-header wait; does not apply to passthrough or WebSocket transports.
+  # Includes response-header wait on native HTTP. WebSocket v2 passthrough
+  # uses these values for its own first-output guard.
   # A timed-out request may already have incurred upstream usage; account failover can therefore duplicate upstream billing.
   # 超时请求可能已产生上游用量；切换账号重试可能导致上游重复计费。
   # Pre-output attempt staging is capped at 8 MiB; overflow fails over without exposing partial SSE data.
   # 首次输出前的单次尝试暂存上限为 8 MiB；溢出时切号且不暴露不完整 SSE 数据。
-  openai_first_output_timeout_seconds: 0
+  openai_first_output_timeout_seconds: 120
   # Optional high/xhigh/max override (seconds, 0=use the standard timeout)
-  openai_high_effort_first_output_timeout_seconds: 0
+  openai_high_effort_first_output_timeout_seconds: 300
+  # First meaningful output deadline for supported Chat and Gemini text streams.
+  # With adaptive account ranking, supported HTTP text adapters share this
+  # budget across account switches and can include response-header wait.
+  # Heartbeats do not extend it. Seconds: 0 disables, otherwise 30–600.
+  stream_first_output_timeout_seconds: 120
   # Max request body size in bytes (default: 256MB)
   # 请求体最大字节数（默认 256MB）
   max_body_size: 268435456
@@ -287,6 +293,9 @@ gateway:
   # Max bytes to read for non-stream upstream responses (default: 8MB)
   # 非流式上游响应体读取上限（默认 8MB）
   upstream_response_read_max_bytes: 8388608
+  # Wall-clock limit after headers for selected buffered text and error bodies (seconds).
+  # Does not cap streaming connections; 0 disables, otherwise 30–3600.
+  upstream_response_body_timeout_seconds: 600
   # Max bytes to read for upstream model-list responses (default: 8MB)
   # 上游模型列表响应体读取上限（默认 8MB）
   models_list_read_max_bytes: 8388608
@@ -612,6 +621,11 @@ gateway:
     # Fallback wait timeout (duration)
     # 兜底排队等待超时（时间段）
     fallback_wait_timeout: 30s
+    # Use recent errors and first-output latency to rank new HTTP text sessions,
+    # probe recovering accounts, and share the first-output budget on supported adapters.
+    # 为新会话动态排序、让恢复账号逐步接回流量，并在支持的路径上共享首输出预算。
+    # 恢复状态只保存在当前进程。
+    adaptive_account_ranking_enabled: false
     # Fallback max waiting queue size
     # 兜底最大排队长度
     fallback_max_waiting: 100
