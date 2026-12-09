@@ -118,6 +118,30 @@ func isOpenAIInstructionsRequiredError(upstreamStatusCode int, upstreamMsg strin
 	return false
 }
 
+const openAISmartRoutingAuditServiceUnavailableReason GatewayFailureReason = "openai_upstream_audit_service_unavailable"
+
+func isSmartRoutingOpenAIAuditServiceUnavailable(ctx context.Context, account *Account, status int, body []byte) bool {
+	if status != http.StatusBadRequest || account == nil || !account.IsOpenAIApiKey() {
+		return false
+	}
+	state := SmartRoutingStateFromContext(ctx)
+	if state == nil || !state.SmartRoutingActive || state.EndpointType != "responses" || state.ContinuityLocked {
+		return false
+	}
+	// This relay wraps an audit service outage in a 400 instead of a 503.
+	// Match only the observed error envelope, not content-policy rejections.
+	return gjson.ValidBytes(body) &&
+		gjson.GetBytes(body, "error.type").String() == "upstream_error" &&
+		gjson.GetBytes(body, "error.code").String() == "" &&
+		gjson.GetBytes(body, "error.message").String() == "内容审计服务暂时不可用，请稍后重试"
+}
+
+func markOpenAIAuditServiceUnavailable(failure *UpstreamFailoverError) {
+	failure.Reason = openAISmartRoutingAuditServiceUnavailableReason
+	failure.Scope = GatewayFailureScopeAccount
+	failure.RetryableOnSameAccount = false
+}
+
 func isOpenAITransientProcessingError(upstreamStatusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	if upstreamStatusCode < http.StatusBadRequest {
 		return false

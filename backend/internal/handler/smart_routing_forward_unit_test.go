@@ -129,6 +129,7 @@ type routingForwardUpstream struct {
 	disconnectBeforeCompleted bool
 	disconnectAfterOutput     bool
 	failureStatus             int
+	failureBody               string
 	succeedAfter              int
 	failedSiteCalls           int
 }
@@ -187,6 +188,13 @@ func (u *routingForwardUpstream) Do(_ *http.Request, _ string, id int64, _ int) 
 			default:
 				body = `{"error":{"type":"server_error","message":"upstream unavailable"}}`
 			}
+		}
+		if u.failureBody != "" {
+			return &http.Response{
+				StatusCode: status,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(u.failureBody)),
+			}, nil
 		}
 		if u.partial {
 			status = 200
@@ -501,9 +509,28 @@ func TestSmartRoutingPoolRetriesWebsiteBeforeQuarantine(t *testing.T) {
 }
 
 func TestSmartRoutingResponsesRealForwardFailover(t *testing.T) {
-	for _, partial := range []bool{false, true} {
-		t.Run(map[bool]string{false: "before_output", true: "after_output"}[partial], func(t *testing.T) {
-			upstream := &routingForwardUpstream{partial: partial}
+	const auditOutage = `{"error":{"type":"upstream_error","message":"内容审计服务暂时不可用，请稍后重试"}}`
+	for _, tc := range []struct {
+		name          string
+		partial       bool
+		failureBody   string
+		backupGroup   int64
+		wantSwitch    bool
+		normalRouting bool
+	}{
+		{name: "before_output", backupGroup: 3132, wantSwitch: true},
+		{name: "after_output", partial: true, backupGroup: 3132},
+		{name: "audit_outage_same_group", failureBody: auditOutage, backupGroup: 3131, wantSwitch: true},
+		{name: "audit_outage_next_group", failureBody: auditOutage, backupGroup: 3132, wantSwitch: true},
+		{name: "audit_outage_normal_route", failureBody: auditOutage, backupGroup: 3131, normalRouting: true},
+		{name: "policy_rejection", failureBody: `{"error":{"type":"upstream_error","code":"content_policy_violation","message":"内容审计服务暂时不可用，请稍后重试"}}`, backupGroup: 3131},
+		{name: "generic_bad_request", failureBody: `{"error":{"type":"upstream_error","message":"invalid request"}}`, backupGroup: 3131},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &routingForwardUpstream{partial: tc.partial, failureBody: tc.failureBody}
+			if tc.failureBody != "" {
+				upstream.failureStatus = http.StatusBadRequest
+			}
 			h := newOpenAIResponsesFailoverTestHandler(t, upstream)
 			cfg := &config.Config{RunMode: config.RunModeSimple}
 			groups := routingForwardGroups{groups: map[int64]*service.Group{
@@ -512,14 +539,22 @@ func TestSmartRoutingResponsesRealForwardFailover(t *testing.T) {
 			}}
 			accounts := routingForwardAccounts{openAIImagesFailoverAccountRepo{accounts: []service.Account{
 				{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{3131}, Credentials: map[string]any{"access_token": "test-one"}},
-				{ID: 2, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{3132}, Credentials: map[string]any{"access_token": "test-two"}},
+				{ID: 2, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Priority: 2, GroupIDs: []int64{tc.backupGroup}, Credentials: map[string]any{"access_token": "test-two"}},
 			}}}
+			if tc.failureBody != "" {
+				for i := range accounts.accounts {
+					accounts.accounts[i].Type = service.AccountTypeAPIKey
+					accounts.accounts[i].Credentials = map[string]any{"api_key": "test-key"}
+				}
+			}
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{}, groups, nil, nil, nil)
 			h.gatewayService = service.NewOpenAIGatewayService(accounts, nil, nil, routingForwardUsers{}, nil, nil, nil, cfg, nil, nil, nil, nil, billing, upstream, nil, nil, nil, nil, channels, nil, nil, nil)
 			resolver := &routingForwardResolver{}
-			h.gatewayService.SetSmartRoutingResolver(resolver)
+			if !tc.normalRouting {
+				h.gatewayService.SetSmartRoutingResolver(resolver)
+			}
 			c, rec := newOpenAIResponsesFailoverTestContext(t, context.Background())
 			key, _ := c.Get(string(middleware.ContextKeyAPIKey))
 			apiKey := key.(*service.APIKey)
@@ -527,20 +562,24 @@ func TestSmartRoutingResponsesRealForwardFailover(t *testing.T) {
 			ctx := service.WithAPIKeyContext(c.Request.Context(), apiKey)
 			state := &service.SmartRoutingRequestState{MainGroupID: 3131, CurrentGroupID: 3131, EndpointType: "responses", MaxGroupSwitches: 2, PrimaryGroupSnapshot: apiKey.Group}
 			c.Request = c.Request.WithContext(service.WithSmartRoutingState(ctx, state))
-			if partial {
+			if tc.partial || tc.failureBody != "" {
 				c.Request.Body = io.NopCloser(strings.NewReader(`{"model":"gpt-5.1","stream":true,"input":"hello"}`))
 			}
 			h.Responses(c)
-			if partial {
+			if tc.partial {
 				require.Equal(t, []int64{1}, upstream.calls, "visible output must not be replayed on a candidate")
 				require.Contains(t, rec.Body.String(), "visible")
-			} else {
+			} else if tc.wantSwitch {
 				require.Equal(t, []int64{1, 2}, upstream.calls, rec.Body.String())
 				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 				require.Len(t, resolver.attempts, 2)
 				require.False(t, resolver.attempts[0].Success)
 				require.True(t, resolver.attempts[1].Success)
-				require.Equal(t, int64(3132), resolver.attempts[1].GroupID)
+				require.Equal(t, tc.backupGroup, resolver.attempts[1].GroupID)
+				require.Contains(t, rec.Body.String(), "resp_routed")
+			} else {
+				require.Equal(t, []int64{1}, upstream.calls, rec.Body.String())
+				require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			}
 		})
 	}
