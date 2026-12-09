@@ -290,6 +290,7 @@ func (s *GatewayService) selectGatewayAccountInGroup(ctx context.Context, group 
 	stickyAccountID int64, stickySource string,
 ) (*AccountSelectionResult, error) {
 	cfg := s.schedulingConfig()
+	recoveryOnly := adaptiveRecoveryAccountID(ctx) > 0
 	slog.Info("sticky.scheduler_entry",
 		"group_id", derefGroupID(groupID),
 		"session_hash", shortSessionHash(sessionHash),
@@ -335,7 +336,7 @@ func (s *GatewayService) selectGatewayAccountInGroup(ctx context.Context, group 
 			}
 
 			// 对于等待计划的情况，也需要先检查会话限制
-			if adaptiveRecoveryAccountID(ctx) > 0 {
+			if recoveryOnly {
 				return nil, ErrNoAvailableAccounts
 			}
 			if !s.checkAndRegisterSession(ctx, account, sessionHash) {
@@ -647,6 +648,9 @@ func (s *GatewayService) selectGatewayAccountInGroup(ctx context.Context, group 
 					}
 				}
 
+				if recoveryOnly {
+					return nil, ErrNoAvailableAccounts
+				}
 				// 5. 所有路由账号槽位满，尝试返回等待计划（选择负载最低的）
 				// 遍历找到第一个满足会话限制的账号
 				for _, item := range routingAvailable {
@@ -931,6 +935,10 @@ func (s *GatewayService) selectGatewayAccountInGroup(ctx context.Context, group 
 	}
 
 	// ============ Layer 3: 兜底排队 ============
+	// Recovery trials only use immediate slots; a discarded wait plan would reserve session quota.
+	if recoveryOnly {
+		return nil, ErrNoAvailableAccounts
+	}
 	s.sortCandidatesForFallback(candidates, preferOAuth, cfg.FallbackSelectionMode)
 	for _, acc := range candidates {
 		// 会话数量限制检查（等待计划也需要占用会话配额）

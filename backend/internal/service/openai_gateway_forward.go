@@ -1107,11 +1107,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		reasoningEffortValue = *reasoningEffort
 	}
 	firstOutputTimeout := time.Duration(0)
-	if reqStream {
-		if account.Platform == PlatformOpenAI {
-			firstOutputTimeout = adaptiveFirstOutputLimit(ctx, startTime, s.openAIFirstOutputTimeout(reasoningEffortValue))
-		} else if account.Platform != PlatformGemini {
-			firstOutputTimeout = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+	var firstOutputDeadline time.Time
+	// A passive Codex image namespace or bridge injection alone is not an
+	// image request. Classify the original declaration, not the injected tools.
+	explicitImageGeneration := reqStream && imageIntent && (isOpenAIImageGenerationModel(billingModel) ||
+		isOpenAIImageGenerationModel(upstreamModel) ||
+		openAIImageGenerationIntent(openAIResponsesEndpoint, originalModel, canonicalImageIntentBody, true, !bodyValidated))
+	if reqStream && !explicitImageGeneration {
+		firstOutputTimeout = s.nativeResponsesFirstOutputTimeout(ctx, account, startTime, reasoningEffortValue)
+		if firstOutputTimeout > 0 {
+			firstOutputDeadline = startTime.Add(firstOutputTimeout)
 		}
 	}
 
@@ -1127,9 +1132,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// Build upstream request
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		var headerGuard *openAIFirstOutputHeaderGuard
-		if firstOutputTimeout > 0 {
+		if !firstOutputDeadline.IsZero() {
 			upstreamCtx, headerGuard = newOpenAIFirstOutputHeaderGuard(
-				upstreamCtx, releaseUpstreamCtx, startTime.Add(firstOutputTimeout),
+				upstreamCtx, releaseUpstreamCtx, firstOutputDeadline,
 			)
 		}
 		syncOpenAIResponsesInstructionsEchoRaw(c, requestView.HasInstructions, requestView.InstructionsRaw)
@@ -1198,7 +1203,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
-			respBody := s.readUpstreamErrorBody(resp)
+			respBody := s.readUpstreamErrorBodyBefore(resp, firstOutputDeadline)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
@@ -1329,7 +1334,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		searchCount := 0
 		var imageOutputSizes []string
 		if reqStream {
-			streamResult, err := s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
+			streamResult, err := s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue, firstOutputTimeout)
 			if err != nil {
 				// #8933: the upstream stream was reset after the connection was
 				// established but before any byte reached the client. Replay once on

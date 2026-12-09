@@ -51,19 +51,24 @@ type openaiNonStreamingResult struct {
 }
 
 func (s *OpenAIGatewayService) handleStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel string) (*openaiStreamingResult, error) {
-	return s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, mappedModel, "")
+	timeout := s.nativeResponsesFirstOutputTimeout(ctx, account, startTime, "")
+	return s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, mappedModel, "", timeout)
 }
 
-func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (*openaiStreamingResult, error) {
+func (s *OpenAIGatewayService) nativeResponsesFirstOutputTimeout(ctx context.Context, account *Account, startTime time.Time, reasoningEffort string) time.Duration {
+	if account == nil || account.Platform == PlatformGemini {
+		return 0
+	}
+	if account.Platform == PlatformOpenAI {
+		return adaptiveFirstOutputLimit(ctx, startTime, s.openAIFirstOutputTimeout(reasoningEffort))
+	}
+	return adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
+}
+
+func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string, firstOutputTimeout time.Duration) (*openaiStreamingResult, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
-	}
-	firstOutputTimeout := time.Duration(0)
-	if account != nil && account.Platform == PlatformOpenAI {
-		firstOutputTimeout = adaptiveFirstOutputLimit(ctx, startTime, s.openAIFirstOutputTimeout(reasoningEffort))
-	} else if account != nil && account.Platform != PlatformGemini {
-		firstOutputTimeout = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)
 	}
 	guardFirstOutput := firstOutputTimeout > 0
 	stageFirstOutput := guardFirstOutput || (account != nil && account.Platform == PlatformOpenAI)

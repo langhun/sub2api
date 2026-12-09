@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -89,6 +90,130 @@ func TestOpenAIForwardFirstOutputTimeoutIncludesResponseHeaderWait(t *testing.T)
 	default:
 		t.Fatal("response-header timeout did not cancel the upstream request context")
 	}
+}
+
+type delayedFirstOutputUpstream struct {
+	*httpUpstreamRecorder
+	headerDelay time.Duration
+}
+
+func (u delayedFirstOutputUpstream) Do(req *http.Request, proxyURL string, accountID int64, accountConcurrency int) (*http.Response, error) {
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-time.After(u.headerDelay):
+		return u.httpUpstreamRecorder.Do(req, proxyURL, accountID, accountConcurrency)
+	}
+}
+
+func (u delayedFirstOutputUpstream) DoWithTLS(req *http.Request, proxyURL string, accountID int64, accountConcurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxyURL, accountID, accountConcurrency)
+}
+
+func TestOpenAIForwardFirstOutputDeadlineBoundsStalledErrorBodies(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name   string
+		status int
+		retry  bool
+	}{
+		{"retryable status", http.StatusServiceUnavailable, true},
+		{"terminal client error", http.StatusBadRequest, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reader, writer := io.Pipe()
+				defer func() { _ = writer.Close() }()
+				wireBody := &firstOutputCloseTrackingBody{ReadCloser: reader, closed: make(chan struct{})}
+				const upstreamMessage = `{"error":{"message":"upstream error detail"}}`
+				go func() { _, _ = io.WriteString(writer, upstreamMessage) }()
+				upstream := delayedFirstOutputUpstream{
+					httpUpstreamRecorder: &httpUpstreamRecorder{resp: &http.Response{
+						StatusCode: tc.status,
+						Header:     http.Header{"Content-Type": {"application/json"}},
+						Body:       wireBody,
+					}},
+					headerDelay: 500 * time.Millisecond,
+				}
+				svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{
+					OpenAIFirstOutputTimeoutSeconds:    1,
+					UpstreamResponseBodyTimeoutSeconds: 4,
+				}}, httpUpstream: upstream}
+				c, rec := newOpenAIImageGenerationControlTestContext(true, "unit-test-agent/1.0")
+				account := newOpenAIImageGenerationControlTestAccount()
+				body := []byte(`{"model":"gpt-5.4","input":"hello","stream":true}`)
+
+				started := time.Now()
+				result, err := svc.Forward(c.Request.Context(), c, account, body)
+
+				require.Nil(t, result)
+				require.Error(t, err)
+				require.Equal(t, time.Second, time.Since(started), "error body must share the absolute first-output deadline")
+				select {
+				case <-wireBody.closed:
+				default:
+					t.Fatal("stalled response was not closed before forwarding returned")
+				}
+				var failure *UpstreamFailoverError
+				if tc.retry {
+					require.ErrorAs(t, err, &failure)
+					require.Equal(t, tc.status, failure.StatusCode)
+					require.True(t, failure.ShouldRetryNextAccount())
+					require.JSONEq(t, upstreamMessage, string(failure.ResponseBody))
+					require.Empty(t, rec.Body.String())
+				} else {
+					require.False(t, errors.As(err, &failure))
+					require.Equal(t, tc.status, rec.Code)
+					require.Contains(t, rec.Body.String(), "upstream error detail")
+				}
+			})
+		})
+	}
+}
+
+func TestOpenAIForwardExplicitImageResponsesKeepMediaTiming(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		stop, writerDone := make(chan struct{}), make(chan struct{})
+		defer func() {
+			close(stop)
+			_ = reader.Close()
+			<-writerDone
+		}()
+		go func() {
+			defer close(writerDone)
+			defer func() { _ = writer.Close() }()
+			select {
+			case <-stop:
+				return
+			case <-time.After(4 * time.Second):
+			}
+			_, _ = io.WriteString(writer, `data: {"type":"response.completed","response":{"id":"resp_image","output":[{"type":"image_generation_call","id":"ig_1","result":"aGVsbG8="}],"usage":{"input_tokens":1,"output_tokens":2}}}`+"\n\n")
+		}()
+		upstream := delayedFirstOutputUpstream{
+			httpUpstreamRecorder: &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/event-stream"}},
+				Body:       reader,
+			}},
+			headerDelay: 2 * time.Second,
+		}
+		svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{
+			OpenAIFirstOutputTimeoutSeconds: 1,
+			MaxLineSize:                     defaultMaxLineSize,
+		}}, httpUpstream: upstream}
+		c, rec := newOpenAIImageGenerationControlTestContext(true, "unit-test-agent/1.0")
+		account := newOpenAIImageGenerationControlTestAccount()
+		body := []byte(`{"model":"gpt-5.4","input":"draw a cat","stream":true,"tools":[{"type":"image_generation"}]}`)
+
+		result, err := svc.Forward(c.Request.Context(), c, account, body)
+
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, 1, result.ImageCount)
+		require.Contains(t, rec.Body.String(), "response.completed")
+	})
 }
 
 func TestOpenAINativeFirstOutputTimeoutDisabledPreservesSynchronousStream(t *testing.T) {

@@ -106,7 +106,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	reqLog = reqLog.With(zap.String("model", reqModel), zap.Bool("stream", reqStream))
 
 	setOpsRequestContext(c, reqModel, reqStream)
-	if strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()) == "" {
+	// The original JSON validation still applies after the sjson rewrite.
+	imageIntent := service.IsImageGenerationIntentForPlatformValidated("/v1/responses", reqModel, body, openAICompatibleRequestPlatform(c.Request.Context(), apiKey))
+	if !imageIntent && strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()) == "" {
 		bindAdaptiveAccountRanking(c, h.cfg, apiKey, reqModel, reqStream)
 	}
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
@@ -116,10 +118,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	// 里的任何工具声明（含 Codex 被动 image_gen namespace）而关闭。生图意图
 	// 仅用于能力路由与图片计费；独立图片/视频端点才在利润门范围之外。
 	requestCtx, pricingAt := service.WithGatewayTokenRequestPricing(requestCtx)
-	// body 已在本函数开头用 gjson.ValidBytes 校验过，之后只经过 sjson 改写
-	// （applyOpenAIReasoningEffortPolicyForRequest），合法性保持，因此走跳过校验的
-	// 变体，避免对同一份字节再全量校验一次。
-	if service.IsImageGenerationIntentForPlatformValidated("/v1/responses", reqModel, body, openAICompatibleRequestPlatform(c.Request.Context(), apiKey)) {
+	if imageIntent {
 		requestCtx = service.WithOpenAIImageGenerationIntent(requestCtx)
 		// The routing resolver runs before the forwarding adapter and only sees
 		// the request-local state. Keep the semantic image intent in sync with

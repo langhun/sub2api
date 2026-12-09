@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -688,6 +689,10 @@ func openAIUpstreamErrorBodyReadLimitForConfig(cfg *config.Config) int64 {
 }
 
 func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte {
+	return s.readUpstreamErrorBodyBefore(resp, time.Time{})
+}
+
+func (s *OpenAIGatewayService) readUpstreamErrorBodyBefore(resp *http.Response, deadline time.Time) []byte {
 	if resp == nil || resp.Body == nil {
 		return nil
 	}
@@ -695,7 +700,19 @@ func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte
 	if s != nil {
 		cfg = s.cfg
 	}
-	body, _ := readUpstreamErrorBodyPrefix(resp.Body, openAIUpstreamErrorBodyReadLimitForConfig(cfg), cfg)
+	timeout := upstreamResponseBodyTimeout(cfg)
+	if !deadline.IsZero() {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil
+		}
+		if timeout <= 0 || remaining < timeout {
+			timeout = remaining
+		}
+	}
+	body, _ := withUpstreamBodyReadDeadline(resp.Body, timeout, func() ([]byte, error) {
+		return io.ReadAll(io.LimitReader(resp.Body, openAIUpstreamErrorBodyReadLimitForConfig(cfg)))
+	})
 	return body
 }
 

@@ -598,9 +598,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, apiKey.ID)
 
 	setOpsRequestContext(c, reqModel, reqStream)
-	if previousResponseID == "" {
-		bindAdaptiveAccountRanking(c, h.cfg, apiKey, reqModel, reqStream)
-	}
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
@@ -612,6 +609,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// Codex 在所有请求中被动声明 image_gen namespace，宽泛检测会导致禁了生图的
 	// 分组中所有 Codex 请求被 403（#4447），并误占生图并发槽位。
 	imageIntent := service.IsExplicitImageGenerationIntentValidated("/v1/responses", reqModel, body)
+	if previousResponseID == "" && !imageIntent {
+		bindAdaptiveAccountRanking(c, h.cfg, apiKey, reqModel, reqStream)
+	}
 	if state := service.SmartRoutingStateFromContext(c.Request.Context()); state != nil {
 		state.ImageGenerationIntent = imageIntent
 	}
