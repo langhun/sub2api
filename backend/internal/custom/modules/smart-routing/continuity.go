@@ -39,7 +39,8 @@ func (m *Module) BindRoutingResponse(ctx context.Context, key *service.APIKey, p
 }
 
 func (m *Module) LookupRoutingResponse(ctx context.Context, key *service.APIKey, responseID string) (int64, int64, error) {
-	if key != nil && key.Group != nil && key.Group.Platform == service.PlatformComposite {
+	state := service.SmartRoutingStateFromContext(ctx)
+	if (key != nil && key.Group != nil && key.Group.Platform == service.PlatformComposite) || (state != nil && state.NativeGroupDispatch) {
 		// The selected group is already in the gateway context. Its original
 		// owner/account checks still run in the native handler.
 		return 0, 0, nil
@@ -47,7 +48,7 @@ func (m *Module) LookupRoutingResponse(ctx context.Context, key *service.APIKey,
 	return m.lookupRoutingResponse(ctx, key, responseID, false)
 }
 
-func (m *Module) lookupRoutingResponse(ctx context.Context, key *service.APIKey, responseID string, allowComposite bool) (int64, int64, error) {
+func (m *Module) lookupRoutingResponse(ctx context.Context, key *service.APIKey, responseID string, allowIngress bool) (int64, int64, error) {
 	if key == nil || key.GroupID == nil {
 		return 0, 0, nil
 	}
@@ -132,7 +133,7 @@ func (m *Module) lookupRoutingResponse(ctx context.Context, key *service.APIKey,
 	if err != nil {
 		return 0, 0, err
 	}
-	compatible := service.SmartRoutingGroupsCompatible(primary, group) || (allowComposite && compositeGroupCompatible(primary, group))
+	compatible := service.SmartRoutingGroupsCompatible(primary, group) || (allowIngress && ingressGroupCompatible(primary, group))
 	if !compatible ||
 		!service.SmartRoutingPrimaryContractMatches(key.Group, primary, *key.GroupID) {
 		return 0, 0, errors.New("response route contract changed")

@@ -211,7 +211,7 @@ func testResolveKeepsInitialCompositeRanking(t *testing.T, compositePrice float6
 	router.POST("/v1/messages", func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), key)
 		c.Request = c.Request.WithContext(service.WithSmartRoutingState(c.Request.Context(), state))
-		m.selectCompositeGroup(c, nil, true)
+		m.selectIngressGroup(c, nil, true)
 		require.False(t, state.NativeGroupDispatch)
 		decision, err := m.Resolve(c.Request.Context(), key, model, "", nil)
 		require.NoError(t, err)

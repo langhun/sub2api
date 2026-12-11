@@ -27,10 +27,11 @@ func (m *Module) codexWebSocketNeedsHTTP(c *gin.Context) bool {
 		return false
 	}
 	key, ok := middleware.GetAPIKeyFromContext(c)
+	const endpoint = service.CompositeRouteEndpointResponses
 	if !ok || key == nil || key.User == nil || key.GroupID == nil ||
-		!compositeDispatchPrimaryAllowed(key.Group, service.CompositeRouteEndpointResponses) || key.Group.ClaudeCodeOnly ||
+		!ingressPrimaryAllowed(key.Group, endpoint) ||
 		service.NormalizeMaxReasoningEffort(key.Group.MaxReasoningEffort) != "" || len(key.Group.ReasoningEffortMappings) > 0 ||
-		m.composite == nil || m.groups == nil || m.apiKeys == nil {
+		m.groups == nil || m.apiKeys == nil {
 		return false
 	}
 	ctx := c.Request.Context()
@@ -42,14 +43,18 @@ func (m *Module) codexWebSocketNeedsHTTP(c *gin.Context) bool {
 	if err != nil || profile == nil || !profile.Enabled || !routingProfileUsable(profile) {
 		return false
 	}
-	groupID := enabledCompositeGroupID(profile)
-	if groupID <= 0 {
-		return false
+	for _, candidate := range profile.Groups {
+		if !candidate.Enabled || !requiresIngressDispatch(key.Group, candidate.Platform, endpoint) {
+			continue
+		}
+		group, err := m.groups.GetByIDLite(ctx, candidate.GroupID)
+		if err != nil || !service.IsGroupContextValid(group) || !ingressGroupCompatible(key.Group, group) ||
+			!requiresIngressDispatch(key.Group, group.Platform, endpoint) || (group.Platform == service.PlatformComposite && m.composite == nil) {
+			continue
+		}
+		if allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, group); err == nil && allowed {
+			return true
+		}
 	}
-	group, err := m.groups.GetByIDLite(ctx, groupID)
-	if err != nil || !service.IsGroupContextValid(group) || !compositeGroupCompatible(key.Group, group) {
-		return false
-	}
-	allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, group)
-	return err == nil && allowed
+	return false
 }

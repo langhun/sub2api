@@ -399,26 +399,27 @@ func TestValidateUpdateWeightsAndCandidates(t *testing.T) {
 	}
 }
 
-func TestValidateGroupsRejectsCrossPlatformAndSubscriptionCandidates(t *testing.T) {
+func TestValidateGroupsAcceptsCrossPlatformCandidatesWithMatchingBilling(t *testing.T) {
 	primaryID := int64(501)
 	primary := &service.Group{
-		ID: primaryID, Platform: service.PlatformOpenAI,
+		ID: primaryID, Platform: service.PlatformGemini, Status: service.StatusActive,
 		SubscriptionType: service.SubscriptionTypeStandard,
 	}
 	candidates := []service.Group{
-		{ID: 502, Platform: service.PlatformGemini, SubscriptionType: service.SubscriptionTypeStandard},
-		{ID: 503, Platform: service.PlatformAnthropic, SubscriptionType: service.SubscriptionTypeStandard},
-		{ID: 505, Platform: service.PlatformOpenAI, SubscriptionType: service.SubscriptionTypeSubscription},
+		{ID: 502, Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
+		{ID: 503, Platform: service.PlatformDeepseek, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
+		{ID: 505, Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeSubscription},
 	}
 	m := &Module{availableGroups: func(context.Context, int64) ([]service.Group, error) {
 		return append([]service.Group{{ID: primaryID, Platform: primary.Platform, SubscriptionType: primary.SubscriptionType}}, candidates...), nil
 	}}
 	key := &service.APIKey{ID: 506, UserID: 7, GroupID: &primaryID, Group: primary}
-	for _, candidate := range candidates {
-		req := &UpdateRequest{Mode: "smart", GroupIDs: []int64{candidate.ID}}
-		if err := m.validateGroups(&gin.Context{Request: httptest.NewRequest(http.MethodPut, "/", nil)}, key, req); err == nil {
-			t.Fatalf("candidate %d (%s/%s) was accepted", candidate.ID, candidate.Platform, candidate.SubscriptionType)
-		}
+	c := &gin.Context{Request: httptest.NewRequest(http.MethodPut, "/", nil)}
+	if err := m.validateGroups(c, key, &UpdateRequest{Mode: "smart", GroupIDs: []int64{502, 503}}); err != nil {
+		t.Fatalf("same-billing cross-platform candidates rejected: %v", err)
+	}
+	if err := m.validateGroups(c, key, &UpdateRequest{Mode: "smart", GroupIDs: []int64{505}}); err == nil {
+		t.Fatal("candidate with a different billing type was accepted")
 	}
 }
 

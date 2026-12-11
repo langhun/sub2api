@@ -467,6 +467,26 @@ func TestSmartRoutingCodexOpenAIPrimaryCanUseClaude(t *testing.T) {
 		`"input":"hi","stream":true`, "")
 }
 
+func TestSmartRoutingGeminiKeyCanUseOrdinaryDeepSeekGroup(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		revoked bool
+	}{
+		{name: "permitted"},
+		{name: "permission revoked", revoked: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testCompositeTextDispatch(t, true, tt.revoked, false, service.PlatformGemini, "/v1/chat/completions", "chat_completions",
+				`"messages":[{"role":"user","content":"hi"}],"stream":false`, "", service.PlatformDeepseek)
+		})
+	}
+}
+
+func TestSmartRoutingGeminiKeyCanUseOrdinaryOpenAIGroup(t *testing.T) {
+	testCompositeTextDispatch(t, true, false, false, service.PlatformGemini, "/v1/messages", "messages",
+		`"messages":[{"role":"user","content":"hi"}],"max_tokens":32,"stream":false`, "", service.PlatformOpenAI)
+}
+
 func TestRegularOpenAIGroupChatKeepsItsNativeAccount(t *testing.T) {
 	testCompositeTextDispatch(t, false, false, false, service.PlatformOpenAI, "/v1/chat/completions", "chat_completions",
 		`"messages":[{"role":"user","content":"hi"}],"stream":false`, "")
@@ -487,7 +507,7 @@ func testCompositeChatCompletionsDispatch(t *testing.T, selectGroup, revoked, an
 		`"messages":[{"role":"user","content":"hi"}],"stream":false`, model)
 }
 
-func testCompositeTextDispatch(t *testing.T, selectGroup, revoked, anthropicTarget bool, primaryPlatform, path, endpoint, payload, unsupportedCompositeModel string) {
+func testCompositeTextDispatch(t *testing.T, selectGroup, revoked, anthropicTarget bool, primaryPlatform, path, endpoint, payload, unsupportedCompositeModel string, candidatePlatforms ...string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -515,6 +535,9 @@ func testCompositeTextDispatch(t *testing.T, selectGroup, revoked, anthropicTarg
 	group := &service.Group{
 		ID: groupID, Platform: service.PlatformComposite, Status: service.StatusActive,
 		SubscriptionType: service.SubscriptionTypeStandard, Hydrated: true, RateMultiplier: 1,
+	}
+	if len(candidatePlatforms) > 0 {
+		group.Platform = candidatePlatforms[0]
 	}
 	user := &service.User{ID: 4103, Status: service.StatusActive}
 	apiKey := &service.APIKey{
@@ -674,7 +697,7 @@ func testCompositeTextDispatch(t *testing.T, selectGroup, revoked, anthropicTarg
 		}).AddRow(apiKey.ID, selectGroup, "smart", "price", 100, 0, 0, 0, 0, 1))
 		mock.ExpectQuery("SELECT rg.group_id").WithArgs(apiKey.ID).WillReturnRows(sqlmock.NewRows([]string{
 			"group_id", "sort_order", "enabled", "name", "platform",
-		}).AddRow(groupID, 0, true, "composite", service.PlatformComposite))
+		}).AddRow(groupID, 0, true, "candidate", group.Platform))
 		if selectGroup {
 			statsCalls := []int64{primaryID}
 			if !revoked && !modelMismatch {

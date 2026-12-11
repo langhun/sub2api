@@ -1,6 +1,5 @@
 <template>
   <div class="routing-candidate-options">
-    <div v-if="platform" class="routing-candidate-platform">{{ platform }}</div>
     <div ref="choices" class="routing-candidate-choices" role="group" :aria-label="t('keys.selectRoutingCandidates')">
       <slot />
       <label v-for="option in options" :key="option.value" class="routing-candidate-choice" :class="{ disabled }">
@@ -20,7 +19,6 @@ import type { GroupPlatform } from '@/types'
 
 const props = defineProps<{
   options: Array<{ value: number; label: string; description: string; platform?: GroupPlatform; rate?: number }>
-  platform?: string
   selectedLabels?: string[]
   selectedValues?: number[]
   disabled: boolean
@@ -47,7 +45,6 @@ async function selectOption(value: number) {
 
 <style scoped>
 .routing-candidate-options { margin-top: 12px; padding: 12px; border: 1px solid var(--route-border); border-radius: 8px; }
-.routing-candidate-platform { margin-bottom: 10px; color: var(--route-muted); font-size: 12px; font-weight: 650; text-transform: uppercase; }
 .routing-candidate-choices { display: grid; gap: 8px; max-height: 280px; margin-top: 8px; overflow-y: auto; scrollbar-width: thin; }
 .routing-candidate-choice { display: flex; min-width: 0; min-height: 48px; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--route-border); border-radius: 8px; background: var(--route-surface); cursor: pointer; }
 .routing-candidate-choice:hover { border-color: var(--route-accent); background: var(--route-tint); }

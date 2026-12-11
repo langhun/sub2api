@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -68,18 +69,18 @@ func takeInitialRoutingRank(ctx context.Context, state *service.SmartRoutingRequ
 	return groups
 }
 
-func rankNativeFallback(ranked []Group, profile *Profile, sparseScoringEnabled bool, rejection string) {
+func rankNativeFallback(ranked []Group, profile *Profile, primary *service.Group, endpoint string) {
+	changed := false
 	for i := range ranked {
-		if ranked[i].Platform != service.PlatformComposite || !ranked[i].Eligible {
+		if ranked[i].GroupID == primary.ID || !ranked[i].Eligible || !requiresIngressDispatch(primary, ranked[i].Platform, endpoint) {
 			continue
 		}
 		ranked[i].Eligible = false
-		if rejection == "" {
-			rejection = "composite candidate is only selectable before native dispatch"
-		}
-		ranked[i].Reason = rejection
-		scoreAndSortGroups(ranked, profile, sparseScoringEnabled)
-		return
+		ranked[i].Reason = "candidate is only selectable before native dispatch"
+		changed = true
+	}
+	if changed {
+		scoreAndSortGroups(ranked, profile, primary.Platform == service.PlatformOpenAI)
 	}
 }
 
@@ -122,21 +123,20 @@ func (m *Module) GatewayMiddleware(resolver *service.CompositeRouteResolver, sub
 				})
 				return
 			}
-			m.selectCompositeGroup(c, admission, cfg.RunMode == config.RunModeSimple)
+			m.selectIngressGroup(c, admission, cfg.RunMode == config.RunModeSimple)
 		}
 		c.Next()
 	}
 }
 
-func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSubscriptionService, simpleMode bool) {
+func (m *Module) selectIngressGroup(c *gin.Context, subscriptions compositeSubscriptionService, simpleMode bool) {
 	endpoint := compositeDispatchEndpoint(c)
-	if endpoint == "" || m.composite == nil {
+	if endpoint == "" {
 		return
 	}
 	key, ok := middleware.GetAPIKeyFromContext(c)
 	if !ok || key == nil || key.User == nil || key.GroupID == nil ||
-		!compositeDispatchPrimaryAllowed(key.Group, endpoint) || key.Group.ClaudeCodeOnly ||
-		(endpoint == service.CompositeRouteEndpointMessages && key.Group.Platform == service.PlatformOpenAI && !key.Group.AllowMessagesDispatch) {
+		!ingressPrimaryAllowed(key.Group, endpoint) {
 		return
 	}
 	ctx := c.Request.Context()
@@ -156,8 +156,7 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	if !profile.Enabled || profile.Mode != "smart" || !routingProfileUsable(profile) {
 		return
 	}
-	compositeID := enabledCompositeGroupID(profile)
-	if compositeID == 0 {
+	if !hasIngressCandidate(profile, key.Group, endpoint) {
 		return
 	}
 	body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
@@ -177,6 +176,7 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 		return
 	}
 	previous := ""
+	var previousGroupID int64
 	var previousAccountID int64
 	if endpoint == service.CompositeRouteEndpointResponses {
 		if service.HasCompactionTriggerInInput(body) || gjson.GetBytes(body, "compaction_trigger").Exists() || gjson.GetBytes(body, "conversation").Exists() {
@@ -185,13 +185,14 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 		previous = strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String())
 		if previous != "" {
 			groupID, accountID, err := m.lookupRoutingResponse(ctx, key, previous, true)
-			if err != nil || groupID != compositeID || accountID <= 0 || m.openAI == nil {
+			if err != nil || groupID == key.Group.ID || accountID <= 0 || m.openAI == nil {
 				return
 			}
 			// A smart route record is not proof of ownership in the native pool.
-			if nativeAccount, err := m.openAI.RoutingResponseAccount(ctx, compositeID, previous, key.UserID, key.ID); err != nil || nativeAccount != accountID {
+			if nativeAccount, err := m.openAI.RoutingResponseAccount(ctx, groupID, previous, key.UserID, key.ID); err != nil || nativeAccount != accountID {
 				return
 			}
+			previousGroupID = groupID
 			previousAccountID = accountID
 		}
 	}
@@ -205,53 +206,49 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	if endpoint == service.CompositeRouteEndpointMessages {
 		thinkingType = gjson.GetBytes(body, "thinking.type").String()
 	}
-	var candidate *service.Group
+	candidates := make(map[int64]*service.Group)
 	rankedAt := time.Now()
-	ranked, err := m.rankWithComposite(rankCtx, key, profile, model, nil, func(primary, group *service.Group) string {
-		if group.ID != compositeID {
-			return "candidate group changed during selection"
+	ranked, err := m.rankWithIngress(rankCtx, key, profile, model, nil, func(primary, group *service.Group) string {
+		if previousGroupID > 0 && group.ID != previousGroupID {
+			return "response continuation belongs to another group"
 		}
-		if !service.SmartRoutingPrimaryContractMatches(key.Group, primary, state.MainGroupID) || !primary.ModelAllowlist.Allows(model) ||
-			(endpoint == service.CompositeRouteEndpointMessages && primary.Platform == service.PlatformOpenAI && !primary.AllowMessagesDispatch) {
+		if !service.SmartRoutingPrimaryContractMatches(key.Group, primary, state.MainGroupID) || !primary.ModelAllowlist.Allows(model) {
 			return "primary group contract changed"
 		}
-		if reason := m.compositeCandidateReason(rankCtx, primary, group, model, endpoint, thinkingType); reason != "" {
+		if reason := m.ingressCandidateReason(rankCtx, primary, group, model, endpoint, thinkingType); reason != "" {
 			return reason
 		}
-		candidate = group
+		candidates[group.ID] = group
 		return ""
 	})
 	if err != nil || len(ranked) == 0 {
 		return
 	}
-	chosen := ranked[0]
-	if previous != "" && candidate != nil {
+	var candidate *service.Group
+	var chosen Group
+	var subscription *service.UserSubscription
+	if m.apiKeys != nil {
 		for _, group := range ranked {
-			if group.GroupID == candidate.ID {
-				chosen = group
+			if !group.Eligible || (previousGroupID > 0 && group.GroupID != previousGroupID) {
+				continue
+			}
+			target := candidates[group.GroupID]
+			if target == nil {
+				break // The native path owns the highest ranked remaining group.
+			}
+			if allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, target); err != nil || !allowed {
+				continue
+			}
+			sub, allowed := compositeDispatchSubscription(ctx, subscriptions, simpleMode, key.UserID, target)
+			if allowed {
+				candidate, chosen, subscription = target, group, sub
 				break
 			}
 		}
 	}
-	selected := candidate != nil && chosen.GroupID == candidate.ID && chosen.Eligible
-	var subscription *service.UserSubscription
-	var rejection string
-	if selected {
-		if m.apiKeys == nil {
-			rejection = "permission service unavailable"
-		} else if allowed, err := m.apiKeys.CheckSmartRoutingGroupPermission(ctx, key.UserID, candidate); err != nil || !allowed {
-			rejection = "permission admission rejected"
-		} else {
-			var allowed bool
-			subscription, allowed = compositeDispatchSubscription(ctx, subscriptions, simpleMode, key.UserID, candidate)
-			if !allowed {
-				rejection = "billing admission rejected"
-			}
-		}
-	}
-	if !selected || rejection != "" {
+	if candidate == nil {
 		if previous == "" {
-			rankNativeFallback(ranked, profile, key.Group.Platform == service.PlatformOpenAI, rejection)
+			rankNativeFallback(ranked, profile, key.Group, endpoint)
 			ctx = context.WithValue(ctx, initialRoutingRankKey{}, &initialRoutingRank{
 				state: rankState, groups: ranked, claudeCodeClient: service.IsClaudeCodeClient(ctx), rankedAt: rankedAt,
 			})
@@ -285,17 +282,17 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 	}
 }
 
-func enabledCompositeGroupID(profile *Profile) int64 {
-	var groupID int64
+func hasIngressCandidate(profile *Profile, primary *service.Group, endpoint string) bool {
 	for _, candidate := range profile.Groups {
-		if candidate.Enabled && candidate.Platform == service.PlatformComposite {
-			if groupID != 0 {
-				return 0
-			}
-			groupID = candidate.GroupID
+		if candidate.Enabled && requiresIngressDispatch(primary, candidate.Platform, endpoint) {
+			return true
 		}
 	}
-	return groupID
+	return false
+}
+
+func requiresIngressDispatch(primary *service.Group, platform, endpoint string) bool {
+	return primary.Platform != platform || !smartRoutingPrimaryPlatformAllowed(primary, endpoint)
 }
 
 func compositeDispatchEndpoint(c *gin.Context) string {
@@ -314,31 +311,43 @@ func compositeDispatchEndpoint(c *gin.Context) string {
 	}
 }
 
-func compositeGroupCompatible(primary, candidate *service.Group) bool {
-	return primary != nil && candidate != nil && candidate.Platform == service.PlatformComposite &&
+func ingressGroupCompatible(primary, candidate *service.Group) bool {
+	return primary != nil && candidate != nil && ingressTextPlatform(primary.Platform) &&
+		(candidate.Platform == service.PlatformComposite || ingressTextPlatform(candidate.Platform)) &&
 		candidate.IsActive() && !primary.ClaudeCodeOnly && !candidate.ClaudeCodeOnly &&
-		(primary.Platform == service.PlatformOpenAI || primary.Platform == service.PlatformAnthropic) &&
 		(primary.SubscriptionType == service.SubscriptionTypeStandard || primary.SubscriptionType == service.SubscriptionTypeSubscription) &&
 		primary.SubscriptionType == candidate.SubscriptionType
 }
 
-// Composite dispatch reuses the gateway selected for the candidate before the
-// native scheduler runs. Unlike same-platform retries, it can serve the OpenAI
-// HTTP text endpoints with an Anthropic primary group.
-func compositeDispatchPrimaryAllowed(primary *service.Group, endpoint string) bool {
-	if smartRoutingPrimaryPlatformAllowed(primary, endpoint) {
-		return true
-	}
-	return primary != nil && primary.Platform == service.PlatformAnthropic &&
-		(endpoint == service.CompositeRouteEndpointResponses || endpoint == service.CompositeRouteEndpointChatCompletions)
+func ingressTextPlatform(platform string) bool {
+	return domain.IsConcretePlatform(platform) && platform != service.PlatformTypeSafe
 }
 
-func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint, thinkingType string) string {
-	if m.composite == nil || !service.IsGroupContextValid(candidate) || !compositeDispatchPrimaryAllowed(primary, endpoint) {
-		return "native composite dispatch unavailable"
+func ingressPrimaryAllowed(primary *service.Group, endpoint string) bool {
+	return primary != nil && ingressTextPlatform(primary.Platform) && !primary.ClaudeCodeOnly &&
+		(endpoint != service.CompositeRouteEndpointMessages || primary.Platform != service.PlatformOpenAI || primary.AllowMessagesDispatch)
+}
+
+func (m *Module) ingressCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint, thinkingType string) string {
+	if !service.IsGroupContextValid(candidate) || !ingressPrimaryAllowed(primary, endpoint) {
+		return "native text dispatch unavailable"
 	}
 	if service.NormalizeMaxReasoningEffort(primary.MaxReasoningEffort) != "" || len(primary.ReasoningEffortMappings) > 0 {
 		return "primary reasoning effort policy requires its native group"
+	}
+	if candidate.Platform == service.PlatformComposite {
+		return m.compositeCandidateReason(ctx, primary, candidate, model, endpoint, thinkingType)
+	}
+	decision := service.CompositeRouteDecision{
+		GroupID: candidate.ID, Matched: true, TargetPlatform: candidate.Platform,
+		PublicModel: model, UpstreamModel: model, Endpoint: endpoint,
+	}
+	return m.textCandidateAccountReason(ctx, primary, candidate, decision, thinkingType)
+}
+
+func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidate *service.Group, model, endpoint, thinkingType string) string {
+	if m.composite == nil {
+		return "native composite dispatch unavailable"
 	}
 	decision, err := m.composite.Resolve(ctx, candidate.ID, model, endpoint)
 	if err != nil {
@@ -350,8 +359,11 @@ func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidat
 	if service.IsExplicitImageGenerationIntentValidated("", decision.UpstreamModel, nil) {
 		return "image generation is not eligible for smart routing"
 	}
-	// Preserve the existing long-context pricing guard for OpenAI accounts
-	// inside a composite group. This is a group admission check, not selection.
+	return m.textCandidateAccountReason(ctx, primary, candidate, decision, thinkingType)
+}
+
+func (m *Module) textCandidateAccountReason(ctx context.Context, primary, candidate *service.Group, decision service.CompositeRouteDecision, thinkingType string) string {
+	// Leave final account selection to the native scheduler.
 	if m.accounts == nil {
 		return "account availability unavailable"
 	}
@@ -359,14 +371,27 @@ func (m *Module) compositeCandidateReason(ctx context.Context, primary, candidat
 	if err != nil {
 		return "account availability unavailable"
 	}
+	if candidate.Platform != service.PlatformComposite {
+		unavailable := m.unavailableRoutingAccounts(ctx, accounts, decision.PublicModel)
+		eligible := make([]service.Account, 0, len(accounts))
+		for _, account := range accounts {
+			if unavailable[account.ID] || candidate.RequireOAuthOnly && !account.IsOAuth() {
+				continue
+			}
+			eligible = append(eligible, account)
+		}
+		accounts = eligible
+	}
 	var ownerAccountID int64
 	if state := service.SmartRoutingStateFromContext(ctx); state != nil {
 		ownerAccountID = state.ContinuityAccountID
 	}
 	if !m.gateway.CompositeTextRouteHasAccount(ctx, candidate, decision, accounts, ownerAccountID, thinkingType) {
-		return "no schedulable accounts for the composite route model"
+		return "no schedulable accounts for the route model"
 	}
-	if !candidate.LongContextPricingEnabled {
+	// A composite group's ordinary pricing check cannot see the provider
+	// selected by its model route.
+	if candidate.Platform == service.PlatformComposite && !candidate.LongContextPricingEnabled {
 		openAIPossible := decision.TargetPlatform == service.PlatformOpenAI
 		for _, platform := range decision.CandidatePlatforms {
 			openAIPossible = openAIPossible || platform == service.PlatformOpenAI

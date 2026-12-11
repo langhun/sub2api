@@ -673,7 +673,7 @@
                 <span class="routing-count" aria-live="polite">{{ t('keys.routingCandidateCount', { count: routingPoolGroupIds.length }) }}</span>
               </div>
               <p class="routing-field-hint">{{ t('keys.routingCandidatesHint') }}</p>
-              <RoutingCandidateOptions class="routing-add-select" :platform="primaryRoutingGroup?.platform || (showEditModal ? selectedKey?.group?.platform : createProvider)" :selected-labels="selectedRoutingGroups.map(group => group.label)" :options="availableRoutingGroupOptions" :disabled="routingLoading || routingProfileLoadError || routingPoolGroupIds.length >= 8" @select="addRoutingGroup">
+              <RoutingCandidateOptions class="routing-add-select" :selected-labels="selectedRoutingGroups.map(group => group.label)" :options="availableRoutingGroupOptions" :disabled="routingLoading || routingProfileLoadError || routingPoolGroupIds.length >= 8" @select="addRoutingGroup">
               <template #default>
               <VueDraggable v-if="selectedRoutingGroups.length" v-model="sortableRoutingGroups" class="routing-selected-list" role="list" :aria-label="t('keys.routingCandidates')"
                 :disabled="routingLoading || routingProfileLoadError" :animation="150" :force-fallback="true" :fallback-tolerance="5"
@@ -1331,7 +1331,7 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import { getSmartRouting, updateSmartRouting, type SmartRoutingProfile } from '@/custom/modules/smart-routing/api'
 import RoutingCandidateOptions from '@/custom/modules/smart-routing/RoutingCandidateOptions.vue'
 import RoutingGroupLabel from '@/custom/modules/smart-routing/RoutingGroupLabel.vue'
-import { routingPool, splitRoutingPool } from '@/custom/modules/smart-routing/pool'
+import { isRoutingGroupOption, routingPool, splitRoutingPool } from '@/custom/modules/smart-routing/pool'
 import { reorderRoutingGroups, reorderRoutingGroupsByKeyboard, type RoutingKeyboardMove } from '@/custom/modules/smart-routing/reorder'
 import { VueDraggable } from 'vue-draggable-plus'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -1661,7 +1661,10 @@ const routingWeightsValid = computed(() => {
   return weights.every((weight) => Number.isInteger(weight) && weight >= 0 && weight <= 100) && routingWeightTotal.value === 100
 })
 
-const primaryRoutingGroup = computed(() => groups.value.find((group) => group.id === formData.value.group_id) || null)
+const primaryRoutingGroup = computed(() =>
+  groups.value.find((group) => group.id === formData.value.group_id) ??
+  (showEditModal.value && selectedKey.value?.group?.id === formData.value.group_id ? selectedKey.value.group : null)
+)
 
 const routingPoolGroupIds = computed({
   get: () => routingPool(formData.value.group_id, formData.value.routing_group_ids),
@@ -1672,24 +1675,6 @@ const routingPoolGroupIds = computed({
     formData.value.routing_group_ids = pool.candidates
   }
 })
-
-const isRoutingCompatibleGroup = (group: Group) => {
-  const primary = primaryRoutingGroup.value || (showEditModal.value ? selectedKey.value?.group : null)
-  if (!primary) {
-    return group.status === 'active' &&
-      (group.platform === 'openai' || group.platform === 'anthropic') &&
-      getKeyGroupProvider(group.platform) === createProvider.value
-  }
-  return Boolean(
-    primary &&
-    group.status === 'active' &&
-    primary.platform !== 'composite' &&
-    (group.platform === primary.platform ||
-      ((primary.platform === 'openai' || primary.platform === 'anthropic') &&
-        group.platform === 'composite' && !primary.claude_code_only && !group.claude_code_only)) &&
-    group.subscription_type === primary.subscription_type
-  )
-}
 
 interface RoutingGroupOption {
   [key: string]: unknown
@@ -1703,7 +1688,7 @@ interface RoutingGroupOption {
 
 const routingGroupOptions = computed<RoutingGroupOption[]>(() =>
   groups.value
-    .filter(isRoutingCompatibleGroup)
+    .filter(group => isRoutingGroupOption(group, primaryRoutingGroup.value, createProvider.value))
     .map((group) => ({
       value: group.id,
       label: group.name,

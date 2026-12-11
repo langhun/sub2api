@@ -545,13 +545,14 @@ func (m *Module) validateGroups(ctx *gin.Context, key *service.APIKey, req *Upda
 		if !ok {
 			return fmt.Errorf("group %d is not available", gid)
 		}
+		if !ingressTextPlatform(main.Platform) || (!service.SmartRoutingGroupsCompatible(main, &g) && !ingressGroupCompatible(main, &g)) {
+			return fmt.Errorf("group %d is incompatible with primary group", gid)
+		}
 		if g.Platform == service.PlatformComposite {
 			composites++
-			if !compositeGroupCompatible(main, &g) || composites > 1 {
-				return fmt.Errorf("group %d is incompatible with primary group or exceeds the composite candidate limit", gid)
+			if composites > 1 {
+				return fmt.Errorf("only one composite candidate is supported")
 			}
-		} else if g.Platform != main.Platform || g.SubscriptionType != main.SubscriptionType {
-			return fmt.Errorf("group %d is incompatible with primary group", gid)
 		}
 	}
 	return nil
@@ -600,8 +601,8 @@ func (m *Module) preview(c *gin.Context) {
 		}
 		previewCtx = service.WithSmartRoutingState(previewCtx, compositeRankState(key.Group, mainID, endpoint, req.Model, req.Stream))
 	}
-	ranked, err := m.rankWithComposite(previewCtx, key, p, req.Model, nil, func(primary, candidate *service.Group) string {
-		return m.compositeCandidateReason(previewCtx, primary, candidate, req.Model, endpoint, "")
+	ranked, err := m.rankWithIngress(previewCtx, key, p, req.Model, nil, func(primary, candidate *service.Group) string {
+		return m.ingressCandidateReason(previewCtx, primary, candidate, req.Model, endpoint, "")
 	})
 	if err != nil {
 		c.JSON(400, gin.H{"detail": err.Error()})
@@ -1207,10 +1208,10 @@ func (m *Module) resolveCandidateModel(ctx context.Context, groupID int64, model
 }
 
 func (m *Module) rank(ctx context.Context, key *service.APIKey, p *Profile, model string, excluded map[int64]struct{}) ([]Group, error) {
-	return m.rankWithComposite(ctx, key, p, model, excluded, nil)
+	return m.rankWithIngress(ctx, key, p, model, excluded, nil)
 }
 
-func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *Profile, model string, excluded map[int64]struct{}, compositeReason func(primary, candidate *service.Group) string) ([]Group, error) {
+func (m *Module) rankWithIngress(ctx context.Context, key *service.APIKey, p *Profile, model string, excluded map[int64]struct{}, ingressReason func(primary, candidate *service.Group) string) ([]Group, error) {
 	startTime := time.Now()
 	defer func() {
 		if m.metrics != nil {
@@ -1250,11 +1251,9 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 	if state != nil && strings.TrimSpace(state.RequestedModel) != "" {
 		clientModel = strings.TrimSpace(state.RequestedModel)
 	}
-	ordinaryAllowlistModel := clientModel
-	if main.Platform == service.PlatformOpenAI && state != nil && state.EndpointType == service.CompositeRouteEndpointMessages {
-		// Match the native final allowlist check for ordinary OpenAI groups.
-		// The public model remains the telemetry and composite routing key.
-		ordinaryAllowlistModel = service.NormalizeOpenAICompatRequestedModel(clientModel)
+	var endpoint string
+	if state != nil {
+		endpoint = state.EndpointType
 	}
 	allowed := map[int64]bool{}
 	permissionServiceUnavailable := false
@@ -1365,9 +1364,11 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 				out = append(out, g)
 				continue
 			}
-			isComposite := full.Platform == service.PlatformComposite
-			compatible := service.SmartRoutingGroupsCompatible(main, full) ||
-				(isComposite && compositeReason != nil && compositeGroupCompatible(main, full))
+			atIngress := ingressReason != nil && requiresIngressDispatch(main, full.Platform, endpoint)
+			compatible := service.SmartRoutingGroupsCompatible(main, full)
+			if atIngress {
+				compatible = ingressGroupCompatible(main, full)
+			}
 			if main.Status != service.StatusActive || !compatible {
 				g.Reason = "incompatible group"
 				out = append(out, g)
@@ -1383,9 +1384,9 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 				out = append(out, g)
 				continue
 			}
-			allowlistModel := ordinaryAllowlistModel
-			if isComposite {
-				allowlistModel = clientModel
+			allowlistModel := clientModel
+			if full.Platform == service.PlatformOpenAI && endpoint == service.CompositeRouteEndpointMessages {
+				allowlistModel = service.NormalizeOpenAICompatRequestedModel(clientModel)
 			}
 			if !full.ModelAllowlist.Allows(allowlistModel) {
 				g.Reason = "model not allowed by group allowlist"
@@ -1402,12 +1403,12 @@ func (m *Module) rankWithComposite(ctx context.Context, key *service.APIKey, p *
 				out = append(out, g)
 				continue
 			}
-			if isComposite {
-				if sawComposite {
+			if atIngress {
+				if full.Platform == service.PlatformComposite && sawComposite {
 					g.Reason = "only one composite candidate is supported"
 				} else {
-					sawComposite = true
-					g.Reason = compositeReason(main, full)
+					sawComposite = sawComposite || full.Platform == service.PlatformComposite
+					g.Reason = ingressReason(main, full)
 				}
 				if g.Reason != "" {
 					out = append(out, g)

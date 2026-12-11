@@ -884,26 +884,28 @@ describe('user KeysView column settings', () => {
     expect(wrapper.find('.routing-candidates-block .routing-validation-error').text()).toContain('Smart routing requires at least one candidate group.')
   })
 
-  it('offers one upstream composite candidate without offering other concrete platforms', async () => {
+  it('saves OpenAI, DeepSeek and one composite candidate for a Gemini key', async () => {
     const key = {
       ...createApiKey(),
       group_id: 42,
       group: {
         id: 42,
-        name: 'OpenAI Primary',
-        platform: 'openai',
+        name: 'Gemini Primary',
+        platform: 'gemini',
         subscription_type: 'standard',
         rate_multiplier: 1,
       },
     }
     const groups = [
-      { id: 42, name: 'OpenAI Primary', status: 'active', platform: 'openai', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 42, name: 'Gemini Primary', status: 'active', platform: 'gemini', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 43, name: 'OpenAI Candidate', status: 'active', platform: 'openai', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 44, name: 'Gemini Candidate', status: 'active', platform: 'gemini', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 45, name: 'Anthropic Candidate', status: 'active', platform: 'anthropic', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 46, name: 'Composite Candidate', status: 'active', platform: 'composite', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 47, name: 'OpenAI Subscription Candidate', status: 'active', platform: 'openai', subscription_type: 'subscription', rate_multiplier: 1 },
       { id: 48, name: 'Second Composite Candidate', status: 'active', platform: 'composite', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 49, name: 'DeepSeek Candidate', status: 'active', platform: 'deepseek', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 50, name: 'Inactive Candidate', status: 'inactive', platform: 'openai', subscription_type: 'standard', rate_multiplier: 1 },
     ]
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     getAvailableGroups.mockResolvedValueOnce(groups)
@@ -929,18 +931,17 @@ describe('user KeysView column settings', () => {
 
     const candidateSelect = wrapper.findComponent({ name: 'RoutingCandidateOptions' })
     const options = candidateSelect.props('options') as Array<{ value: number; label: string }>
-    expect(options.map((option) => option.value)).toEqual([43, 46, 48])
-    expect(wrapper.text()).not.toContain('Gemini Candidate')
-    expect(wrapper.text()).not.toContain('Anthropic Candidate')
-    await candidateSelect.vm.$emit('select', 46)
-    await nextTick()
-    expect((candidateSelect.props('options') as Array<{ value: number }>).map((option) => option.value)).toEqual([43])
+    expect(options.map((option) => option.value)).toEqual([43, 44, 45, 46, 48, 49])
+    await wrapper.get('input[aria-label="OpenAI Candidate"]').setValue(true)
+    await wrapper.get('input[aria-label="DeepSeek Candidate"]').setValue(true)
+    await wrapper.get('input[aria-label="Composite Candidate"]').setValue(true)
+    expect((candidateSelect.props('options') as Array<{ value: number }>).map((option) => option.value)).toEqual([44, 45])
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
-    expect(updateSmartRouting).toHaveBeenCalledWith(key.id, expect.objectContaining({ group_ids: [46] }))
+    expect(updateSmartRouting).toHaveBeenCalledWith(key.id, expect.objectContaining({ group_ids: [43, 49, 46] }))
   })
 
-  it('blocks saving a stale cross-platform candidate from an OpenAI key', async () => {
+  it('blocks saving a cross-platform candidate when the user loses access', async () => {
     const key = {
       ...createApiKey(),
       group_id: 42,
@@ -954,7 +955,6 @@ describe('user KeysView column settings', () => {
     }
     const groups = [
       { id: 42, name: 'OpenAI Primary', status: 'active', platform: 'openai', subscription_type: 'standard', rate_multiplier: 1 },
-      { id: 44, name: 'Gemini Candidate', status: 'active', platform: 'gemini', subscription_type: 'standard', rate_multiplier: 1 },
     ]
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     getAvailableGroups.mockResolvedValueOnce(groups)
