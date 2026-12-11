@@ -50,13 +50,17 @@ func HasForcePlatform(c *gin.Context) bool {
 	return exists
 }
 
-// GetForcePlatformFromContext 从 gin.Context 获取强制平台
+// GetForcePlatformFromContext 获取强制平台，兼容直接设置请求上下文的调用方。
 func GetForcePlatformFromContext(c *gin.Context) (string, bool) {
-	value, exists := c.Get(string(ContextKeyForcePlatform))
-	if !exists {
+	if value, exists := c.Get(string(ContextKeyForcePlatform)); exists {
+		if platform, ok := value.(string); ok {
+			return platform, true
+		}
+	}
+	if c.Request == nil {
 		return "", false
 	}
-	platform, ok := value.(string)
+	platform, ok := c.Request.Context().Value(ctxkey.ForcePlatform).(string)
 	return platform, ok
 }
 

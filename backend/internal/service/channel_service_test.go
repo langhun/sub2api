@@ -730,6 +730,32 @@ func TestGetChannelModelPricing_ExactMatch(t *testing.T) {
 	require.InDelta(t, 15e-6, *result.InputPrice, 1e-12)
 }
 
+func TestOrdinaryGroupOpenAITextChannelPricingIsScopedToTheRoutedGroup(t *testing.T) {
+	channel := Channel{
+		ID: 1, Status: StatusActive, GroupIDs: []int64{10, 11}, RestrictModels: true,
+		ModelPricing: []ChannelModelPricing{
+			{ID: 100, Platform: PlatformOpenAI, Models: []string{"gpt-5"}},
+			{ID: 101, Platform: PlatformGemini, Models: []string{"gemini-text"}},
+		},
+		ModelMapping: map[string]map[string]string{
+			PlatformOpenAI: {"alias": "gpt-5"},
+			PlatformGemini: {"alias": "gemini-text"},
+		},
+	}
+	svc := newTestChannelService(makeStandardRepo(channel, map[int64]string{10: PlatformGemini, 11: PlatformGemini}))
+	ctx := context.Background()
+	routed := WithGroupOpenAITextRoute(ctx, 10)
+	price := svc.GetChannelModelPricing(routed, 10, "gpt-5")
+	require.NotNil(t, price)
+	require.Equal(t, int64(100), price.ID)
+	require.Equal(t, "gpt-5", svc.ResolveChannelMapping(routed, 10, "alias").MappedModel)
+	require.False(t, svc.IsModelRestricted(routed, 10, "gpt-5"))
+	require.True(t, svc.IsModelRestricted(routed, 10, "gemini-text"))
+	require.Nil(t, svc.GetChannelModelPricing(ctx, 10, "gpt-5"))
+	require.Nil(t, svc.GetChannelModelPricing(routed, 11, "gpt-5"))
+	require.Equal(t, "gemini-text", svc.ResolveChannelMapping(routed, 11, "alias").MappedModel)
+}
+
 func TestGetChannelModelPricing_CaseInsensitive(t *testing.T) {
 	ch := Channel{
 		ID:       1,

@@ -1472,6 +1472,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 
 	var groupID *int64
 	var platform string
+	var extraModels []string
 
 	if apiKey != nil && apiKey.Group != nil {
 		groupID = &apiKey.Group.ID
@@ -1479,6 +1480,8 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 	if forcedPlatform, ok := middleware2.GetForcePlatformFromContext(c); ok && strings.TrimSpace(forcedPlatform) != "" {
 		platform = forcedPlatform
+	} else if apiKey != nil {
+		extraModels = h.gatewayService.GroupOpenAITextModels(c.Request.Context(), apiKey.Group)
 	}
 
 	if platform == service.PlatformOpenAI && apiKey != nil && apiKey.Group != nil &&
@@ -1522,6 +1525,18 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		if len(availableModels) > 0 || len(expanded) > len(source) || (group != nil && group.ModelAllowlistEnabled()) {
 			availableModels = expanded
 		}
+	}
+	if len(extraModels) > 0 {
+		defaults := defaultModelIDsForPlatform(platform)
+		if service.IsMultiProtocolAPIKeyProvider(platform) {
+			defaults = defaultCodexModelIDsForPlatform(platform)
+		}
+		models := mergeModelIDs(modelListingSource(platform, availableModels, defaults), extraModels)
+		if apiKey.Group.ModelAllowlistEnabled() {
+			models = apiKey.Group.ModelAllowlist.FilterForListing(models)
+		}
+		writeOpenAIModelsList(c, models)
+		return
 	}
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
 		source := modelListingSource(platform, availableModels, defaultModelIDsForPlatform(platform))

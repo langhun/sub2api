@@ -140,6 +140,9 @@ func (m *Module) selectCompositeGroup(c *gin.Context, subscriptions compositeSub
 		return
 	}
 	ctx := c.Request.Context()
+	if service.GroupOpenAITextRouteApplies(ctx, key.Group.ID) {
+		return
+	}
 	state := service.SmartRoutingStateFromContext(ctx)
 	if state == nil || state.MainGroupID != *key.GroupID || smartRoutingForcePlatform(ctx) {
 		return

@@ -36,10 +36,46 @@ func (d CompositeRouteDecision) AmbiguousMessage() string {
 type CompositeRouteResolver struct {
 	repo                   CompositeModelRouteRepository
 	modelOwnershipResolver CompositeModelOwnershipResolver
+	groupRoutingPolicy     func(context.Context, int64) bool
 }
 
 func NewCompositeRouteResolver(repo CompositeModelRouteRepository) *CompositeRouteResolver {
 	return &CompositeRouteResolver{repo: repo}
+}
+
+// SetGroupRoutingPolicy installs the ordinary-group opt-in during router setup.
+func (r *CompositeRouteResolver) SetGroupRoutingPolicy(policy func(context.Context, int64) bool) {
+	if r != nil {
+		r.groupRoutingPolicy = policy
+	}
+}
+
+func (r *CompositeRouteResolver) AllowsGroupOpenAIText(ctx context.Context, group *Group) bool {
+	return r != nil && r.groupRoutingPolicy != nil && group != nil && group.ID > 0 &&
+		group.Platform != PlatformOpenAI && isConcreteRequestPlatform(group.Platform) && !group.ClaudeCodeOnly &&
+		r.groupRoutingPolicy(ctx, group.ID)
+}
+
+// ResolveGroupOpenAIText never falls back to a model-name guess. If ownership is
+// shared or unknown, the ordinary group's existing dispatch remains in charge.
+func (r *CompositeRouteResolver) ResolveGroupOpenAIText(ctx context.Context, group *Group, model, endpoint string) (CompositeRouteDecision, error) {
+	if !r.AllowsGroupOpenAIText(ctx, group) || r.modelOwnershipResolver == nil || !canRouteGroupOpenAIText(model) {
+		return CompositeRouteDecision{}, nil
+	}
+	ownership, err := r.modelOwnershipResolver(ctx, group.ID, model)
+	if err != nil || !groupModelOwnedByOpenAI(ownership) {
+		return CompositeRouteDecision{}, err
+	}
+	return CompositeRouteDecision{
+		Matched: true, GroupID: group.ID, PublicModel: model, UpstreamModel: model,
+		Endpoint: endpoint, TargetPlatform: PlatformOpenAI, Source: CompositeRouteSourceAccount,
+		RequiredClaimStrength: ownership.RequiredClaimStrength,
+	}, nil
+}
+
+func groupModelOwnedByOpenAI(ownership CompositeModelOwnership) bool {
+	return ownership.Matched && ownership.TargetPlatform == PlatformOpenAI &&
+		!ownership.Ambiguous && len(ownership.CandidatePlatforms) == 0
 }
 
 func (r *CompositeRouteResolver) SetModelOwnershipResolver(resolver CompositeModelOwnershipResolver) {

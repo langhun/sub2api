@@ -97,6 +97,9 @@ func SetupRouter(
 
 	// 注册路由
 	custom.RegisterRoutes(r, customRuntime, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter)
+	if customRuntime != nil && customRuntime.GroupPlatformRouting != nil {
+		compositeResolver.SetGroupRoutingPolicy(customRuntime.GroupPlatformRouting.Enabled)
+	}
 	var beforeComposite []gin.HandlerFunc
 	if customRuntime != nil && customRuntime.SmartRouting != nil {
 		beforeComposite = append(beforeComposite, customRuntime.SmartRouting.GatewayMiddleware(compositeResolver, subscriptionService, cfg))

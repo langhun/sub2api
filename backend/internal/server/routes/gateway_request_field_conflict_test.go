@@ -32,11 +32,11 @@ func TestGatewayRoutesRejectConflictingFieldsMountedOnEveryGatewayRoute(t *testi
 		"every chain that mounts groupModelAllowlist must mount rejectConflictingFields right after it")
 	require.GreaterOrEqual(t, len(followedByConflict), 6, "gateway, gemini, root aliases, codexDirect and both antigravity chains")
 
-	// 带合成路由改写的链：歧义拒绝必须在改写之前。
+	// 带跨平台调度或合成路由改写的链：歧义拒绝必须在路由前完成。
 	for _, chain := range []string{
-		`gateway.Use(rejectConflictingFields)` + "\n\t" + `gateway.Use(beforeComposite...)` + "\n\t" + `gateway.Use(compositeTarget)`,
+		`gateway.Use(rejectConflictingFields)` + "\n\t" + `gateway.Use(groupOpenAITextTarget)` + "\n\t" + `gateway.Use(beforeComposite...)` + "\n\t" + `gateway.Use(compositeTarget)`,
 		`gemini.Use(rejectConflictingFields)` + "\n\t" + `gemini.Use(compositeGeminiTarget)`,
-		`groupModelAllowlist, rejectConflictingFields}` + "\n\t\t" + `chain = append(chain, beforeComposite...)` + "\n\t\t" + `r.Handle(method, path, append(chain, compositeTarget, requireGroupAnthropic, handler)...)`,
+		`groupModelAllowlist, rejectConflictingFields}` + "\n\t\t" + `chain = append(chain, groupOpenAITextTarget)` + "\n\t\t" + `chain = append(chain, beforeComposite...)` + "\n\t\t" + `r.Handle(method, path, append(chain, compositeTarget, requireGroupAnthropic, handler)...)`,
 		`groupModelAllowlist, rejectConflictingFields)` + "\n\t" + `codexDirect.Use(beforeComposite...)` + "\n\t" + `codexDirect.Use(compositeTarget, requireGroupAnthropic)`,
 	} {
 		require.Contains(t, source, chain)

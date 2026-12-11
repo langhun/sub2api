@@ -29,6 +29,15 @@ const {
 }))
 
 const authState = vi.hoisted(() => ({ isSimpleMode: false }))
+const { listCrossPlatformGroupIds, setCrossPlatformGroupEnabled } = vi.hoisted(() => ({
+  listCrossPlatformGroupIds: vi.fn(),
+  setCrossPlatformGroupEnabled: vi.fn()
+}))
+
+vi.mock('@/custom/modules/group-platform-routing/api', () => ({
+  listCrossPlatformGroupIds,
+  setCrossPlatformGroupEnabled
+}))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
@@ -225,6 +234,25 @@ describe('GroupsView duplicate action', () => {
     await flushPromises()
     expect(wrapper.find('[data-tour="group-form-platform"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Cross-platform routing')
+    wrapper.unmount()
+  })
+
+  it.each(['gemini', 'deepseek'] as const)('saves the cross-platform routing switch for a %s group', async (platform) => {
+    listGroups.mockResolvedValue({ items: [{ ...sourceGroup, platform }], total: 1, pages: 1 })
+    listCrossPlatformGroupIds.mockResolvedValue([])
+    setCrossPlatformGroupEnabled.mockResolvedValue(true)
+    const wrapper = mountView()
+    await flushPromises()
+    const edit = wrapper.findAll('button').find(button => button.text() === 'common.edit')
+    await edit!.trigger('click')
+    await flushPromises()
+    const control = wrapper.get<HTMLInputElement>(`#group-platform-routing-${sourceGroup.id}`)
+    expect(control.element.checked).toBe(false)
+    await control.setValue(true)
+    await flushPromises()
+    expect(setCrossPlatformGroupEnabled).toHaveBeenLastCalledWith(sourceGroup.id, true)
+    expect(control.element.checked).toBe(true)
+    expect(updateGroup).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

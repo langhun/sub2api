@@ -1660,12 +1660,12 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 	if compositePoolPlatformDenied(ctx, platform) {
 		return nil, nil
 	}
-	// Smart routing must not rely on a group-agnostic/simple-mode snapshot. A
+	// Group-scoped dispatch must not rely on a shared pool or stale snapshot. A
 	// group binding can be revoked while a cached account pool is still alive;
 	// read the authoritative group-scoped pool for every routed attempt.
-	if state := SmartRoutingStateFromContext(ctx); state != nil && state.SmartRoutingActive {
+	if requiresOpenAIGroupMembership(ctx, groupID) {
 		if groupID == nil || *groupID <= 0 || s.accountRepo == nil {
-			return nil, fmt.Errorf("%w: smart routing requires authoritative group account lookup", ErrNoAvailableAccounts)
+			return nil, fmt.Errorf("%w: routed requests require authoritative group account lookup", ErrNoAvailableAccounts)
 		}
 		accounts, err := s.accountRepo.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)
 		if err != nil {
@@ -1792,13 +1792,19 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ct
 	// Routed requests require a fresh account row even when the scheduler
 	// snapshot is disabled or unavailable. Otherwise an old sticky/cache copy
 	// can survive a group unbind or schedulable=false update.
-	if state := SmartRoutingStateFromContext(ctx); state != nil && state.SmartRoutingActive {
+	if requiresOpenAIGroupMembership(ctx, groupID) {
 		if groupID == nil || *groupID <= 0 || s.accountRepo == nil {
 			return nil
 		}
 		latest, err := s.accountRepo.GetByID(ctx, account.ID)
 		if err != nil || !latest.matchesSchedulingGroup(groupID) {
 			return nil
+		}
+		if GroupOpenAITextRouteApplies(ctx, *groupID) {
+			upstreamModel := resolveOpenAIAccountUpstreamModelForRequest(latest, requestedModel, requireCompact)
+			if !canRouteGroupOpenAIText(upstreamModel) || (s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet()) {
+				return nil
+			}
 		}
 		if !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, latest, platform, requestedModel, requireCompact, requiredCapability) {
 			return nil
@@ -1862,16 +1868,18 @@ func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroup(account *Acco
 	return account.matchesSchedulingGroup(groupID)
 }
 
-// openAIAccountMatchesSchedulingGroupForRequest keeps legacy simple-mode
-// semantics for ordinary requests while making smart-routing admission strict.
-// A routed candidate must carry an explicit membership in the selected group;
-// missing metadata is treated as unsafe rather than as a global-pool account.
-func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroupForRequest(ctx context.Context, account *Account, groupID *int64) bool {
+func requiresOpenAIGroupMembership(ctx context.Context, groupID *int64) bool {
 	if state := SmartRoutingStateFromContext(ctx); state != nil && state.SmartRoutingActive {
-		if groupID == nil || *groupID <= 0 {
-			return false
-		}
-		return account.matchesSchedulingGroup(groupID)
+		return true
+	}
+	return groupID != nil && GroupOpenAITextRouteApplies(ctx, *groupID)
+}
+
+// openAIAccountMatchesSchedulingGroupForRequest requires an explicit membership
+// for group-scoped dispatch, even when the scheduler is using a shared pool.
+func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroupForRequest(ctx context.Context, account *Account, groupID *int64) bool {
+	if requiresOpenAIGroupMembership(ctx, groupID) {
+		return groupID != nil && *groupID > 0 && account.matchesSchedulingGroup(groupID)
 	}
 	return s.openAIAccountMatchesSchedulingGroup(account, groupID)
 }

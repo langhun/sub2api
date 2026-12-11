@@ -70,6 +70,7 @@ func TestGatewayRoutesGroupModelAllowlistMountedOnEveryGatewayRoute(t *testing.T
 
 	// rootRoute helper：apiKeyAuth 之后、compositeTarget 之前。
 	rootHelper := regexp.MustCompile(regexp.QuoteMeta(`gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields}`) +
+		`\s+` + regexp.QuoteMeta(`chain = append(chain, groupOpenAITextTarget)`) +
 		`\s+` + regexp.QuoteMeta(`chain = append(chain, beforeComposite...)`) +
 		`\s+` + regexp.QuoteMeta(`r.Handle(method, path, append(chain, compositeTarget, requireGroupAnthropic, handler)...)`))
 	require.Regexp(t, rootHelper, source,

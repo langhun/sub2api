@@ -2289,6 +2289,9 @@ func (s *OpenAIGatewayService) resolveSmartRoutingGroup(ctx context.Context, gro
 	if s == nil || groupID == nil || s.smartRoutingResolver == nil {
 		return groupID
 	}
+	if GroupOpenAITextRouteApplies(ctx, *groupID) {
+		return groupID
+	}
 	if state := SmartRoutingStateFromContext(ctx); state != nil && state.NativeGroupDispatch {
 		return groupID
 	}

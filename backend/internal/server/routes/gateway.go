@@ -52,6 +52,7 @@ func RegisterGatewayRoutes(
 	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
 	endpointNorm := handler.InboundEndpointMiddleware()
 	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver)
+	groupOpenAITextTarget := groupOpenAITextTargetMiddleware(compositeResolver)
 	compositeGeminiTarget := compositeGeminiTargetPlatformMiddleware(compositeResolver)
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）
@@ -210,6 +211,7 @@ func RegisterGatewayRoutes(
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
 	gateway.Use(groupModelAllowlist)
 	gateway.Use(rejectConflictingFields)
+	gateway.Use(groupOpenAITextTarget)
 	gateway.Use(beforeComposite...)
 	gateway.Use(compositeTarget)
 	gateway.Use(requireGroupAnthropic)
@@ -377,6 +379,7 @@ func RegisterGatewayRoutes(
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
 		chain := []gin.HandlerFunc{limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields}
+		chain = append(chain, groupOpenAITextTarget)
 		chain = append(chain, beforeComposite...)
 		r.Handle(method, path, append(chain, compositeTarget, requireGroupAnthropic, handler)...)
 	}
@@ -548,12 +551,59 @@ func getGroupPlatform(c *gin.Context) string {
 	if !ok || apiKey.Group == nil {
 		return ""
 	}
-	if apiKey.Group.Platform == service.PlatformComposite {
-		if platform, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok {
+	ctx := c.Request.Context()
+	if apiKey.Group.Platform == service.PlatformComposite || service.GroupOpenAITextRouteApplies(ctx, apiKey.Group.ID) {
+		if platform, ok := service.ResolvedTargetPlatformFromContext(ctx); ok {
 			return platform
 		}
 	}
 	return apiKey.Group.Platform
+}
+
+func groupOpenAITextTargetMiddleware(resolver *service.CompositeRouteResolver) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		key, ok := middleware.GetAPIKeyFromContext(c)
+		if !ok || key == nil || key.Group == nil || c.Request.Method != http.MethodPost {
+			c.Next()
+			return
+		}
+		path := c.FullPath()
+		switch path {
+		case "/v1/chat/completions", "/chat/completions", "/v1/responses", "/responses":
+		default:
+			c.Next()
+			return
+		}
+		ctx := c.Request.Context()
+		if _, forced := middleware.GetForcePlatformFromContext(c); forced || !resolver.AllowsGroupOpenAIText(ctx, key.Group) {
+			c.Next()
+			return
+		}
+		body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
+		if err != nil {
+			if !middleware.RejectRequestBodyReadError(c, "middleware.group_openai_text", err) {
+				middleware.AbortWithRequestBodyReadFailure(c, "middleware.group_openai_text", err)
+			}
+			return
+		}
+		requestmodel.ResetRequestBody(c.Request, body)
+		model := requestmodel.FromBodyForRoute(path, c.GetHeader("Content-Type"), body)
+		if service.IsImageGenerationIntentForPlatform(path, model, body, service.PlatformOpenAI) {
+			c.Next()
+			return
+		}
+		endpoint := compositeRouteEndpointForPath(path)
+		decision, err := resolver.ResolveGroupOpenAIText(ctx, key.Group, model, endpoint)
+		if err != nil {
+			writeCompositeRouteAdmissionError(c, http.StatusServiceUnavailable, "Failed to resolve group model availability")
+			return
+		}
+		if decision.Matched {
+			ctx = service.WithCompositeRouteDecision(ctx, decision)
+			c.Request = c.Request.WithContext(service.WithGroupOpenAITextRoute(ctx, key.Group.ID))
+		}
+		c.Next()
+	}
 }
 
 // isOpenAICompatibleGatewayFamilyPlatform 报告单个平台是否经 OpenAI 网关转发

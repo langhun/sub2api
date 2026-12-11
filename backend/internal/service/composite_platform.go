@@ -11,6 +11,32 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+type groupOpenAITextRouteKey struct{}
+
+// WithGroupOpenAITextRoute records the group that opted into OpenAI text
+// dispatch. The API key's group and scope are kept intact.
+func WithGroupOpenAITextRoute(ctx context.Context, groupID int64) context.Context {
+	ctx = WithResolvedTargetPlatform(ctx, PlatformOpenAI)
+	return context.WithValue(ctx, groupOpenAITextRouteKey{}, groupID)
+}
+
+func GroupOpenAITextRouteApplies(ctx context.Context, groupID int64) bool {
+	if ctx == nil || groupID <= 0 {
+		return false
+	}
+	id, _ := ctx.Value(groupOpenAITextRouteKey{}).(int64)
+	platform, _ := ResolvedTargetPlatformFromContext(ctx)
+	return id == groupID && platform == PlatformOpenAI
+}
+
+func CopyGroupOpenAITextRoute(from, to context.Context) context.Context {
+	id, _ := from.Value(groupOpenAITextRouteKey{}).(int64)
+	if GroupOpenAITextRouteApplies(from, id) {
+		return WithGroupOpenAITextRoute(to, id)
+	}
+	return to
+}
+
 // WithResolvedTargetPlatform stores the concrete provider chosen for a request
 // made through a composite group.
 func WithResolvedTargetPlatform(ctx context.Context, platform string) context.Context {
