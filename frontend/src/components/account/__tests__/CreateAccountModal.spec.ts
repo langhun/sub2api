@@ -249,26 +249,26 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
-  it('creates an OpenAI account with same-platform and composite groups, but not Gemini groups', async () => {
+  it('creates an OpenAI account bound to ordinary Gemini and DeepSeek groups', async () => {
     authIsSimpleMode.value = false
     const wrapper = mountModal([
       { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 18, name: 'OpenAI group', platform: 'openai', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
-      { id: 19, name: 'Composite group', platform: 'composite', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
+      { id: 19, name: 'Composite group', platform: 'composite', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 20, name: 'DeepSeek group', platform: 'deepseek', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
     ], true)
     await selectButtonByText(wrapper, 'OpenAI')
     await selectButtonByText(wrapper, 'API Key')
     const groups = wrapper.get('[data-tour="account-form-groups"]')
-    expect(groups.find('input[value="17"]').exists()).toBe(false)
-    await groups.get('input[value="18"]').setValue(true)
-    await groups.get('input[value="19"]').setValue(true)
+    await groups.get('input[value="17"]').setValue(true)
+    await groups.get('input[value="20"]').setValue(true)
     await wrapper.get('[data-tour="account-form-name"]').setValue('GPT upstream')
     await wrapper.get('form input[type="password"]').setValue('synthetic-key')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
       platform: 'openai',
-      group_ids: [18, 19],
+      group_ids: [17, 20],
     }))
     wrapper.unmount()
   })

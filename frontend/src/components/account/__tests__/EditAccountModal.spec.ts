@@ -458,23 +458,59 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
-  it('saves same-platform and composite groups, but does not offer Gemini groups for an OpenAI account', async () => {
+  it('adds ordinary Gemini and DeepSeek groups to an existing OpenAI account', async () => {
     authIsSimpleMode.value = false
     const account = buildAccount()
+    account.group_ids = [18, 19]
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account, true)
     await wrapper.setProps({ groups: [
       { id: 17, name: 'Gemini group', platform: 'gemini', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
       { id: 18, name: 'OpenAI group', platform: 'openai', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
-      { id: 19, name: 'Composite group', platform: 'composite', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
+      { id: 19, name: 'Composite group', platform: 'composite', status: 'active', subscription_type: 'standard', rate_multiplier: 1 },
+      { id: 20, name: 'DeepSeek group', platform: 'deepseek', status: 'active', subscription_type: 'standard', rate_multiplier: 1 }
     ] as any })
     const groups = wrapper.get('[data-tour="account-form-groups"]')
-    expect(groups.find('input[value="17"]').exists()).toBe(false)
-    await groups.get('input[value="18"]').setValue(true)
-    await groups.get('input[value="19"]').setValue(true)
+    await groups.get('input[value="17"]').setValue(true)
+    await groups.get('input[value="20"]').setValue(true)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
-    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [18, 19] }))
+    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [18, 19, 17, 20] }))
+    wrapper.unmount()
+  })
+
+  it('allows removing a cross-platform binding missing from the active-group catalog', async () => {
+    authIsSimpleMode.value = false
+    const account = buildAccount()
+    account.platform = 'deepseek'
+    const legacyGroup = {
+      id: 17,
+      name: 'Legacy Gemini group',
+      platform: 'gemini',
+      status: 'active',
+      subscription_type: 'standard',
+      rate_multiplier: 1
+    }
+    account.group_ids = [17, 18]
+    account.groups = [legacyGroup]
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account, true)
+    await wrapper.setProps({ groups: [
+      { ...legacyGroup, id: 18, name: 'DeepSeek group', platform: 'deepseek' },
+      { ...legacyGroup, id: 19, name: 'Another Gemini group' }
+    ] as any })
+
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    expect(selector.find('input[value="19"]').exists()).toBe(true)
+    const legacyCheckbox = selector.get<HTMLInputElement>('input[value="17"]')
+    expect(legacyCheckbox.element.checked).toBe(true)
+    await legacyCheckbox.setValue(false)
+    await legacyCheckbox.setValue(true)
+    expect(legacyCheckbox.element.checked).toBe(true)
+    await legacyCheckbox.setValue(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({ group_ids: [18] }))
     wrapper.unmount()
   })
 
