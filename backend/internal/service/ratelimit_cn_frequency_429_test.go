@@ -122,6 +122,79 @@ func TestHandleUpstreamError_ZhipuInsufficientBalance429StillTempUnschedulable(t
 	require.Contains(t, repo.lastTempReason, cnBalanceLowReasonPrefix)
 }
 
+func TestHandleUpstreamError_CNPoolInsufficientBalanceDoesNotRepeat(t *testing.T) {
+	repo := &rateLimitAccountRepoStub{}
+	service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	account := &Account{
+		ID:       703,
+		Platform: PlatformDeepseek,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"pool_mode":    true,
+			"account_mode": AccountModePayG,
+		},
+	}
+
+	shouldDisable := service.HandleUpstreamError(
+		context.Background(),
+		account,
+		http.StatusPaymentRequired,
+		http.Header{},
+		[]byte(`{"error":{"message":"Insufficient balance"}}`),
+	)
+
+	require.True(t, shouldDisable)
+	require.Equal(t, 1, repo.tempCalls)
+	require.Contains(t, repo.lastTempReason, cnBalanceLowReasonPrefix)
+	require.Equal(t, 0, repo.setErrorCalls)
+}
+
+func TestHandleUpstreamError_CNPoolExtendedRateLimitUsesLongCooldown(t *testing.T) {
+	repo := &rateLimitAccountRepoStub{}
+	service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	account := &Account{
+		ID:       704,
+		Platform: PlatformZhipu,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"pool_mode":    true,
+			"account_mode": AccountModePayG,
+		},
+	}
+
+	shouldDisable := service.HandleUpstreamError(
+		context.Background(),
+		account,
+		http.StatusTooManyRequests,
+		http.Header{},
+		[]byte(`{"error":{"message":"every request from this account for 20 hours was answered 4011: rate limit"}}`),
+	)
+
+	require.True(t, shouldDisable)
+	require.Equal(t, 1, repo.tempCalls)
+	require.Contains(t, repo.lastTempReason, cnExtendedRateLimitReasonPrefix)
+	require.Equal(t, 0, repo.rateLimitedCalls)
+}
+
+func TestCNProviderExtendedRateLimitDuration(t *testing.T) {
+	tests := []struct {
+		body string
+		want time.Duration
+		ok   bool
+	}{
+		{body: `{"message":"for 20 hours"}`, want: 20 * time.Hour, ok: true},
+		{body: `{"message":"持续 30 分钟"}`, want: 30 * time.Minute, ok: true},
+		{body: `{"message":"rate limit exceeded"}`, ok: false},
+	}
+	for _, tt := range tests {
+		got, ok := cnProviderExtendedRateLimitDuration([]byte(tt.body))
+		require.Equal(t, tt.ok, ok)
+		if tt.ok {
+			require.Equal(t, tt.want, got)
+		}
+	}
+}
+
 func TestCNProviderResponseIndicatesFrequencyLimit(t *testing.T) {
 	cases := []struct {
 		name string

@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +34,44 @@ const cnBalanceLowReasonPrefix = "cn_balance_low"
 const kimiConcurrentRequestLimitMessage = "You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again."
 
 const cnConcurrencyLimitReasonPrefix = "cn_concurrency_limit"
+
+const (
+	cnExtendedRateLimitReasonPrefix = "cn_extended_rate_limit"
+	cnExtendedRateLimitMax          = 24 * time.Hour
+)
+
+var cnExtendedRateLimitPattern = regexp.MustCompile(`(?i)(?:for|持续|连续)\s*(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|分钟|小时|天)`)
+
+// cnProviderExtendedRateLimitDuration recognizes provider messages that
+// explicitly describe a long account-wide rate-limit window. A normal burst
+// 429 must keep the existing short cooldown; only an explicit duration is
+// strong enough to quarantine a pool-mode account.
+func cnProviderExtendedRateLimitDuration(body []byte) (time.Duration, bool) {
+	match := cnExtendedRateLimitPattern.FindStringSubmatch(string(body))
+	if len(match) != 3 {
+		return 0, false
+	}
+	value, err := strconv.Atoi(match[1])
+	if err != nil || value <= 0 {
+		return 0, false
+	}
+	var unit time.Duration
+	switch strings.ToLower(match[2]) {
+	case "minute", "minutes", "min", "mins", "分钟":
+		unit = time.Minute
+	case "hour", "hours", "hr", "hrs", "小时":
+		unit = time.Hour
+	case "day", "days", "天":
+		unit = 24 * time.Hour
+	default:
+		return 0, false
+	}
+	duration := time.Duration(value) * unit
+	if duration > cnExtendedRateLimitMax {
+		duration = cnExtendedRateLimitMax
+	}
+	return duration, true
+}
 
 func isCNProviderConcurrencyLimit403(account *Account, upstreamMsg string) bool {
 	return account != nil && account.Platform == PlatformKimi &&
@@ -362,6 +402,19 @@ func (s *RateLimitService) applyCNProviderReactive429(
 	}
 	if !account.IsCNProvider() {
 		return false
+	}
+	// Some pool providers return an explicit multi-hour account window instead
+	// of a standard Retry-After header. Preserve the existing short cooldown
+	// for ordinary bursts, but persist the stated window so the same bad pool
+	// account is not selected on every request.
+	if duration, ok := cnProviderExtendedRateLimitDuration(responseBody); ok {
+		until := time.Now().Add(duration)
+		reason := cnExtendedRateLimitReasonPrefix
+		if msg := strings.TrimSpace(extractUpstreamErrorMessage(responseBody)); msg != "" {
+			reason += ": " + msg
+		}
+		s.setCNProviderTempUnschedulable(ctx, account, until, cnExtendedRateLimitReasonPrefix, reason, "cn_provider_extended_rate_limit")
+		return true
 	}
 	// 1) 余额不足文案：可恢复临时停调（含智谱 payg 这类无余额端点的场景）。
 	if cnProviderResponseIndicatesInsufficientBalance(responseBody) {

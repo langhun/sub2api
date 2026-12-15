@@ -374,9 +374,10 @@ func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool 
 	return false
 }
 
-// responsesReasoningCacheTTL 是 reasoning 缓存（按 reasoning item id）的过期时间。
-// Codex 会话可能跨多天恢复历史，取 7 天。
-const responsesReasoningCacheTTL = 7 * 24 * time.Hour
+// responsesReasoningCacheTTL bounds reasoning item replay state. The cache is
+// only a bridge for a recent continuation, so retaining it for a day avoids
+// unbounded Redis growth without changing normal multi-turn behavior.
+const responsesReasoningCacheTTL = 24 * time.Hour
 
 // reasoningContentByID 按 reasoning item id 回查缓存的 reasoning 全文，供
 // Responses→CC 桥接在客户端不回传明文 summary（encrypted-only reasoning

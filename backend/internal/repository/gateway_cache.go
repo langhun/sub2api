@@ -315,9 +315,11 @@ func (c *gatewayCache) GetGeminiResponsesState(ctx context.Context, responseID s
 
 const reasoningContentPrefix = "reasoning_content:"
 
-// reasoningContentDefaultTTL 是 reasoning 缓存的默认过期时间。Codex 会话可能
-// 跨多天恢复，取 7 天；调用方传入非正 TTL 时兜底。
-const reasoningContentDefaultTTL = 7 * 24 * time.Hour
+// reasoningContentDefaultTTL bounds the fallback lifetime of reasoning text.
+// These values are request-scoped bridge state, not durable conversation
+// history; a day is enough for normal continuation while preventing sustained
+// Responses traffic from retaining hundreds of MiB in Redis.
+const reasoningContentDefaultTTL = 24 * time.Hour
 
 // SetReasoningContent 按 reasoning item id 缓存 reasoning 全文。
 // itemID 或 content 为空时直接返回 nil（无可缓存内容，属正常情况而非错误）。

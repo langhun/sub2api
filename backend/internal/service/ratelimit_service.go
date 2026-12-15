@@ -490,6 +490,19 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 	// 池模式默认不标记本地账号状态；但管理员显式配置的临时不可调度规则优先。
 	// 401 只在非凭据级且命中显式模型级规则时由规则处理，其余保留池模式现有的认证处理。
 	if account.IsPoolMode() && !customErrorCodesEnabled {
+		// 国产池账号仍需隔离确定性的余额不足和明确的长时限频。
+		// 这两类错误是账号/站点级的，跳过会让同一坏账号被每个请求重复命中；
+		// 普通 429 仍保留池模式的原有短重试语义。
+		if account.IsCNProvider() {
+			if statusCode == http.StatusPaymentRequired && cnProviderResponseIndicatesInsufficientBalance(responseBody) {
+				s.handleCNProviderInsufficientBalance(ctx, account, extractUpstreamErrorMessage(responseBody))
+				return true
+			}
+			if statusCode == http.StatusTooManyRequests &&
+				s.applyCNProviderReactive429(ctx, account, http.Header{}, responseBody) {
+				return true
+			}
+		}
 		if tempUnschedRulesApply(account, statusCode, responseBody, tempUnschedulableModel(ctx, nil)) &&
 			s.tryTempUnschedulable(ctx, account, statusCode, responseBody) {
 			return true
