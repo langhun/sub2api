@@ -1676,6 +1676,73 @@ func (s *UsageLogRepoSuite) TestGetUserUsageTrend_SelectsTopByMetric() {
 	s.Require().Equal(5.0, spend[0].ActualCost)
 }
 
+func (s *UsageLogRepoSuite) TestGetUserUsageTrend_PreaggregatesMetricsGranularityAndRange() {
+	tokenUser := mustCreateUser(s.T(), s.client, &service.User{Email: "trend-range-tokens@test.com"})
+	spendUser := mustCreateUser(s.T(), s.client, &service.User{Email: "trend-range-spend@test.com"})
+	tokenKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: tokenUser.ID, Key: "sk-trend-range-tokens", Name: "tokens"})
+	spendKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: spendUser.ID, Key: "sk-trend-range-spend", Name: "spend"})
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-trend-range"})
+
+	start := time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	s.createUsageLog(tokenUser, tokenKey, account, 10, 20, 1.0, start)
+	s.createUsageLog(tokenUser, tokenKey, account, 5, 5, 0.1, start.Add(time.Hour))
+	s.createUsageLog(tokenUser, tokenKey, account, 1000, 1000, 100, end) // right boundary is excluded
+	s.createUsageLog(spendUser, spendKey, account, 2, 3, 2.0, start.Add(time.Hour))
+	s.createUsageLog(spendUser, spendKey, account, 1, 1, 4.0, start.Add(2*time.Hour))
+	s.createUsageLog(spendUser, spendKey, account, 1000, 1000, 100, start.Add(-time.Second)) // left side is excluded
+	s.createUsageLog(spendUser, spendKey, account, 1000, 1000, 100, end)                     // right boundary is excluded
+
+	daily, err := s.repo.GetUserUsageTrend(s.ctx, start, end, "day", 1, "actual_cost")
+	s.Require().NoError(err)
+	s.Require().Equal([]usagestats.UserUsageTrendPoint{
+		{Date: "2025-01-15", UserID: spendUser.ID, Email: "trend-range-spend@test.com", Username: "", Requests: 2, Tokens: 7, Cost: 6, ActualCost: 6},
+	}, daily)
+
+	hourly, err := s.repo.GetUserUsageTrend(s.ctx, start, end, "hour", 1, "actual_cost")
+	s.Require().NoError(err)
+	s.Require().Equal([]usagestats.UserUsageTrendPoint{
+		{Date: "2025-01-15 01:00", UserID: spendUser.ID, Email: "trend-range-spend@test.com", Username: "", Requests: 1, Tokens: 5, Cost: 2, ActualCost: 2},
+		{Date: "2025-01-15 02:00", UserID: spendUser.ID, Email: "trend-range-spend@test.com", Username: "", Requests: 1, Tokens: 2, Cost: 4, ActualCost: 4},
+	}, hourly)
+
+	tokenRanked, err := s.repo.GetUserUsageTrend(s.ctx, start, end, "day", 1, "tokens")
+	s.Require().NoError(err)
+	s.Require().Len(tokenRanked, 1)
+	s.Require().Equal(tokenUser.ID, tokenRanked[0].UserID)
+	s.Require().Equal(int64(40), tokenRanked[0].Tokens)
+	s.Require().Equal(int64(2), tokenRanked[0].Requests)
+	s.Require().Equal(1.1, tokenRanked[0].Cost)
+	s.Require().Equal(1.1, tokenRanked[0].ActualCost)
+}
+
+func (s *UsageLogRepoSuite) TestGetUserSpendingRanking_TopNTotalsAndRangeBoundaries() {
+	topUser := mustCreateUser(s.T(), s.client, &service.User{Email: "ranking-range-top@test.com"})
+	secondUser := mustCreateUser(s.T(), s.client, &service.User{Email: "ranking-range-second@test.com"})
+	thirdUser := mustCreateUser(s.T(), s.client, &service.User{Email: "ranking-range-third@test.com"})
+	topKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: topUser.ID, Key: "sk-ranking-range-top", Name: "top"})
+	secondKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: secondUser.ID, Key: "sk-ranking-range-second", Name: "second"})
+	thirdKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: thirdUser.ID, Key: "sk-ranking-range-third", Name: "third"})
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-ranking-range"})
+
+	start := time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	s.createUsageLog(topUser, topKey, account, 10, 20, 2.0, start)
+	s.createUsageLog(secondUser, secondKey, account, 20, 30, 3.0, start.Add(time.Hour))
+	s.createUsageLog(thirdUser, thirdKey, account, 5, 5, 1.0, start.Add(2*time.Hour))
+	s.createUsageLog(secondUser, secondKey, account, 1000, 1000, 100, start.Add(-time.Second))
+	s.createUsageLog(topUser, topKey, account, 1000, 1000, 100, end)
+
+	ranking, err := s.repo.GetUserSpendingRanking(s.ctx, start, end, 1)
+	s.Require().NoError(err)
+	s.Require().Equal([]usagestats.UserSpendingRankingItem{
+		{UserID: secondUser.ID, Email: "ranking-range-second@test.com", Username: "", ActualCost: 3, Requests: 1, Tokens: 50},
+	}, ranking.Ranking)
+	s.Require().Equal(6.0, ranking.TotalActualCost)
+	s.Require().Equal(int64(3), ranking.TotalRequests)
+	s.Require().Equal(int64(90), ranking.TotalTokens)
+}
+
 // --- GetAPIKeyUsageTrend ---
 
 func (s *UsageLogRepoSuite) TestGetAPIKeyUsageTrend() {

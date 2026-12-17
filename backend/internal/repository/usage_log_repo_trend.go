@@ -84,38 +84,54 @@ func (r *usageLogRepository) GetAPIKeyUsageTrend(ctx context.Context, startTime,
 // GetUserUsageTrend returns usage trend data grouped by user and date
 func (r *usageLogRepository) GetUserUsageTrend(ctx context.Context, startTime, endTime time.Time, granularity string, limit int, metric string) (results []UserUsageTrendPoint, err error) {
 	dateFormat := safeDateFormat(granularity)
-	rankExpr := "SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens)"
+	rankColumn := "tokens"
 	if metric == "actual_cost" {
-		rankExpr = "SUM(actual_cost)"
+		rankColumn = "actual_cost"
 	}
 
 	query := fmt.Sprintf(`
-		WITH top_users AS (
-			SELECT user_id
-			FROM usage_logs
-			WHERE created_at >= $1 AND created_at < $2
+		WITH user_trend AS (
+			SELECT
+				TO_CHAR(u.created_at, '%s') as date,
+				u.user_id,
+				COUNT(*) as requests,
+				COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens,
+				COALESCE(SUM(u.total_cost), 0) as cost,
+				COALESCE(SUM(u.actual_cost), 0) as actual_cost
+			FROM usage_logs u
+			WHERE u.created_at >= $1 AND u.created_at < $2
+			GROUP BY date, u.user_id
+		),
+		user_totals AS (
+			SELECT
+				user_id,
+				SUM(tokens) as tokens,
+				SUM(actual_cost) as actual_cost
+			FROM user_trend
 			GROUP BY user_id
+		),
+		top_users AS (
+			SELECT user_id
+			FROM user_totals
 			ORDER BY %s DESC, user_id ASC
 			LIMIT $3
 		)
 		SELECT
-			TO_CHAR(u.created_at, '%s') as date,
-			u.user_id,
+			t.date,
+			t.user_id,
 			COALESCE(us.email, '') as email,
 			COALESCE(us.username, '') as username,
-			COUNT(*) as requests,
-			COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens,
-			COALESCE(SUM(u.total_cost), 0) as cost,
-			COALESCE(SUM(u.actual_cost), 0) as actual_cost
-		FROM usage_logs u
-		LEFT JOIN users us ON u.user_id = us.id
-		WHERE u.user_id IN (SELECT user_id FROM top_users)
-		  AND u.created_at >= $4 AND u.created_at < $5
-		GROUP BY date, u.user_id, us.email, us.username
-		ORDER BY date ASC, tokens DESC
-	`, rankExpr, dateFormat)
+			t.requests,
+			t.tokens,
+			t.cost,
+			t.actual_cost
+		FROM user_trend t
+		LEFT JOIN users us ON t.user_id = us.id
+		WHERE t.user_id IN (SELECT user_id FROM top_users)
+		ORDER BY t.date ASC, t.tokens DESC
+	`, dateFormat, rankColumn)
 
-	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit, startTime, endTime)
+	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -153,21 +169,16 @@ func (r *usageLogRepository) GetUserSpendingRanking(ctx context.Context, startTi
 		WITH user_spend AS (
 			SELECT
 				u.user_id,
-				COALESCE(us.email, '') as email,
-				COALESCE(us.username, '') as username,
 				COALESCE(SUM(u.actual_cost), 0) as actual_cost,
 				COUNT(*) as requests,
 				COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens
 			FROM usage_logs u
-			LEFT JOIN users us ON u.user_id = us.id
 			WHERE u.created_at >= $1 AND u.created_at < $2
-			GROUP BY u.user_id, us.email, us.username
+			GROUP BY u.user_id
 		),
 		ranked AS (
 			SELECT
 				user_id,
-				email,
-				username,
 				actual_cost,
 				requests,
 				tokens,
@@ -179,17 +190,18 @@ func (r *usageLogRepository) GetUserSpendingRanking(ctx context.Context, startTi
 			LIMIT $3
 		)
 		SELECT
-			user_id,
-			email,
-			username,
-			actual_cost,
-			requests,
-			tokens,
-			total_actual_cost,
-			total_requests,
-			total_tokens
-		FROM ranked
-		ORDER BY actual_cost DESC, tokens DESC, user_id ASC
+			r.user_id,
+			COALESCE(us.email, '') as email,
+			COALESCE(us.username, '') as username,
+			r.actual_cost,
+			r.requests,
+			r.tokens,
+			r.total_actual_cost,
+			r.total_requests,
+			r.total_tokens
+		FROM ranked r
+		LEFT JOIN users us ON r.user_id = us.id
+		ORDER BY r.actual_cost DESC, r.tokens DESC, r.user_id ASC
 	`
 
 	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit)
