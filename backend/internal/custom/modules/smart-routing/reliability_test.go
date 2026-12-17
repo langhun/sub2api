@@ -154,10 +154,14 @@ func TestAttemptStatsIncludeFailuresAndSeparateRequestTypes(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	m := &Module{repo: NewRepository(db)}
 	s := &service.SmartRoutingRequestState{EndpointType: "responses", Stream: true}
-	expectGroupStats(mock, []int64{2}, "gpt-5", "responses", true).WillReturnRows(addGroupStatsRow(groupStatsRows(), 2, 10, 2, 2, 250))
+	expectGroupStatsWithCache(mock, []int64{2}, "gpt-5", "responses", true,
+		cacheHitStatsRows().AddRow(2, int64(80), int64(1000))).
+		WillReturnRows(addGroupStatsRow(groupStatsRows(), 2, 10, 2, 2, 250))
 	st := m.loadStats(service.WithSmartRoutingState(context.Background(), s), []int64{2}, "gpt-5")[2]
 	require.Equal(t, int64(10), st.Samples)
 	require.Equal(t, int64(2), st.Success)
+	require.Equal(t, int64(80), st.CacheReadTokens)
+	require.Equal(t, int64(1000), st.CacheTotalTokens)
 	require.Equal(t, int64(250), st.SpeedMs.Int64)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

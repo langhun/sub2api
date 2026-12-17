@@ -25,7 +25,21 @@ func addGroupStatsRow(rows *sqlmock.Rows, groupID, samples, success, speedSample
 }
 
 func expectGroupStats(mock sqlmock.Sqlmock, groupIDs []int64, model, endpoint string, stream bool) *sqlmock.ExpectedQuery {
-	return mock.ExpectQuery("GROUP BY group_id$").WithArgs(pq.Array(groupIDs), model, endpoint, stream)
+	return expectGroupStatsWithCache(mock, groupIDs, model, endpoint, stream, cacheHitStatsRows())
+}
+
+func expectGroupStatsWithCache(mock sqlmock.Sqlmock, groupIDs []int64, model, endpoint string, stream bool, cacheRows *sqlmock.Rows) *sqlmock.ExpectedQuery {
+	expected := mock.ExpectQuery("GROUP BY group_id$").WithArgs(pq.Array(groupIDs), model, endpoint, stream)
+	expectCacheHitStats(mock, groupIDs, model).WillReturnRows(cacheRows)
+	return expected
+}
+
+func cacheHitStatsRows() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"group_id", "cache_read_tokens", "cache_total_tokens"})
+}
+
+func expectCacheHitStats(mock sqlmock.Sqlmock, groupIDs []int64, model string) *sqlmock.ExpectedQuery {
+	return mock.ExpectQuery("FROM usage_logs").WithArgs(pq.Array(groupIDs), model)
 }
 
 func accountMetricsRows() *sqlmock.Rows {
@@ -60,6 +74,7 @@ func TestRankBatchesGroupAndAccountMetrics(t *testing.T) {
 		"group_id", "samples", "success", "speed_samples", "speed", "speed_p90", "fallback_samples", "fallback_success", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90",
 	}).AddRow(candidateID, 30, 30, 30, 300, 300, 30, 30, 30, 300, 300).
 		AddRow(mainID, 30, 30, 30, 200, 200, 30, 30, 30, 200, 200))
+	expectCacheHitStats(mock, []int64{10, 11}, "gpt-5").WillReturnRows(cacheHitStatsRows())
 	mock.ExpectQuery("GROUP BY group_id, account_id$").WithArgs("{10,11}", "gpt-5", "responses", true).WillReturnRows(sqlmock.NewRows([]string{
 		"group_id", "account_id", "recent_samples", "recent_speed_samples", "recent_speed", "recent_speed_p90", "recent_error", "fallback_samples", "fallback_speed_samples", "fallback_speed", "fallback_speed_p90", "fallback_error",
 	}).AddRow(candidateID, account.ID, 30, 30, 100, 100, 0, 30, 30, 100, 100, 0).
@@ -150,9 +165,28 @@ func TestGroupStatsDoesNotUsePartialBatch(t *testing.T) {
 	rows := groupStatsRows()
 	addGroupStatsRow(rows, 10, 30, 30, 30, 100)
 	addGroupStatsRow(rows, 11, 30, 30, 30, 200)
-	expectGroupStats(mock, ids, "gpt-5", "", false).
+	mock.ExpectQuery("GROUP BY group_id$").WithArgs(pq.Array(ids), "gpt-5", "", false).
 		WillReturnRows(rows.RowError(1, errors.New("query interrupted after first row"))).
 		RowsWillBeClosed()
 	require.Empty(t, m.loadStats(context.Background(), ids, "gpt-5"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestCacheStatsFailureKeepsAttemptStats(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	m := &Module{repo: NewRepository(db)}
+	ids := []int64{10}
+	mock.ExpectQuery("GROUP BY group_id$").
+		WithArgs(pq.Array(ids), "gpt-5", "", false).
+		WillReturnRows(addGroupStatsRow(groupStatsRows(), 10, 25, 20, 20, 300))
+	expectCacheHitStats(mock, ids, "gpt-5").WillReturnError(errors.New("usage log query unavailable"))
+
+	stats := m.loadStats(context.Background(), ids, "gpt-5")[10]
+
+	require.Equal(t, int64(25), stats.Samples)
+	require.Equal(t, int64(20), stats.Success)
+	require.Zero(t, stats.CacheTotalTokens)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

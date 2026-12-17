@@ -37,6 +37,10 @@ const (
 	coldStartMinSuccessRate   = 0.45
 	coldStartMinBaselineGap   = 0.30
 	sparsePriorStrength       = int64(5)
+	cacheHitScoreWeight       = 5.0
+	successPenaltyStart       = 0.90
+	maxSuccessPenalty         = 0.25
+	successPenaltySlope       = 0.5
 )
 
 type Profile struct {
@@ -56,16 +60,19 @@ type Profile struct {
 }
 
 type Group struct {
-	GroupID      int64   `json:"group_id"`
-	SortOrder    int     `json:"sort_order"`
-	Enabled      bool    `json:"enabled"`
-	Name         string  `json:"name,omitempty"`
-	Platform     string  `json:"platform,omitempty"`
-	Price        float64 `json:"price"`
-	SuccessRate  float64 `json:"success_rate"`
-	SpeedMs      int64   `json:"speed_ms"`
-	SpeedP90Ms   float64 `json:"speed_p90_ms"`
-	SpeedSamples int64   `json:"speed_samples"`
+	GroupID          int64   `json:"group_id"`
+	SortOrder        int     `json:"sort_order"`
+	Enabled          bool    `json:"enabled"`
+	Name             string  `json:"name,omitempty"`
+	Platform         string  `json:"platform,omitempty"`
+	Price            float64 `json:"price"`
+	SuccessRate      float64 `json:"success_rate"`
+	CacheHitRate     float64 `json:"cache_hit_rate"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheTotalTokens int64   `json:"cache_total_tokens"`
+	SpeedMs          int64   `json:"speed_ms"`
+	SpeedP90Ms       float64 `json:"speed_p90_ms"`
+	SpeedSamples     int64   `json:"speed_samples"`
 	// UpstreamSpeedMs is the effective speed of the currently schedulable
 	// upstream pool. It is kept separate from the historical group aggregate:
 	// a group can look slow overall while still having a healthy fast lane.
@@ -78,6 +85,8 @@ type Group struct {
 	PriceScore           float64 `json:"price_score"`
 	SpeedScore           float64 `json:"speed_score"`
 	SuccessScore         float64 `json:"success_score"`
+	CacheHitScore        float64 `json:"cache_hit_score"`
+	SuccessPenalty       float64 `json:"success_penalty"`
 	Eligible             bool    `json:"eligible"`
 	Reason               string  `json:"reason,omitempty"`
 }
@@ -106,6 +115,8 @@ type PreviewRequest struct {
 type stats struct {
 	Samples              int64
 	Success              int64
+	CacheReadTokens      int64
+	CacheTotalTokens     int64
 	SpeedSamples         int64
 	SpeedMs              sql.NullInt64
 	SpeedP90Ms           sql.NullInt64
@@ -163,8 +174,58 @@ func (m *Module) loadStats(ctx context.Context, groupIDs []int64, model string) 
 		byGroup[groupID] = st
 	}
 	err = rows.Err()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
 	m.recordStatsRead(ctx, groupIDs, model, startTime, err)
 	if err != nil {
+		return nil // A partial batch must not give earlier rows a scoring advantage.
+	}
+	// Cache telemetry is optional, so a failed usage-log read cannot suppress
+	// the route health and latency data collected above.
+	for groupID, cacheStats := range m.loadCacheHitStats(ctx, groupIDs, model) {
+		st := byGroup[groupID]
+		st.CacheReadTokens = cacheStats.readTokens
+		st.CacheTotalTokens = cacheStats.totalTokens
+		byGroup[groupID] = st
+	}
+	return byGroup
+}
+
+type cacheHitStats struct {
+	readTokens  int64
+	totalTokens int64
+}
+
+func (m *Module) loadCacheHitStats(ctx context.Context, groupIDs []int64, model string) map[int64]cacheHitStats {
+	if m == nil || m.repo == nil || m.repo.db == nil || len(groupIDs) == 0 {
+		return nil
+	}
+	rows, err := m.repo.db.QueryContext(ctx, `SELECT group_id,
+		COALESCE(SUM(cache_read_tokens),0)::bigint,
+		COALESCE(SUM(input_tokens::bigint + cache_creation_tokens::bigint + cache_read_tokens::bigint),0)::bigint
+		FROM usage_logs
+		WHERE group_id = ANY($1::bigint[])
+		  AND COALESCE(NULLIF(BTRIM(requested_model),''),model)=$2
+		  AND created_at>=NOW()-INTERVAL '1 hour'
+		GROUP BY group_id`, pq.Array(groupIDs), model)
+	if err != nil {
+		slog.Warn("smart_routing_cache_stats_load_failed", "group_ids", groupIDs, "model", model, "error", err)
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	byGroup := make(map[int64]cacheHitStats, len(groupIDs))
+	for rows.Next() {
+		var groupID int64
+		var st cacheHitStats
+		if err := rows.Scan(&groupID, &st.readTokens, &st.totalTokens); err != nil {
+			slog.Warn("smart_routing_cache_stats_load_failed", "group_ids", groupIDs, "model", model, "error", err)
+			return nil
+		}
+		byGroup[groupID] = st
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("smart_routing_cache_stats_load_failed", "group_ids", groupIDs, "model", model, "error", err)
 		return nil // A partial batch must not give earlier rows a scoring advantage.
 	}
 	return byGroup
@@ -1494,6 +1555,16 @@ func (m *Module) rankWithIngress(ctx context.Context, key *service.APIKey, p *Pr
 		}
 		g.Samples = st.Samples
 		g.SpeedSamples = st.SpeedSamples
+		g.CacheReadTokens = st.CacheReadTokens
+		g.CacheTotalTokens = st.CacheTotalTokens
+		if st.CacheTotalTokens > 0 {
+			g.CacheHitRate = float64(st.CacheReadTokens) / float64(st.CacheTotalTokens)
+			if g.CacheHitRate < 0 {
+				g.CacheHitRate = 0
+			} else if g.CacheHitRate > 1 {
+				g.CacheHitRate = 1
+			}
+		}
 		if sparseScoringEnabled && !reliableSamples {
 			g.SuccessRate = smoothedSuccessRate(st.Success, st.Samples)
 		} else {
@@ -1563,6 +1634,8 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 	minP, maxP := eligible[0].Price, eligible[0].Price
 	maxS, minS := eligible[0].SuccessRate, eligible[0].SuccessRate
 	minSpeed, maxSpeed := 0.0, 0.0
+	minCacheHitRate, maxCacheHitRate := 0.0, 0.0
+	hasCacheHitRate := false
 	wP, wS, wE := routingWeights(p)
 	for _, g := range eligible {
 		if g.Price < minP {
@@ -1576,6 +1649,15 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 		}
 		if g.SuccessRate < minS {
 			minS = g.SuccessRate
+		}
+		if g.CacheTotalTokens > 0 {
+			if !hasCacheHitRate || g.CacheHitRate < minCacheHitRate {
+				minCacheHitRate = g.CacheHitRate
+			}
+			if !hasCacheHitRate || g.CacheHitRate > maxCacheHitRate {
+				maxCacheHitRate = g.CacheHitRate
+			}
+			hasCacheHitRate = true
 		}
 		speedMs := rankingSpeedByGroup[g.GroupID]
 		if speedMs > 0 && (minSpeed == 0 || speedMs < minSpeed) {
@@ -1595,11 +1677,33 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 			successScore = 100 * (g.SuccessRate - minS) / (maxS - minS)
 		}
 		speedScore := relativeSpeedScoreFloat(rankingSpeedByGroup[g.GroupID], minSpeed, maxSpeed)
+		cacheHitScore := 50.0
+		if hasCacheHitRate && maxCacheHitRate > minCacheHitRate && g.CacheTotalTokens > 0 {
+			cacheHitScore = 100 * (g.CacheHitRate - minCacheHitRate) / (maxCacheHitRate - minCacheHitRate)
+		}
 		g.PriceScore, g.SpeedScore, g.SuccessScore = priceScore, speedScore, successScore
-		g.Score = priceScore*wP/100 + speedScore*wS/100 + successScore*wE/100
-		g.Reason = fmt.Sprintf("score=%.2f price_score=%.2f speed_score=%.2f success_score=%.2f samples=%d speed_samples=%d upstream_speed_ms=%.0f upstream_speed_samples=%d", g.Score, priceScore, speedScore, successScore, g.Samples, g.SpeedSamples, g.UpstreamSpeedMs, g.UpstreamSpeedSamples)
+		g.CacheHitScore = cacheHitScore
+		baseScore := priceScore*wP/100 + speedScore*wS/100 + successScore*wE/100
+		g.Score = baseScore*(100-cacheHitScoreWeight)/100 + cacheHitScore*cacheHitScoreWeight/100
+		g.SuccessPenalty = successRatePenalty(g.SuccessRate, g.Samples)
+		g.Score *= 1 - g.SuccessPenalty
+		g.Reason = fmt.Sprintf("score=%.2f price_score=%.2f speed_score=%.2f success_score=%.2f cache_hit_rate=%.4f cache_hit_score=%.2f success_penalty=%.3f samples=%d speed_samples=%d upstream_speed_ms=%.0f upstream_speed_samples=%d", g.Score, priceScore, speedScore, successScore, g.CacheHitRate, cacheHitScore, g.SuccessPenalty, g.Samples, g.SpeedSamples, g.UpstreamSpeedMs, g.UpstreamSpeedSamples)
 	}
 	sortRankedGroups(out)
+}
+
+func successRatePenalty(successRate float64, samples int64) float64 {
+	if samples < minSamples || successRate >= successPenaltyStart {
+		return 0
+	}
+	penalty := (successPenaltyStart - successRate) * successPenaltySlope
+	if penalty > maxSuccessPenalty {
+		return maxSuccessPenalty
+	}
+	if penalty < 0 {
+		return 0
+	}
+	return penalty
 }
 
 func accountAwareSpeedEnabled(p *Profile) bool {

@@ -1519,6 +1519,49 @@ func TestRankSpeedScoreUsesRelativeLatency(t *testing.T) {
 	}
 }
 
+func TestCacheHitScoreBreaksEquivalentRouteScores(t *testing.T) {
+	groups := []Group{
+		{GroupID: 1, Eligible: true, Price: 1, SuccessRate: 0.95, Samples: minSamples, CacheHitRate: 0.10, CacheTotalTokens: 1000, SortOrder: 0},
+		{GroupID: 2, Eligible: true, Price: 1, SuccessRate: 0.95, Samples: minSamples, CacheHitRate: 0.50, CacheTotalTokens: 1000, SortOrder: 1},
+	}
+	profile := &Profile{Strategy: "price", PriceWeight: 100}
+
+	scoreAndSortGroups(groups, profile, false)
+
+	if groups[0].GroupID != 2 || groups[0].CacheHitScore != 100 || groups[1].CacheHitScore != 0 {
+		t.Fatalf("cache hit ranking = %#v, want higher cache hit route first with scores 100/0", groups)
+	}
+	if groups[0].Score <= groups[1].Score {
+		t.Fatalf("cache hit score did not affect route ranking: %#v", groups)
+	}
+}
+
+func TestReliableLowSuccessRateSoftlyReducesRouteScore(t *testing.T) {
+	groups := []Group{
+		{GroupID: 1, Eligible: true, Price: 1, SuccessRate: 0.95, Samples: minSamples, SortOrder: 0},
+		{GroupID: 2, Eligible: true, Price: 1, SuccessRate: 0.50, Samples: minSamples, SortOrder: 1},
+	}
+	profile := &Profile{Strategy: "price", PriceWeight: 100}
+
+	scoreAndSortGroups(groups, profile, false)
+
+	if groups[0].GroupID != 1 || groups[1].SuccessPenalty != 0.20 || groups[1].Score >= groups[0].Score {
+		t.Fatalf("success soft weighting = %#v, want reliable 50%% route 20%% downweighted", groups)
+	}
+}
+
+func TestSuccessRatePenaltyRequiresReliableSamplesAndHasFloor(t *testing.T) {
+	if penalty := successRatePenalty(0.1, minSamples-1); penalty != 0 {
+		t.Fatalf("sparse success penalty = %.2f, want 0", penalty)
+	}
+	if penalty := successRatePenalty(0.1, minSamples); penalty != maxSuccessPenalty {
+		t.Fatalf("low success penalty = %.2f, want capped at %.2f", penalty, maxSuccessPenalty)
+	}
+	if penalty := successRatePenalty(successPenaltyStart, minSamples); penalty != 0 {
+		t.Fatalf("healthy success penalty = %.2f, want 0", penalty)
+	}
+}
+
 func TestSparseSuccessRateUsesNeutralPrior(t *testing.T) {
 	got := smoothedSuccessRate(1, 4)
 	if got <= 0.25 || got >= 0.5 {
