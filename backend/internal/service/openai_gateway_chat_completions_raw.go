@@ -473,7 +473,26 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
 	}
+
 	flushToClient()
+
+	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
+		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。
+		_ = resp.Body.Close()
+		if terminal.Terminated() {
+			// 终止信号已到、只是上游未关连接：按正常收流处理。
+			scanErr = nil
+		} else if !clientDisconnected {
+			logger.L().Warn("openai chat_completions raw: data interval timeout",
+				zap.String("request_id", requestID),
+				zap.String("model", originalModel),
+				zap.Duration("interval", anthropicNativeStreamInterval(s.cfg)),
+			)
+			if s.rateLimitService != nil && c.Request != nil {
+				s.rateLimitService.HandleStreamTimeout(c.Request.Context(), account, originalModel)
+			}
+		}
+	}
 
 	resultWithUsage := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
@@ -510,7 +529,8 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		return resultWithUsage(), fmt.Errorf("upstream response failed: %s", terminalError)
 	}
 
-	if scanErr != nil && !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) {
+	if scanErr != nil && !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) &&
+		!errors.Is(scanErr, errAnthropicNativeStreamIdle) {
 		logger.L().Warn("openai chat_completions raw: stream read error",
 			zap.Error(scanErr),
 			zap.String("request_id", requestID),

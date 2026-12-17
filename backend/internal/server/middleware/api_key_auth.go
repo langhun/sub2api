@@ -191,6 +191,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// generation consumes the key's remaining balance.
 		skipBilling := c.Request.URL.Path == "/v1/usage" || billingInfoRequest || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path)
 		effectiveConcurrency := apiKeyService.EffectiveConcurrency(c.Request.Context(), apiKey.User.ID, apiKey.User.Concurrency)
+		if isStagedFileDelete(c.Request.Method, c.Request.URL.Path) {
+			skipBilling = true
+		}
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
@@ -397,6 +400,8 @@ func isOpenAICompatibleAPIKeyRequest(c *gin.Context) bool {
 		"/openai/v1/responses",
 		"/responses",
 		"/backend-api/codex/responses",
+		"/v1/files",
+		"/files",
 	} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
@@ -410,6 +415,13 @@ func isAsyncImageTaskRead(method, path string) bool {
 		return false
 	}
 	return strings.HasPrefix(path, "/v1/images/tasks/") || strings.HasPrefix(path, "/images/tasks/")
+}
+
+func isStagedFileDelete(method, path string) bool {
+	if method != http.MethodDelete {
+		return false
+	}
+	return strings.HasPrefix(path, "/v1/files/") || strings.HasPrefix(path, "/files/")
 }
 
 // GetAPIKeyFromContext 从上下文中获取API key

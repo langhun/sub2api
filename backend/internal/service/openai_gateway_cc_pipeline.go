@@ -352,7 +352,8 @@ type ccStreamScanState struct {
 	SawDone bool
 	// FailurePayload is a provider error carried inside the HTTP 200 stream.
 	FailurePayload []byte
-	// Err 为 scanner 读错误（客户端 context 取消不属于此类，会原样带出）。
+	// Err 为 scanner 读错误或读间隔超时 errAnthropicNativeStreamIdle（客户端
+	// context 取消不属于此类，会原样带出）。
 	// 非 nil 时调用方必须跳过 finalize 并返回 usage-incomplete 错误，避免
 	// 把上游截断伪装成正常收尾。
 	Err error
@@ -413,6 +414,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 			scanErr = err
 			break
 		}
+		// newCCStreamReader includes bounded idle interval handling.
 		// Ollama Cloud DeepSeek 出站：在解析成 chunk 之前把 reasoning/thinking 归一化
 		// 成 reasoning_content，让协议转换器看到与官方 DeepSeek 完全一致的形态。
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
@@ -494,7 +496,15 @@ func (s *OpenAIGatewayService) scanCCStream(
 	}
 
 	if err := scanErr; err != nil && !errors.Is(err, io.EOF) {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, errAnthropicNativeStreamIdle) {
+			logger.L().Warn(logPrefix+": data interval timeout",
+				zap.String("request_id", requestID),
+				zap.String("model", upstreamModel),
+			)
+			if s.rateLimitService != nil && c.Request != nil {
+				s.rateLimitService.HandleStreamTimeout(c.Request.Context(), account, upstreamModel)
+			}
+		} else if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn(logPrefix+": stream read error",
 				zap.Error(err),
 				zap.String("request_id", requestID),
