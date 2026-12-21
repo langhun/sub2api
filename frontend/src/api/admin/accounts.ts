@@ -566,6 +566,18 @@ export async function getAvailableModels(id: number, options?: { signal?: AbortS
   return data
 }
 
+interface BatchTestModels {
+  models: ClaudeModel[]
+  excluded_model_ids: string[]
+}
+
+export async function getBatchTestModels(id: number, signal: AbortSignal): Promise<BatchTestModels> {
+  const { data } = await apiClient.get<BatchTestModels>(
+    `/admin/accounts/${id}/models`, { params: { batch: '1' }, signal }
+  )
+  return data
+}
+
 export interface SyncUpstreamModelsResult {
   models: string[]
   metadata?: Record<string, UpstreamModelMetadata>
@@ -1105,6 +1117,7 @@ export const accountsAPI = {
   resetTempUnschedulable,
   setSchedulable,
   getAvailableModels,
+  getBatchTestModels,
   syncUpstreamModels,
   syncUpstreamModelsPreview,
   generateAuthUrl,

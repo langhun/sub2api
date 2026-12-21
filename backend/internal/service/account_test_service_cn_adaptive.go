@@ -156,7 +156,7 @@ func (s *AccountTestService) processCNProviderAdaptiveAnthropicStream(c *gin.Con
 					errorMsg = message
 				}
 			}
-			return s.sendErrorAndEnd(c, fmt.Sprintf("Adaptive Anthropic endpoint error: %s", errorMsg))
+			return s.sendTestError(c, fmt.Sprintf("Adaptive Anthropic endpoint error: %s", errorMsg), []byte(jsonStr))
 		}
 	}
 }

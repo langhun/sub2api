@@ -21,7 +21,7 @@ const (
 // System One request. TypeSafe accounts never speak the Claude protocol, so
 // they must not fall through to testClaudeAccountConnection (which would send
 // the key to /v1/messages and could misclassify the account).
-func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, account *Account, prompt string) error {
+func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, account *Account, modelID, prompt string) error {
 	ctx := c.Request.Context()
 	if account.Type != AccountTypeAPIKey {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Unsupported account type: %s", account.Type))
@@ -40,6 +40,9 @@ func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, accou
 		state = typeSafeTestDefaultState
 	}
 	model := firstNonEmpty(account.GetMappedModel(typesafe.JevLatestModel), typesafe.JevLatestModel)
+	if c.GetBool(accountTestBatchKey) {
+		model = account.GetMappedModel(modelID)
+	}
 	payload, err := json.Marshal(map[string]any{
 		"model": model,
 		"state": state,

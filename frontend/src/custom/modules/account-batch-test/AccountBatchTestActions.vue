@@ -1,13 +1,13 @@
 <template>
   <button
-    v-if="selectedIds.length"
+    v-if="selectedIds.length || visibleAccounts.length"
     type="button"
     class="btn btn-secondary btn-sm whitespace-nowrap"
     :disabled="sampling || opening"
-    @click="openSelected"
+    @click="openBatch"
   >
     <Icon name="play" size="sm" class="shrink-0" />
-    {{ t('admin.accounts.batchTest.action') }}
+    {{ t(selectedIds.length ? 'admin.accounts.batchTest.actionSelected' : 'admin.accounts.batchTest.actionPage') }}
   </button>
   <form v-if="ungroupedFilters" class="flex items-center gap-1.5" @submit.prevent="openSample">
     <input
@@ -38,7 +38,7 @@ import { onBeforeUnmount, ref, shallowRef, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
-import type { AccountTestFilters, AccountTestTarget } from './batchTest'
+import type { AccountTestFilters, AccountTestScope, AccountTestTarget } from './batchTest'
 
 const MAX_SAMPLE_SIZE = 1000
 const props = defineProps<{
@@ -49,14 +49,14 @@ const props = defineProps<{
 const emit = defineEmits<{ 'open-change': [open: boolean]; tested: [] }>()
 const { t } = useI18n()
 const app = useAppStore()
-const session = shallowRef<{ dialog: Component; targets: AccountTestTarget[]; scope: 'selected' | 'sample' }>()
+const session = shallowRef<{ dialog: Component; targets: AccountTestTarget[]; scope: AccountTestScope }>()
 const sampleSize = ref<number | string>(50)
 const sampling = ref(false)
 const opening = ref(false)
 let sampleRequest: AbortController | undefined
 let disposed = false
 
-async function open(targets: AccountTestTarget[], scope: 'selected' | 'sample', signal?: AbortSignal) {
+async function open(targets: AccountTestTarget[], scope: AccountTestScope, signal?: AbortSignal) {
   if (opening.value || session.value) return
   opening.value = true
   try {
@@ -71,13 +71,14 @@ async function open(targets: AccountTestTarget[], scope: 'selected' | 'sample', 
   }
 }
 
-function openSelected() {
+function openBatch() {
   const visible = new Map(props.visibleAccounts.map(account => [account.id, account]))
-  const targets = Array.from(new Set(props.selectedIds), id => {
+  const hasSelection = props.selectedIds.length > 0
+  const targets = Array.from(hasSelection ? new Set(props.selectedIds) : visible.keys(), id => {
     const account = visible.get(id)
     return { id, name: account?.name ?? '', platform: account?.platform }
   })
-  if (targets.length > 0) void open(targets, 'selected')
+  if (targets.length > 0) void open(targets, hasSelection ? 'selected' : 'page')
 }
 
 async function openSample() {

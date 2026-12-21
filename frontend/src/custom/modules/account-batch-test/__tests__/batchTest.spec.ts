@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { adminAPI } from '@/api/admin'
-import { loadCommonModels, loadSampleTargets, readAccountTest, runWithConcurrency } from '../batchTest'
+import { loadBatchTestModel, loadSampleTargets, readAccountTest, runBatchTests, runWithConcurrency } from '../batchTest'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -11,11 +11,10 @@ describe('account batch test', () => {
   it('reads split SSE chunks and uses the same admin request contract as the single account test', async () => {
     const encode = new TextEncoder()
     const frames = encode.encode(
-      'data: {"type":"test_start","model":"upstream-model"}\r\n\r\n' +
-      'data: {"type":"content","text":"你好"}\r\n\r\n' +
+      'data: {"type":"test_start","model":"模型"}\r\n\r\n' +
       'data: {"type":"test_complete","success":true}'
     )
-    const split = frames.indexOf(0xe4) + 1
+    const split = frames.indexOf(0xe6) + 1
     const fetchTest = vi.fn().mockResolvedValue({
       ok: true,
       body: new ReadableStream({
@@ -30,12 +29,12 @@ describe('account batch test', () => {
     const signal = new AbortController().signal
 
     await expect(readAccountTest(41, '', signal)).resolves.toMatchObject({
-      status: 'success', model: 'upstream-model', message: '你好'
+      status: 'success', model: '模型'
     })
     expect(fetchTest).toHaveBeenCalledWith(expect.stringMatching(/\/admin\/accounts\/41\/test$/), expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ 'X-Admin-UI-Request': '1' }),
-      body: '{"model_id":""}',
+      body: '{"model_id":"","batch":true}',
       signal
     }))
   })
@@ -51,22 +50,22 @@ describe('account batch test', () => {
       })
     })
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(stream('data: {"type":"error","error":"upstream returned 401"}\n\n'))
+      .mockResolvedValueOnce(stream('data: {"type":"error","code":"invalidAccount","error":"upstream returned 401"}\n\n'))
       .mockResolvedValueOnce(stream('data: {"type":"content","text":"hi"}\n\n')))
     const signal = new AbortController().signal
 
     await expect(readAccountTest(1, 'model', signal)).resolves.toMatchObject({
-      status: 'failed', code: '401', message: 'upstream returned 401'
+      status: 'failed', code: 'invalidAccount', message: 'upstream returned 401'
     })
     await expect(readAccountTest(2, 'model', signal)).resolves.toMatchObject({
-      status: 'failed', code: 'other', reason: 'incompleteStream'
+      status: 'failed', code: 'incompleteStream'
     })
   })
 
   it('distinguishes an expired admin session from an upstream account failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
-    await expect(readAccountTest(22, '', new AbortController().signal)).resolves.toEqual({
-      status: 'failed', code: 'other', reason: 'sessionExpired'
+    await expect(readAccountTest(22, '', new AbortController().signal)).resolves.toMatchObject({
+      status: 'failed', code: 'sessionExpired', phase: 'test'
     })
   })
 
@@ -100,7 +99,7 @@ describe('account batch test', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }))
 
     await expect(readAccountTest(1, 'model', new AbortController().signal)).resolves.toMatchObject({
-      status: 'failed', reason: 'incompleteStream'
+      status: 'failed', code: 'incompleteStream'
     })
     expect(cancel).toHaveBeenCalledOnce()
     expect(body.locked).toBe(false)
@@ -120,25 +119,52 @@ describe('account batch test', () => {
     expect(workers.mock.calls).toHaveLength(2)
   })
 
-  it('does not request more model lists when the first account has no models', async () => {
-    const getModels = vi.spyOn(adminAPI.accounts, 'getAvailableModels').mockResolvedValue([])
-    const targets = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, name: `Account ${index + 1}` }))
-    const signal = new AbortController().signal
+  it('skips probes for accounts with only media or wildcard models', async () => {
+    const models = ['gpt-image-2', 'provider/*', 'image-alias'].map(id => ({ id, display_name: id, type: 'model', created_at: '' }))
+    vi.spyOn(adminAPI.accounts, 'getBatchTestModels').mockResolvedValue({ models, excluded_model_ids: ['image-alias'] })
+    const fetchTest = vi.fn()
+    vi.stubGlobal('fetch', fetchTest)
 
-    await expect(loadCommonModels(targets, signal)).resolves.toEqual([])
-    expect(getModels).toHaveBeenCalledTimes(1)
-    expect(getModels).toHaveBeenCalledWith(1, { signal })
+    await expect(loadBatchTestModel({ id: 1, name: 'Media' }, new AbortController().signal)).resolves.toMatchObject({
+      status: 'failed', code: 'noTestModel', phase: 'models'
+    })
+    expect(fetchTest).not.toHaveBeenCalled()
   })
 
-  it('stops dispatching queued model lookups once two lists have no models in common', async () => {
-    const getModels = vi.spyOn(adminAPI.accounts, 'getAvailableModels').mockImplementation(async id => [
-      { id: `model-${id}`, display_name: `Model ${id}`, type: 'model', created_at: '' }
-    ])
-    const targets = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, name: `Account ${index + 1}` }))
+  it('loads further catalogs while probes are busy and cancels ready probes before dispatch', async () => {
+    const targets = Array.from({ length: 10 }, (_, index) => ({ id: index + 1, name: `Account ${index + 1}` }))
+    const getModels = vi.spyOn(adminAPI.accounts, 'getBatchTestModels').mockImplementation(async id => ({
+      models: [{ id: `model-${id}`, display_name: `Model ${id}`, type: 'model', created_at: '' }],
+      excluded_model_ids: []
+    }))
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const fetchTest = vi.fn(async () => {
+      await gate
+      return new Response('data: {"type":"test_complete","success":true}\n\n')
+    })
+    vi.stubGlobal('fetch', fetchTest)
+    const controller = new AbortController()
+    const progress = { reading: vi.fn(), modelReady: vi.fn(), testing: vi.fn(), finished: vi.fn() }
+    const run = runBatchTests(targets, controller.signal, progress)
 
-    await expect(loadCommonModels(targets, new AbortController().signal)).resolves.toEqual([])
-    expect(getModels.mock.calls.length).toBeGreaterThanOrEqual(2)
-    expect(getModels.mock.calls.length).toBeLessThanOrEqual(4)
+    await vi.waitFor(() => expect(progress.modelReady).toHaveBeenCalledWith(10, 'model-10'))
+    expect(getModels).toHaveBeenCalledTimes(10)
+    expect(fetchTest).toHaveBeenCalledTimes(6)
+    controller.abort()
+    release()
+    await run
+    expect(fetchTest).toHaveBeenCalledTimes(6)
+    expect(progress.finished).not.toHaveBeenCalled()
+  })
+
+  it('does not use an unclassified stream error as display text', async () => {
+    const response = new Response('data: {"type":"error","error":"raw upstream response"}\n\n')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    const result = await readAccountTest(1, 'model', new AbortController().signal)
+    expect(result).toMatchObject({ status: 'failed', code: 'other' })
+    expect(result).not.toHaveProperty('message', 'raw upstream response')
   })
 
   it('samples only ungrouped accounts matching the active filters across pages', async () => {

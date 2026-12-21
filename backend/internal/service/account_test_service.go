@@ -71,6 +71,7 @@ type TestEvent struct {
 type AccountTestOptions struct {
 	ImageDataURL string
 	AudioDataURL string
+	Batch        bool
 }
 
 func firstAccountTestOptions(opts []AccountTestOptions) AccountTestOptions {
@@ -432,13 +433,25 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	initAccountTestLogger(c, accountID, modelID, mode)
 	ctx := c.Request.Context()
 	testOpts := firstAccountTestOptions(opts)
+	c.Set(accountTestBatchKey, testOpts.Batch)
 
 	// Get account
 	account, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
+		if testOpts.Batch && !errors.Is(err, ErrAccountNotFound) {
+			return s.sendBatchTestError(c, "serviceError", "Could not load the account")
+		}
 		return s.sendErrorAndEnd(c, "Account not found")
 	}
 	bindAccountTestPlatform(c, account)
+	if testOpts.Batch {
+		c.Set(accountTestBatchAccountKey, account)
+		if modelID == "" || !IsBatchAccountTestModel(account, modelID) {
+			return s.sendBatchTestError(c, "noTestModel", "")
+		}
+		mode = AccountTestModeDefault
+		testOpts = AccountTestOptions{Batch: true}
+	}
 
 	// Synthetic UI load-test accounts exercise the real SSE parsing and modal
 	// interactions, but intentionally do not send their placeholder credentials
@@ -497,7 +510,7 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	}
 
 	if account.IsTypeSafe() {
-		return s.testTypeSafeAccountConnection(c, account, prompt)
+		return s.testTypeSafeAccountConnection(c, account, modelID, prompt)
 	}
 
 	return s.testClaudeAccountConnection(c, account, modelID)
@@ -521,6 +534,9 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 	}
 	testModelID = account.GetMappedModel(testModelID)
 	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(testModelID) {
+		if c.GetBool(accountTestBatchKey) {
+			return s.sendBatchTestError(c, "modelUnavailable", "")
+		}
 		return fmt.Errorf("model %q is not supported on OpenCode standard gateway (gemini models require Google SDK endpoint, jev models require System One endpoint)", testModelID)
 	}
 	// 与网关同一判定（含上游模型目录）；测试没有入站协议，取模型的首选协议。
@@ -2811,6 +2827,9 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 		line, err := reader.ReadString('\n')
 		if err != nil {
 			if err == io.EOF {
+				if c.GetBool(accountTestBatchKey) {
+					return s.sendErrorAndEnd(c, "Gemini stream ended before a completion event")
+				}
 				s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 				return nil
 			}
@@ -2879,7 +2898,7 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 			if msg, ok := errData["message"].(string); ok {
 				errorMsg = msg
 			}
-			return s.sendErrorAndEnd(c, errorMsg)
+			return s.sendTestError(c, errorMsg, []byte(jsonStr))
 		}
 	}
 }
@@ -2939,6 +2958,9 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 		line, err := reader.ReadString('\n')
 		if err != nil {
 			if err == io.EOF {
+				if c.GetBool(accountTestBatchKey) {
+					return s.sendErrorAndEnd(c, "Anthropic stream ended before message_stop")
+				}
 				s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 				return nil
 			}
@@ -2980,7 +3002,7 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 					errorMsg = msg
 				}
 			}
-			return s.sendErrorAndEnd(c, errorMsg)
+			return s.sendTestError(c, errorMsg, []byte(jsonStr))
 		}
 	}
 }
@@ -3032,7 +3054,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			if msg, ok := errData["message"].(string); ok && msg != "" {
 				errorMsg = msg
 			}
-			return s.sendErrorAndEnd(c, fmt.Sprintf("Chat Completions API (/v1/chat/completions) error: %s", errorMsg))
+			return s.sendTestError(c, fmt.Sprintf("Chat Completions API (/v1/chat/completions) error: %s", errorMsg), []byte(jsonStr))
 		}
 
 		choices, ok := data["choices"].([]any)
@@ -3118,7 +3140,7 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 					}
 				}
 			}
-			return s.sendErrorAndEnd(c, errorMsg)
+			return s.sendTestError(c, errorMsg, []byte(jsonStr))
 		case "error":
 			errorMsg := "Unknown error"
 			if errData, ok := data["error"].(map[string]any); ok {
@@ -3126,7 +3148,7 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 					errorMsg = msg
 				}
 			}
-			return s.sendErrorAndEnd(c, errorMsg)
+			return s.sendTestError(c, errorMsg, []byte(jsonStr))
 		}
 	}
 }
@@ -3402,9 +3424,29 @@ func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
 
 // sendErrorAndEnd sends an error event and ends the stream
 func (s *AccountTestService) sendErrorAndEnd(c *gin.Context, errorMsg string) error {
+	return s.sendTestError(c, errorMsg, nil)
+}
+
+func (s *AccountTestService) sendTestError(c *gin.Context, errorMsg string, body []byte) error {
+	if c.GetBool(accountTestBatchKey) {
+		code, detail := classifyAccountTestError(0, body, errorMsg)
+		account, _ := c.Get(accountTestBatchAccountKey)
+		resolved, _ := account.(*Account)
+		return s.sendBatchTestError(c, code, redactAccountTestDetail(resolved, detail))
+	}
 	logAccountTestError(c, errorMsg)
 	s.sendEvent(c, TestEvent{Type: "error", Error: errorMsg})
 	return fmt.Errorf("%s", errorMsg)
+}
+
+func (s *AccountTestService) sendBatchTestError(c *gin.Context, code, detail string) error {
+	if detail == "" {
+		logAccountTestError(c, code)
+	} else {
+		logAccountTestError(c, detail)
+	}
+	s.sendEvent(c, TestEvent{Type: "error", Code: code, Error: detail})
+	return fmt.Errorf("account test failed (%s)", code)
 }
 
 // RunTestBackground executes an account test in-memory (no real HTTP client),

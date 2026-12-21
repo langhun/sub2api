@@ -253,6 +253,63 @@ func TestAccountHandlerGetAvailableModels_OpenAIAPIKeyDefaultsToConcreteGPT56Sol
 	require.Equal(t, "gpt-5.6-sol", resp.Data[0].ID)
 }
 
+func TestAccountHandlerBatchModelsDistinguishesDiscoveryFailureAndEmptyCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, reason string
+		upstream, want     int
+	}{
+		{"upstream auth rejected", `{"error":{"message":"Invalid key batch-test-secret"}}`, "invalidAccount", http.StatusUnauthorized, http.StatusBadGateway},
+		{"upstream discovery unsupported", `{"message":"Endpoint not found"}`, "modelLookupFailed", http.StatusNotFound, http.StatusBadGateway},
+		{"authoritative empty catalog", `{"data":[]}`, "", http.StatusOK, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			upstream := &syncUpstreamHTTPUpstream{resp: &http.Response{
+				StatusCode: tc.upstream, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tc.body)),
+			}}
+			adminSvc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{
+				ID: 512, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "batch-test-secret", "base_url": "https://models.example/v1"},
+			}}
+			accountTest := service.NewAccountTestService(nil, nil, nil, nil, nil, upstream, cfg, nil)
+			accountTest.SetOpenAIGatewayService(service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil))
+			handler := &AccountHandler{adminService: adminSvc, accountTestService: accountTest}
+			gin.SetMode(gin.TestMode)
+			router := gin.New()
+			router.GET("/admin/accounts/:id/models", handler.GetAvailableModels)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/accounts/512/models?batch=1", nil))
+
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			require.NotContains(t, rec.Body.String(), "batch-test-secret")
+			if tc.reason == "" {
+				var result struct {
+					Data struct {
+						Models []json.RawMessage `json:"models"`
+					} `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+				require.Empty(t, result.Data.Models)
+				require.Contains(t, rec.Body.String(), `"models":`)
+			} else {
+				require.Contains(t, rec.Body.String(), `"reason":"`+tc.reason+`"`)
+			}
+		})
+	}
+}
+
+func TestAccountHandlerBatchModelsReusesNativeProbeDefault(t *testing.T) {
+	adminSvc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{
+		ID: 512, Platform: service.PlatformCline, Type: service.AccountTypeAPIKey,
+	}}
+	router := setupAvailableModelsRouter(adminSvc)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/512/models?batch=1", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"id":"`+service.DefaultClineTestModel+`"`)
+	require.NotContains(t, rec.Body.String(), `"id":"claude-sonnet-4-6"`)
+}
+
 func TestAccountHandlerGetAvailableModels_OpenAISparkShadowReturnsMappingModels(t *testing.T) {
 	parentID := int64(100)
 	svc := &availableModelsAdminService{
