@@ -707,6 +707,10 @@ func (s *ChannelService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 // resolveMapping 基于已查找的渠道信息解析模型映射。
 // antigravity 分组依次尝试所有匹配平台，确保跨平台同名映射各自独立。
 func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
+	return resolveMappingForPlatform(lk, lk.platform, model)
+}
+
+func resolveMappingForPlatform(lk *channelLookup, platform, model string) ChannelMappingResult {
 	// lk.channel 来自已装填的缓存，BillingModelSource 已在 populateChannelCache 阶段归一化，
 	// 这里无需重复兜底。
 	result := ChannelMappingResult{
@@ -716,7 +720,7 @@ func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
 	}
 
 	modelLower := strings.ToLower(model)
-	if mapped := lookupMappingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, modelLower); mapped != "" {
+	if mapped := lookupMappingAcrossPlatforms(lk.cache, lk.indexID, platform, modelLower); mapped != "" {
 		result.MappedModel = mapped
 		result.Mapped = true
 	}
@@ -728,20 +732,24 @@ func resolveMapping(lk *channelLookup, model string) ChannelMappingResult {
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
 // （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
 func checkRestricted(lk *channelLookup, model string) bool {
+	return checkRestrictedForPlatform(lk, lk.platform, model)
+}
+
+func checkRestrictedForPlatform(lk *channelLookup, platform, model string) bool {
 	if !lk.channel.RestrictModels {
 		return false
 	}
 	modelLower := strings.ToLower(strings.TrimSpace(model))
-	if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, modelLower) != nil {
+	if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, platform, modelLower) != nil {
 		return false
 	}
 	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, strings.ToLower(normalized)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, platform, strings.ToLower(normalized)) != nil {
 			return false
 		}
 	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, lk.platform, strings.ToLower(stripped)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, lk.indexID, platform, strings.ToLower(stripped)) != nil {
 			return false
 		}
 	}
