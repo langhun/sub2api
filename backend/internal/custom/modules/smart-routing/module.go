@@ -1631,7 +1631,7 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 			}
 		}
 	}
-	minP, maxP := eligible[0].Price, eligible[0].Price
+	minP := eligible[0].Price
 	maxS, minS := eligible[0].SuccessRate, eligible[0].SuccessRate
 	minSpeed, maxSpeed := 0.0, 0.0
 	minCacheHitRate, maxCacheHitRate := 0.0, 0.0
@@ -1640,9 +1640,6 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 	for _, g := range eligible {
 		if g.Price < minP {
 			minP = g.Price
-		}
-		if g.Price > maxP {
-			maxP = g.Price
 		}
 		if g.SuccessRate > maxS {
 			maxS = g.SuccessRate
@@ -1668,10 +1665,7 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 		}
 	}
 	for _, g := range eligible {
-		priceScore := 100.0
-		if maxP > minP {
-			priceScore = 100 * (maxP - g.Price) / (maxP - minP)
-		}
+		priceScore := relativePriceScore(g.Price, minP)
 		successScore := 50.0
 		if maxS > minS {
 			successScore = 100 * (g.SuccessRate - minS) / (maxS - minS)
@@ -1690,6 +1684,26 @@ func scoreAndSortGroups(out []Group, p *Profile, sparseScoringEnabled bool) {
 		g.Reason = fmt.Sprintf("score=%.2f price_score=%.2f speed_score=%.2f success_score=%.2f cache_hit_rate=%.4f cache_hit_score=%.2f success_penalty=%.3f samples=%d speed_samples=%d upstream_speed_ms=%.0f upstream_speed_samples=%d", g.Score, priceScore, speedScore, successScore, g.CacheHitRate, cacheHitScore, g.SuccessPenalty, g.Samples, g.SpeedSamples, g.UpstreamSpeedMs, g.UpstreamSpeedSamples)
 	}
 	sortRankedGroups(out)
+}
+
+// relativePriceScore subtracts each route's percentage premium over the
+// cheapest eligible route. A doubled rate reaches zero, so a more expensive
+// outlier cannot compress the useful price-score range of nearby candidates.
+func relativePriceScore(price, minPrice float64) float64 {
+	if price <= minPrice {
+		return 100
+	}
+	if minPrice <= 0 {
+		return 0
+	}
+	score := 100 * (2 - price/minPrice)
+	if score < 0 {
+		return 0
+	}
+	if score > 100 {
+		return 100
+	}
+	return score
 }
 
 func successRatePenalty(successRate float64, samples int64) float64 {

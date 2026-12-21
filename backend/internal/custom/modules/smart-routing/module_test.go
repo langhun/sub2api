@@ -1519,6 +1519,46 @@ func TestRankSpeedScoreUsesRelativeLatency(t *testing.T) {
 	}
 }
 
+func TestRankPriceScoreUsesCostRatioAndIsStableAgainstOutliers(t *testing.T) {
+	groups := []Group{
+		{GroupID: 1, Eligible: true, Price: 1, SuccessRate: 0.5, SortOrder: 0},
+		{GroupID: 2, Eligible: true, Price: 2, SuccessRate: 0.5, SortOrder: 1},
+		{GroupID: 3, Eligible: true, Price: 100, SuccessRate: 0.5, SortOrder: 2},
+	}
+	scoreAndSortGroups(groups, &Profile{Strategy: "price"}, false)
+
+	want := map[int64]float64{1: 100, 2: 0, 3: 0}
+	for _, group := range groups {
+		if group.PriceScore != want[group.GroupID] {
+			t.Errorf("group %d price score = %.2f, want %.2f", group.GroupID, group.PriceScore, want[group.GroupID])
+		}
+	}
+	if groups[0].GroupID != 1 || groups[1].GroupID != 2 || groups[2].GroupID != 3 {
+		t.Fatalf("price ranking = %d, %d, %d, want cheapest to most expensive", groups[0].GroupID, groups[1].GroupID, groups[2].GroupID)
+	}
+}
+
+func TestRelativePriceScoreHandlesEqualAndZeroRates(t *testing.T) {
+	tests := []struct {
+		name       string
+		price, min float64
+		want       float64
+	}{
+		{name: "equal positive rates", price: 2, min: 2, want: 100},
+		{name: "free route", price: 0, min: 0, want: 100},
+		{name: "paid route beside free route", price: 2, min: 0, want: 0},
+		{name: "half again as expensive", price: 1.5, min: 1, want: 50},
+		{name: "double rate is capped at zero", price: 2, min: 1, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := relativePriceScore(tt.price, tt.min); got != tt.want {
+				t.Fatalf("relativePriceScore(%v, %v) = %.2f, want %.2f", tt.price, tt.min, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCacheHitScoreBreaksEquivalentRouteScores(t *testing.T) {
 	groups := []Group{
 		{GroupID: 1, Eligible: true, Price: 1, SuccessRate: 0.95, Samples: minSamples, CacheHitRate: 0.10, CacheTotalTokens: 1000, SortOrder: 0},
