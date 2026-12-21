@@ -1,4 +1,4 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { restartService } = vi.hoisted(() => ({ restartService: vi.fn() }))
@@ -40,10 +40,13 @@ describe('VersionBadge restart', () => {
   async function restart(bootId?: string) {
     restartService.mockResolvedValue({ boot_id: bootId })
     const { default: VersionBadge } = await import('../VersionBadge.vue')
-    const wrapper = mount(VersionBadge)
+    const wrapper = mount(VersionBadge, { attachTo: document.body })
     await wrapper.get('button').trigger('click')
+    const panel = document.body.querySelector<HTMLElement>('[data-glass-popover]')
+    expect(panel).not.toBeNull()
+    const dropdown = new DOMWrapper(panel!)
     const click = async (label: string) => {
-      const button = wrapper.findAll('button').find((b) => b.text().includes(label))
+      const button = dropdown.findAll('button').find((b) => b.text().includes(label))
       expect(button).toBeDefined()
       await button!.trigger('click')
       await vi.advanceTimersByTimeAsync(0)

@@ -25,6 +25,7 @@ import (
 )
 
 const (
+	defaultWorkerReadyTimeout      = 300 * time.Second
 	binaryProbeTimeout             = 15 * time.Second
 	reloadCoalesceWindow           = 250 * time.Millisecond
 	stableWorkerUptime             = 30 * time.Second

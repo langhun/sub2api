@@ -17,6 +17,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
 )
 
+const (
+	cmdDrain         = "DRAIN"
+	cmdShutdown      = "SHUTDOWN"
+	cmdForceShutdown = "FORCE_SHUTDOWN"
+
+	evtReady  = "READY"
+	evtReload = "RELOAD"
+)
+
 // InitRuntime initializes the current process's graceful runtime:
 //   - when spawned as a supervised worker (SUB2API_WORKER=1), it reconstructs
 //     the inherited TCP listener (FD 3) and hooks control/event pipes (FD 4/5);
@@ -45,7 +54,11 @@ func newSupervisedWorkerRuntime() (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reconstruct inherited listener: %w", err)
 	}
-	mLn := newManagedListener(rawLn)
+	mLn := &managedListener{
+		Listener:       rawLn,
+		acceptingCh:    make(chan struct{}),
+		releaseServeCh: make(chan struct{}),
+	}
 
 	ctrlRead := os.NewFile(uintptr(inheritedCtrlReadFD), "sub2api-ctrl-read")
 	evtWrite := os.NewFile(uintptr(inheritedEvtWriteFD), "sub2api-evt-write")
