@@ -832,6 +832,7 @@ export default {
     copyLink: 'Copy Link',
     codeCopied: 'Affiliate code copied',
     linkCopied: 'Invite link copied',
+    codes: { labelInput: 'Channel name', placeholder: 'For example: Twitter', create: 'Create code', creating: 'Creating...', hint: 'The default code is tracked too. You can create up to 20 channel codes.', invites: 'Invited {count}', created: 'Channel code created', createFailed: 'Failed to create channel code' },
     loadFailed: 'Failed to load affiliate data',
     transferFailed: 'Failed to transfer affiliate quota',
     stats: {

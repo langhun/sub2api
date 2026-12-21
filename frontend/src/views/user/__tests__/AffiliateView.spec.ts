@@ -3,14 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AffiliateView from '../AffiliateView.vue'
 
-const { copyToClipboard, getAffiliateDetail } = vi.hoisted(() => ({
+const { copyToClipboard, getAffiliateDetail, createAffiliateCode } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
+  createAffiliateCode: vi.fn(),
 }))
 
 vi.mock('@/api/user', () => ({
   default: {
     getAffiliateDetail,
+    createAffiliateCode,
     transferAffiliateQuota: vi.fn(),
   },
 }))
@@ -58,7 +60,23 @@ describe('AffiliateView', () => {
       aff_history_quota: 0,
       effective_rebate_rate_percent: 10,
       invitees: [],
+      affiliate_codes: [],
     })
+  })
+
+  it('creates a named channel code and refreshes its tracked count', async () => {
+    getAffiliateDetail
+      .mockResolvedValueOnce({ user_id: 1, aff_code: affiliateCode, aff_count: 0, aff_quota: 0, aff_frozen_quota: 0, aff_history_quota: 0, effective_rebate_rate_percent: 10, invitees: [], affiliate_codes: [] })
+      .mockResolvedValueOnce({ user_id: 1, aff_code: affiliateCode, aff_count: 2, aff_quota: 0, aff_frozen_quota: 0, aff_history_quota: 0, effective_rebate_rate_percent: 10, invitees: [], affiliate_codes: [{ id: 1, label: '推特', code: 'TWITTER1234', invite_count: 2, created_at: '2026-12-21T00:00:00Z' }] })
+    createAffiliateCode.mockResolvedValue(undefined)
+    const wrapper = mount(AffiliateView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } } })
+    await flushPromises()
+    await wrapper.find('input').setValue('推特')
+    await wrapper.findAll('button').find(button => button.text() === 'affiliate.codes.create')?.trigger('click')
+    await flushPromises()
+    expect(createAffiliateCode).toHaveBeenCalledWith('推特')
+    expect(wrapper.text()).toContain('TWITTER1234')
+    expect(wrapper.text()).toContain('affiliate.codes.invites')
   })
 
   it('stacks long values and copy controls on mobile while retaining desktop rows', async () => {

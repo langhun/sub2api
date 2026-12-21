@@ -139,9 +139,9 @@ type affiliateWithdrawCall struct {
 
 type affiliateWithdrawRepoStub struct {
 	AffiliateRepository
-	calls  []affiliateWithdrawCall
-	result *AffiliateWithdrawResult
-	err    error
+	calls     []affiliateWithdrawCall
+	result    *AffiliateWithdrawResult
+	err       error
 }
 
 func (s *affiliateWithdrawRepoStub) WithdrawQuota(_ context.Context, userID int64, amount float64, operationID string) (*AffiliateWithdrawResult, error) {

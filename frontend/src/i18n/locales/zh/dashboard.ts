@@ -836,6 +836,7 @@ export default {
     copyLink: '复制链接',
     codeCopied: '邀请码已复制',
     linkCopied: '邀请链接已复制',
+    codes: { labelInput: '渠道名称', placeholder: '例如：推特', create: '创建邀请码', creating: '创建中...', hint: '默认邀请码也会统计。每个账号最多创建 20 个渠道邀请码。', invites: '邀请 {count} 人', created: '渠道邀请码已创建', createFailed: '创建渠道邀请码失败' },
     loadFailed: '加载邀请返利数据失败',
     transferFailed: '转入余额失败',
     stats: {

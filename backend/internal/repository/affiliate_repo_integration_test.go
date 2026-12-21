@@ -144,9 +144,21 @@ func TestAffiliateRepository_AccrueQuota_ReusesOuterTransaction(t *testing.T) {
 	_, err = repo.EnsureUserAffiliate(txCtx, invitee.ID)
 	require.NoError(t, err)
 
-	bound, err := repo.BindInviter(txCtx, invitee.ID, inviter.ID)
+	code, err := repo.CreateAffiliateCode(txCtx, inviter.ID, "推特")
+	require.NoError(t, err)
+	bound, err := repo.BindInviter(txCtx, invitee.ID, inviter.ID, code.Code)
 	require.NoError(t, err)
 	require.True(t, bound, "invitee must bind to inviter")
+	codes, err := repo.ListAffiliateCodes(txCtx, inviter.ID)
+	require.NoError(t, err)
+	require.Len(t, codes, 2)
+	var channelCount int
+	for _, item := range codes {
+		if item.Code == code.Code {
+			channelCount = item.InviteCount
+		}
+	}
+	require.Equal(t, 1, channelCount)
 
 	applied, err := repo.AccrueQuota(txCtx, inviter.ID, invitee.ID, 3.5, 0, nil)
 	require.NoError(t, err)

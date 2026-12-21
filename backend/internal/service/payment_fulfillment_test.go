@@ -118,7 +118,7 @@ func (r *paymentFulfillmentAffiliateRepoStub) GetAffiliateByCode(context.Context
 	panic("unexpected GetAffiliateByCode call")
 }
 
-func (r *paymentFulfillmentAffiliateRepoStub) BindInviter(context.Context, int64, int64) (bool, error) {
+func (r *paymentFulfillmentAffiliateRepoStub) BindInviter(context.Context, int64, int64, string) (bool, error) {
 	panic("unexpected BindInviter call")
 }
 
@@ -156,6 +156,14 @@ func (r *paymentFulfillmentAffiliateRepoStub) WithdrawQuota(context.Context, int
 
 func (r *paymentFulfillmentAffiliateRepoStub) ListInvitees(context.Context, int64, int) ([]AffiliateInvitee, error) {
 	panic("unexpected ListInvitees call")
+}
+
+func (r *paymentFulfillmentAffiliateRepoStub) ListAffiliateCodes(context.Context, int64) ([]AffiliateCode, error) {
+	return nil, nil
+}
+
+func (r *paymentFulfillmentAffiliateRepoStub) CreateAffiliateCode(context.Context, int64, string) (*AffiliateCode, error) {
+	return nil, nil
 }
 
 func (r *paymentFulfillmentAffiliateRepoStub) UpdateUserAffCode(context.Context, int64, string) error {

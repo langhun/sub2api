@@ -153,6 +153,14 @@ export interface AffiliateInvitee {
   total_rebate: number
 }
 
+export interface AffiliateCode {
+  id: number
+  label: string
+  code: string
+  invite_count: number
+  created_at: string
+}
+
 export interface UserAffiliateDetail {
   user_id: number
   aff_code: string
@@ -164,6 +172,7 @@ export interface UserAffiliateDetail {
   /** 当前用户作为邀请人时实际生效的返利比例（专属覆盖全局）。0-100。 */
   effective_rebate_rate_percent: number
   invitees: AffiliateInvitee[]
+  affiliate_codes: AffiliateCode[]
 }
 
 export interface AffiliateTransferResponse {

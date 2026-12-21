@@ -27,6 +27,16 @@ func TestAffiliateRecordQueriesUseLedgerAuditFields(t *testing.T) {
 	require.NotContains(t, content, `"current_balance": "u.balance"`)
 }
 
+func TestMultipleAffiliateCodesMigrationBackfillsAttribution(t *testing.T) {
+	migration, err := os.ReadFile("../../migrations/253_affiliate_multiple_codes.sql")
+	require.NoError(t, err)
+	sql := strings.ToLower(string(migration))
+	require.Contains(t, sql, "inviter_aff_code")
+	require.Contains(t, sql, "set inviter_aff_code = inviter.aff_code")
+	require.Contains(t, sql, "create table if not exists user_affiliate_codes")
+	require.Contains(t, sql, "on user_affiliates(inviter_id, inviter_aff_code)")
+}
+
 // TestAffiliateRebateRecordsQueryKeepsNonOrderAccruals 锁定返利记录列出全部
 // accrue 流水：订单与被邀请人均为 LEFT JOIN，且不按 source_order_id 过滤，
 // 兑换码、管理员充值来源的返利才会出现在明细里。

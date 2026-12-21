@@ -55,6 +55,21 @@ type affiliateQueryExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+func scanAffiliateRow(ctx context.Context, client affiliateQueryExecer, query string, args []any, dest ...any) error {
+	rows, err := client.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+	return rows.Scan(dest...)
+}
+
 type affiliateRepository struct {
 	client *dbent.Client
 }
@@ -76,7 +91,7 @@ func (r *affiliateRepository) GetAffiliateByCode(ctx context.Context, code strin
 	return queryAffiliateByCode(ctx, client, code)
 }
 
-func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID int64) (bool, error) {
+func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID int64, code string) (bool, error) {
 	var bound bool
 	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
@@ -87,8 +102,8 @@ func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID
 		}
 
 		res, err := txClient.ExecContext(txCtx,
-			"UPDATE user_affiliates SET inviter_id = $1, updated_at = NOW() WHERE user_id = $2 AND inviter_id IS NULL",
-			inviterID, userID,
+			"UPDATE user_affiliates SET inviter_id = $1, inviter_aff_code = $3, updated_at = NOW() WHERE user_id = $2 AND inviter_id IS NULL",
+			inviterID, userID, strings.ToUpper(strings.TrimSpace(code)),
 		)
 		if err != nil {
 			return fmt.Errorf("bind inviter: %w", err)
@@ -112,6 +127,102 @@ func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID
 		return false, err
 	}
 	return bound, nil
+}
+
+func (r *affiliateRepository) ListAffiliateCodes(ctx context.Context, userID int64) ([]service.AffiliateCode, error) {
+	client := clientFromContext(ctx, r.client)
+	rows, err := client.QueryContext(ctx, `
+SELECT codes.id, codes.label, codes.code, codes.created_at,
+       COUNT(invitees.user_id)::int AS invite_count
+FROM (
+    SELECT 0::bigint AS id, 'default'::text AS label, aff_code AS code, created_at
+    FROM user_affiliates WHERE user_id = $1
+    UNION ALL
+    SELECT id, label, code, created_at
+    FROM user_affiliate_codes WHERE user_id = $1
+) codes
+LEFT JOIN user_affiliates invitees
+       ON invitees.inviter_id = $1 AND invitees.inviter_aff_code = codes.code
+GROUP BY codes.id, codes.label, codes.code, codes.created_at
+ORDER BY codes.id, codes.created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	codes := make([]service.AffiliateCode, 0)
+	for rows.Next() {
+		var item service.AffiliateCode
+		if err := rows.Scan(&item.ID, &item.Label, &item.Code, &item.CreatedAt, &item.InviteCount); err != nil {
+			return nil, err
+		}
+		codes = append(codes, item)
+	}
+	return codes, rows.Err()
+}
+
+func (r *affiliateRepository) CreateAffiliateCode(ctx context.Context, userID int64, label string) (*service.AffiliateCode, error) {
+	if userID <= 0 {
+		return nil, service.ErrUserNotFound
+	}
+	var result *service.AffiliateCode
+	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
+			return err
+		}
+		if _, err := txClient.ExecContext(txCtx, "SELECT pg_advisory_xact_lock($1)", userID); err != nil {
+			return err
+		}
+		// Serialize code allocation globally to avoid collisions across code tables.
+		if _, err := txClient.ExecContext(txCtx, "SELECT pg_advisory_xact_lock($1)", int64(0)); err != nil {
+			return err
+		}
+		var count int
+		if err := scanAffiliateRow(txCtx, txClient, "SELECT COUNT(*) FROM user_affiliate_codes WHERE user_id = $1", []any{userID}, &count); err != nil {
+			return err
+		}
+		if count >= 20 {
+			return service.ErrAffiliateCodeLimit
+		}
+		for i := 0; i < affiliateCodeMaxAttempts; i++ {
+			code, err := generateAffiliateCode()
+			if err != nil {
+				return err
+			}
+			var exists bool
+			if err := scanAffiliateRow(txCtx, txClient, `
+SELECT EXISTS (
+    SELECT 1 FROM user_affiliates WHERE aff_code = $1
+    UNION ALL
+    SELECT 1 FROM user_affiliate_codes WHERE code = $1
+`, []any{code}, &exists); err != nil {
+				return err
+			}
+			if exists {
+				continue
+			}
+			item := &service.AffiliateCode{}
+			err = scanAffiliateRow(txCtx, txClient, `
+INSERT INTO user_affiliate_codes (user_id, label, code)
+VALUES ($1, $2, $3)
+ON CONFLICT (code) DO NOTHING
+RETURNING id, label, code, created_at`, []any{userID, strings.TrimSpace(label), code}, &item.ID, &item.Label, &item.Code, &item.CreatedAt)
+			if err == nil {
+				result = item
+				return nil
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if !isAffiliateUniqueViolation(err) {
+				return err
+			}
+		}
+		return service.ErrAffiliateCodeTaken
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
@@ -1012,7 +1123,7 @@ WHERE user_id = $1`, userID)
 func queryAffiliateByCode(ctx context.Context, client affiliateQueryExecer, code string) (*service.AffiliateSummary, error) {
 	rows, err := client.QueryContext(ctx, `
 SELECT user_id,
-       aff_code,
+       $1::varchar,
        aff_code_custom,
        aff_rebate_rate_percent,
        inviter_id,
@@ -1024,6 +1135,10 @@ SELECT user_id,
        updated_at
 FROM user_affiliates
 WHERE aff_code = $1
+   OR EXISTS (
+       SELECT 1 FROM user_affiliate_codes codes
+       WHERE codes.user_id = user_affiliates.user_id AND codes.code = $1
+   )
 LIMIT 1`, strings.ToUpper(strings.TrimSpace(code)))
 	if err != nil {
 		return nil, err

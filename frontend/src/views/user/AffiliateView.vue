@@ -72,6 +72,27 @@
             </div>
           </div>
 
+          <div class="mt-6 border-t border-gray-200 pt-5 dark:border-dark-700">
+            <div class="flex flex-wrap items-end gap-3">
+              <label class="min-w-[180px] flex-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('affiliate.codes.labelInput') }}
+                <input v-model.trim="newCodeLabel" maxlength="40" class="input mt-1 w-full" :placeholder="t('affiliate.codes.placeholder')" />
+              </label>
+              <button class="btn btn-primary" :disabled="creatingCode || !newCodeLabel.trim()" @click="createCode">
+                {{ creatingCode ? t('affiliate.codes.creating') : t('affiliate.codes.create') }}
+              </button>
+            </div>
+            <p class="mt-2 text-xs text-gray-500 dark:text-dark-400">{{ t('affiliate.codes.hint') }}</p>
+            <div class="mt-4 space-y-2">
+              <div v-for="item in detail.affiliate_codes" :key="item.id" class="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-900/40">
+                <span class="min-w-20 font-medium text-gray-800 dark:text-gray-200">{{ item.label }}</span>
+                <code class="min-w-0 flex-1 break-all text-sm">{{ item.code }}</code>
+                <span class="text-sm text-gray-500">{{ t('affiliate.codes.invites', { count: formatCount(item.invite_count) }) }}</span>
+                <button class="btn btn-secondary btn-sm" @click="copySpecificLink(item.code)">{{ t('affiliate.copyLink') }}</button>
+              </div>
+            </div>
+          </div>
+
           <div class="mt-5 rounded-xl bg-primary-50/70 p-4 dark:bg-primary-900/20">
             <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
             <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
@@ -160,6 +181,8 @@ const { copyToClipboard } = useClipboard()
 
 const loading = ref(true)
 const transferring = ref(false)
+const creatingCode = ref(false)
+const newCodeLabel = ref('')
 const detail = ref<UserAffiliateDetail | null>(null)
 
 const inviteLink = computed(() => {
@@ -207,6 +230,27 @@ async function copyCode(): Promise<void> {
 async function copyInviteLink(): Promise<void> {
   if (!inviteLink.value) return
   await copyToClipboard(inviteLink.value, t('affiliate.linkCopied'))
+}
+
+async function copySpecificLink(code: string): Promise<void> {
+  const link = typeof window === 'undefined' ? `/register?aff=${encodeURIComponent(code)}` : `${window.location.origin}/register?aff=${encodeURIComponent(code)}`
+  await copyToClipboard(link, t('affiliate.linkCopied'))
+}
+
+async function createCode(): Promise<void> {
+  const label = newCodeLabel.value.trim()
+  if (!label || creatingCode.value) return
+  creatingCode.value = true
+  try {
+    await userAPI.createAffiliateCode(label)
+    newCodeLabel.value = ''
+    await loadAffiliateDetail(true)
+    appStore.showSuccess(t('affiliate.codes.created'))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('affiliate.codes.createFailed')))
+  } finally {
+    creatingCode.value = false
+  }
 }
 
 async function transferQuota(): Promise<void> {
