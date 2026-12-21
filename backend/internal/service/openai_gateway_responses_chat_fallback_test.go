@@ -94,7 +94,7 @@ func TestForwardResponses_ChatFallbackRecordsSerializedReasoningEffort(t *testin
 		t.Helper()
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
-		upstream := &httpUpstreamRecorder{resp: chatObservationResponse(t, stream, model, false, false, false)}
+		upstream := &httpUpstreamRecorder{resp: chatObservationResponse(t, stream, model, false, false, false, false)}
 		svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
 		result, err := svc.Forward(context.Background(), c, forceChatResponsesFallbackAccount(), body)
 		require.NoError(t, err)
