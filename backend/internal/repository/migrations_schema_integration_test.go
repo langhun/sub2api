@@ -60,6 +60,13 @@ func TestMigrationsRunner_IsIdempotent_AndSchemaIsUpToDate(t *testing.T) {
 	requireColumn(t, tx, "groups", "force_openai_fast", "boolean", 0, false)
 	requireColumn(t, tx, "groups", "force_openai_ultrafast", "boolean", 0, false)
 	requireColumn(t, tx, "groups", "free_openai_fast", "boolean", 0, false)
+	requireColumn(t, tx, "groups", "image_price_8k", "numeric", 0, true)
+	var applied253 int
+	require.NoError(t, tx.QueryRowContext(t.Context(), `
+SELECT COUNT(*) FROM schema_migrations
+WHERE filename IN ('253_affiliate_multiple_codes.sql', '253_group_image_price_8k.sql')
+`).Scan(&applied253))
+	require.Equal(t, 2, applied253)
 
 	// api_keys: key length should be 128
 	requireColumn(t, tx, "api_keys", "key", "character varying", 128, false)

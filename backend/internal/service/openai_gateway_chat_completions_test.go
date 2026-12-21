@@ -28,6 +28,45 @@ type openAIChatFailingWriter struct {
 	writes    int
 }
 
+func TestChatCompletionsRejectedFieldRetrySharesFirstOutputDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		body := []byte(`{"model":"gpt-5.6-sol","messages":[{"role":"user","content":"hi"}],"max_tokens":32,"stream":true}`)
+		upstream := &scriptedVideoUpstream{
+			handler: func(req *http.Request, sent []byte, attempt int) (*http.Response, error) {
+				if attempt == 0 {
+					require.Equal(t, int64(32), gjson.GetBytes(sent, "max_output_tokens").Int())
+					time.Sleep(time.Second)
+					return newOpenAIRejectedFieldTestResponse(http.StatusBadRequest, `{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: max_output_tokens","param":"max_output_tokens"}}`), nil
+				}
+				require.False(t, gjson.GetBytes(sent, "max_output_tokens").Exists())
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(2 * time.Second):
+					return nil, errors.New("retry waited past the first-output deadline")
+				}
+			},
+		}
+		cfg := &config.Config{Gateway: config.GatewayConfig{StreamFirstOutputTimeoutSeconds: 3, MinOutputTokens: 16}}
+		svc := &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		start := time.Now()
+		ctx := WithAdaptiveAccountRanking(t.Context(), 1, "gpt-5.6-sol", "/v1/chat/completions", true)
+		ctx, err := BeginAdaptiveFirstOutputAttempt(ctx, start)
+		require.NoError(t, err)
+		c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+
+		_, err = svc.ForwardAsChatCompletions(ctx, c, newCodexMaxOutputTokensTestOAuthAccount(), body, "", "")
+		var failover *UpstreamFailoverError
+		require.ErrorAs(t, err, &failover)
+		require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
+		require.Equal(t, 2*time.Second, time.Since(start))
+		require.Len(t, upstream.snapshot(), 2)
+		require.Empty(t, rec.Body.String())
+	})
+}
+
 func TestHandleChatStreamingResponse_FirstOutputDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -1213,7 +1252,9 @@ func TestForwardAsChatCompletions_BufferedContextWindowResponseFailedReturnsErro
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Contains(t, rec.Body.String(), "input exceeds the context window")
 }
 
@@ -1258,8 +1299,10 @@ func TestForwardAsChatCompletions_StreamContextWindowResponseFailedReturnsErrorW
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
 	require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Contains(t, rec.Body.String(), "input exceeds the context window")
 	require.NotContains(t, rec.Body.String(), "[DONE]")
 }

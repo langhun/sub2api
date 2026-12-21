@@ -126,7 +126,7 @@ func TestFire_UsesRuntimeExtensionGate(t *testing.T) {
 	if task == nil {
 		t.Fatal("expected scheduled task")
 	}
-	r.fire(context.Background(), task)
+	r.fire(context.Background(), task, false)
 	select {
 	case id := <-base.runCalled:
 		if id != 2 {
