@@ -838,7 +838,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("model %s does not support video_read", sparkModel), streamStarted)
 						return
 					}
-					if planMsg, unsupported := h.gatewayService.OpenAIVideoReadPlanToolUnsupported(selectionCtx, apiKey, forwardModel); unsupported {
+					if planMsg, unsupported := h.gatewayService.OpenAIVideoReadPlanToolUnsupported(selectionCtx, apiKey, service.OpenAIForwardModelFromContext(selectionCtx)); unsupported {
 						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 						service.SetOpsUpstreamError(c, http.StatusUnprocessableEntity, planMsg, "")
 						h.handleStreamingAwareError(c, http.StatusUnprocessableEntity, "invalid_request_error", planMsg, streamStarted)
