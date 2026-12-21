@@ -96,6 +96,7 @@ func newOpenAIRawStreamTruncatedFailoverError(
 		StatusCode:      http.StatusBadGateway,
 		ResponseBody:    openAIRawStreamTruncatedErrorBody(cause),
 		ResponseHeaders: headers,
+		cause:           cause,
 	}
 }
 

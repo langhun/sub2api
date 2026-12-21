@@ -586,7 +586,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				s.recordAnthropicPassthroughStreamErrorOps(c, account, resp, semanticStatus, rawBody)
 			}
 
-			if isClientUncommitted() && canFailover {
+			// A metered preamble can be replayed for explicit transient failures.
+			// Preserve partial usage for ambiguous errors once the provider has
+			// accepted and charged for the request.
+			replayPreamble := !usage.hasObservedTokens() || semanticStatus != http.StatusBadGateway || shouldFailoverCompatibleStreamError(rawBody, extractOpenAISSEErrorMessage(rawBody))
+			if isClientUncommitted() && canFailover && replayPreamble {
 				return &UpstreamFailoverError{
 					StatusCode:             semanticStatus,
 					ResponseBody:           rawBody,
@@ -812,7 +816,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					continue
 				}
 				isPingEvent := strings.EqualFold(dataType, "ping") || (dataType == "" && currentEventIsPing)
-				if isClientUncommitted() && isPingEvent {
+				if isClientUncommitted() && isPingEvent && !sawNonPingData {
 					currentEventIsPing = true
 					pendingEventLines = append(pendingEventLines, line)
 					inPartialEvent = true
@@ -843,7 +847,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					}
 				}
 
-				if holdPreamble && isPreamble && !usage.hasObservedTokens() && !isPingEvent {
+				if holdPreamble && isPreamble {
 					for _, pending := range pendingEventLines {
 						preambleBytes += len(pending) + 1
 					}
@@ -855,6 +859,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 						inPartialEvent = true
 						continue
 					}
+					MarkResponseCommitted(c)
 				}
 				flushPreamble()
 				for _, pending := range pendingEventLines {

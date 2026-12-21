@@ -944,11 +944,16 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				body := []byte(sseErr.RawData)
+				rejection := newAnthropicStreamRequestRejection(body)
 				var partialUsage *ClaudeUsage
 				if streamResult != nil {
 					partialUsage = streamResult.usage
 				}
-				if MarkClaudeSafeguardError(c, claudeAccountPlatform(account), http.StatusOK, []byte(sseErr.RawData), partialUsage) {
+				if MarkClaudeSafeguardError(c, claudeAccountPlatform(account), http.StatusOK, body, partialUsage) {
+					if rejection != nil && !GatewayStreamSemanticOutputStarted(c) {
+						return nil, rejection
+					}
 					mark := GetOpsCyberPolicy(c)
 					msg := ""
 					if mark != nil {
@@ -966,8 +971,6 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					return nil, fmt.Errorf("claude safeguard: %s", msg)
 				}
 				// 上游 HTTP 200 + SSE 流体内出现 event:error 帧。
-				body := []byte(sseErr.RawData)
-				rejection := newAnthropicStreamRequestRejection(body)
 				semanticStatus := http.StatusForbidden
 				if rejection != nil {
 					semanticStatus = rejection.StatusCode

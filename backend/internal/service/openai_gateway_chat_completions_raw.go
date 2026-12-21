@@ -478,8 +478,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	flushToClient()
 
 	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
-		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。
-		_ = resp.Body.Close()
+		// 调用方在返回时统一关闭响应体，解除读泵阻塞并归还连接池位。
 		if terminal.Terminated() {
 			// 终止信号已到、只是上游未关连接：按正常收流处理。
 			scanErr = nil
