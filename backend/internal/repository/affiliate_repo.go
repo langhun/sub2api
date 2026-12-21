@@ -194,6 +194,7 @@ SELECT EXISTS (
     SELECT 1 FROM user_affiliates WHERE aff_code = $1
     UNION ALL
     SELECT 1 FROM user_affiliate_codes WHERE code = $1
+)
 `, []any{code}, &exists); err != nil {
 				return err
 			}
