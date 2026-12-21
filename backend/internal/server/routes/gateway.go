@@ -53,13 +53,12 @@ func RegisterGatewayRoutes(
 	clientRequestID := middleware.ClientRequestID()
 	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
 	endpointNorm := handler.InboundEndpointMiddleware()
-	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver)
 	groupOpenAITextTarget := groupOpenAITextTargetMiddleware(compositeResolver)
 	var videoReadEnabled func(context.Context, *service.APIKey) bool
 	if h != nil && h.OpenAIGateway != nil {
 		videoReadEnabled = h.OpenAIGateway.IsVideoReadBridgeEnabledForAPIKey
 	}
-	compositeTarget = compositeTargetPlatformMiddleware(compositeResolver, videoReadEnabled)
+	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver, videoReadEnabled)
 	compositeGeminiTarget := compositeGeminiTargetPlatformMiddleware(compositeResolver)
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）

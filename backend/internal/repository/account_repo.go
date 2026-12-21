@@ -3376,16 +3376,6 @@ func isSchedulerNeutralExtraKey(key string) bool {
 	return false
 }
 
-func upstreamBillingProbeSnapshotClearRequested(extra map[string]any) bool {
-	value, ok := extra[service.UpstreamBillingProbeExtraKey]
-	return ok && value == nil
-}
-
-func ollamaCloudUsageSnapshotClearRequested(extra map[string]any) bool {
-	value, ok := extra[service.OllamaCloudUsageSnapshotExtraKey]
-	return ok && value == nil
-}
-
 func codexVideoReadBridgeClearRequested(extra map[string]any) bool {
 	value, ok := extra[service.CodexVideoReadBridgeExtraKey]
 	return ok && value == nil

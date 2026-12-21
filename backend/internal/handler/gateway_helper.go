@@ -15,7 +15,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 func recordGatewayStreamHeartbeat(c *gin.Context, written int) {
@@ -42,17 +41,6 @@ func (f gatewayStickyFailures) add(groupID *int64, accountID int64) {
 	key := derefGroupID(groupID)
 	if !slices.Contains(f[key], accountID) {
 		f[key] = append(f[key], accountID)
-	}
-}
-
-func (h *GatewayHandler) bindSuccessfulStickyAccount(ctx context.Context, groupID *int64, sessionHash string, accountID int64, failures []int64, log *zap.Logger) {
-	if sessionHash == "" {
-		return
-	}
-	bindCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, groupID, sessionHash, accountID, failures); err != nil {
-		log.Warn("gateway.bind_sticky_session_failed", zap.Int64("account_id", accountID), zap.Int("failed_over_account_count", len(failures)), zap.Error(err))
 	}
 }
 
