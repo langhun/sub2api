@@ -125,9 +125,9 @@ WHERE conrelid = 'public.usage_logs'::regclass
 	invalidKey := mustCreateApiKey(t, sharedClient, &service.APIKey{UserID: invalidUser.ID, Key: "sk-image-invalid-" + uuid.NewString(), Name: "image"})
 	invalidAccount := mustCreateAccount(t, sharedClient, &service.Account{Name: "image-invalid-" + uuid.NewString()})
 	_, err = integrationDB.ExecContext(t.Context(), `
-INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, image_count, image_size)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-`, invalidUser.ID, invalidKey.ID, invalidAccount.ID, uuid.NewString(), "gemini-nano-banana-3", 1, "16K")
+INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, billing_mode, image_count, image_size)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`, invalidUser.ID, invalidKey.ID, invalidAccount.ID, uuid.NewString(), "gemini-nano-banana-3", "image", 1, "16K")
 	require.ErrorContains(t, err, "usage_logs_image_billing_size_check")
 }
 
