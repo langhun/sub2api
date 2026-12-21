@@ -108,8 +108,17 @@ func TestUsageLogRepositoryCreate_8KImageSize(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, stored.ImageSize)
 	require.Equal(t, size, *stored.ImageSize)
+	require.Equal(t, 1, stored.ImageCount)
 
-	err = client.UsageLog.UpdateOneID(log.ID).SetImageSize("16K").Exec(t.Context())
+	_, err = client.UsageLog.Create().
+		SetUserID(user.ID).
+		SetAPIKeyID(key.ID).
+		SetAccountID(account.ID).
+		SetRequestID(uuid.NewString()).
+		SetModel("gemini-nano-banana-3").
+		SetImageCount(1).
+		SetImageSize("16K").
+		Save(t.Context())
 	require.ErrorContains(t, err, "usage_logs_image_billing_size_check")
 }
 
