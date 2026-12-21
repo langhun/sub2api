@@ -12,6 +12,7 @@ trap cleanup EXIT HUP INT TERM
 
 awk '
   /^GATEWAY_[A-Z0-9_]+=/ {
+    sub(/\r$/, "")
     separator = index($0, "=")
     print substr($0, 1, separator - 1) "\t" substr($0, separator + 1)
   }
@@ -32,6 +33,7 @@ do
       GATEWAY_MAX_CONNS_PER_HOST) value=1024 ;;
       GATEWAY_MAX_IDLE_CONNS) value=2560 ;;
       GATEWAY_MAX_IDLE_CONNS_PER_HOST) value=120 ;;
+      GATEWAY_OPENAI_RESPONSE_HEADER_TIMEOUT) value=600 ;;
     esac
 
     expected=$(printf '      - %s=${%s:-%s}' "$key" "$key" "$value")
