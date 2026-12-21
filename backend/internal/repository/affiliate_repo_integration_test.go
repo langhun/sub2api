@@ -305,9 +305,15 @@ func TestAffiliateRepository_AdminCustomCode_Conflict(t *testing.T) {
 
 	takenCode := fmt.Sprintf("HOT%09d", time.Now().UnixNano()%1_000_000_000)
 	require.NoError(t, repo.UpdateUserAffCode(txCtx, taker.ID, takenCode))
+	channelCode, err := repo.CreateAffiliateCode(txCtx, taker.ID, "渠道")
+	require.NoError(t, err)
+	require.ErrorIs(t, repo.UpdateUserAffCode(txCtx, requester.ID, channelCode.Code), service.ErrAffiliateCodeTaken)
+	owner, err := repo.GetAffiliateByCode(txCtx, channelCode.Code)
+	require.NoError(t, err)
+	require.Equal(t, taker.ID, owner.UserID)
 
 	// Now requester tries to grab the same code → conflict.
-	err := repo.UpdateUserAffCode(txCtx, requester.ID, takenCode)
+	err = repo.UpdateUserAffCode(txCtx, requester.ID, takenCode)
 	require.ErrorIs(t, err, service.ErrAffiliateCodeTaken)
 }
 

@@ -83,7 +83,19 @@ func (r *affiliateRepository) EnsureUserAffiliate(ctx context.Context, userID in
 		return nil, service.ErrUserNotFound
 	}
 	client := clientFromContext(ctx, r.client)
-	return ensureUserAffiliateWithClient(ctx, client, userID)
+	summary, err := queryAffiliateByUserID(ctx, client, userID)
+	if !errors.Is(err, service.ErrAffiliateProfileNotFound) {
+		return summary, err
+	}
+	err = r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		var createErr error
+		summary, createErr = ensureUserAffiliateWithClient(txCtx, txClient, userID)
+		return createErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return summary, nil
 }
 
 func (r *affiliateRepository) GetAffiliateByCode(ctx context.Context, code string) (*service.AffiliateSummary, error) {
@@ -169,11 +181,7 @@ func (r *affiliateRepository) CreateAffiliateCode(ctx context.Context, userID in
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
 			return err
 		}
-		if _, err := txClient.ExecContext(txCtx, "SELECT pg_advisory_xact_lock($1)", userID); err != nil {
-			return err
-		}
-		// Serialize code allocation globally to avoid collisions across code tables.
-		if _, err := txClient.ExecContext(txCtx, "SELECT pg_advisory_xact_lock($1)", int64(0)); err != nil {
+		if err := lockAffiliateCodeAllocation(txCtx, txClient); err != nil {
 			return err
 		}
 		var count int
@@ -188,14 +196,8 @@ func (r *affiliateRepository) CreateAffiliateCode(ctx context.Context, userID in
 			if err != nil {
 				return err
 			}
-			var exists bool
-			if err := scanAffiliateRow(txCtx, txClient, `
-SELECT EXISTS (
-    SELECT 1 FROM user_affiliates WHERE aff_code = $1
-    UNION ALL
-    SELECT 1 FROM user_affiliate_codes WHERE code = $1
-)
-`, []any{code}, &exists); err != nil {
+			exists, err := affiliateCodeExists(txCtx, txClient, code, 0)
+			if err != nil {
 				return err
 			}
 			if exists {
@@ -224,6 +226,24 @@ RETURNING id, label, code, created_at`, []any{userID, strings.TrimSpace(label), 
 		return nil, err
 	}
 	return result, nil
+}
+
+// All code writers use the same transaction lock because the two tables have
+// independent uniqueness constraints. This also serializes the per-user limit.
+func lockAffiliateCodeAllocation(ctx context.Context, client affiliateQueryExecer) error {
+	_, err := client.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", int64(0))
+	return err
+}
+
+func affiliateCodeExists(ctx context.Context, client affiliateQueryExecer, code string, allowedPrimaryUserID int64) (bool, error) {
+	var exists bool
+	err := scanAffiliateRow(ctx, client, `
+SELECT EXISTS (
+    SELECT 1 FROM user_affiliates WHERE aff_code = $1 AND user_id <> $2
+    UNION ALL
+    SELECT 1 FROM user_affiliate_codes WHERE code = $1
+)`, []any{code, allowedPrimaryUserID}, &exists)
+	return exists, err
 }
 
 func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
@@ -1045,11 +1065,25 @@ func ensureUserAffiliateWithClient(ctx context.Context, client affiliateQueryExe
 	if !errors.Is(err, service.ErrAffiliateProfileNotFound) {
 		return nil, err
 	}
+	if err := lockAffiliateCodeAllocation(ctx, client); err != nil {
+		return nil, err
+	}
+	summary, err = queryAffiliateByUserID(ctx, client, userID)
+	if !errors.Is(err, service.ErrAffiliateProfileNotFound) {
+		return summary, err
+	}
 
 	for i := 0; i < affiliateCodeMaxAttempts; i++ {
 		code, codeErr := generateAffiliateCode()
 		if codeErr != nil {
 			return nil, codeErr
+		}
+		exists, err := affiliateCodeExists(ctx, client, code, 0)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			continue
 		}
 		_, insertErr := client.ExecContext(ctx, `
 INSERT INTO user_affiliates (user_id, aff_code, created_at, updated_at)
@@ -1292,6 +1326,16 @@ func (r *affiliateRepository) UpdateUserAffCode(ctx context.Context, userID int6
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
 			return err
 		}
+		if err := lockAffiliateCodeAllocation(txCtx, txClient); err != nil {
+			return err
+		}
+		exists, err := affiliateCodeExists(txCtx, txClient, code, userID)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return service.ErrAffiliateCodeTaken
+		}
 		res, err := txClient.ExecContext(txCtx, `
 UPDATE user_affiliates
 SET aff_code = $1,
@@ -1322,10 +1366,20 @@ func (r *affiliateRepository) ResetUserAffCode(ctx context.Context, userID int64
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
 			return err
 		}
+		if err := lockAffiliateCodeAllocation(txCtx, txClient); err != nil {
+			return err
+		}
 		for i := 0; i < affiliateCodeMaxAttempts; i++ {
 			candidate, codeErr := generateAffiliateCode()
 			if codeErr != nil {
 				return codeErr
+			}
+			exists, err := affiliateCodeExists(txCtx, txClient, candidate, 0)
+			if err != nil {
+				return err
+			}
+			if exists {
+				continue
 			}
 			res, err := txClient.ExecContext(txCtx, `
 UPDATE user_affiliates
