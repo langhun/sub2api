@@ -85,7 +85,7 @@ func (r *opsRepository) ListRequestDetails(ctx context.Context, filter *service.
 	}
 
 	cte := `
-WITH combined AS (
+WITH successful AS (
   SELECT
     'success'::TEXT AS kind,
     ul.created_at AS created_at,
@@ -108,9 +108,7 @@ WITH combined AS (
   LEFT JOIN groups g ON g.id = ul.group_id
   LEFT JOIN accounts a ON a.id = ul.account_id
   WHERE ul.created_at >= $1 AND ul.created_at < $2
-
-  UNION ALL
-
+), failed AS (
   SELECT
     'error'::TEXT AS kind,
     o.created_at AS created_at,
@@ -133,11 +131,14 @@ WITH combined AS (
   LEFT JOIN groups g ON g.id = o.group_id
   LEFT JOIN accounts a ON a.id = o.account_id
   WHERE o.created_at >= $1 AND o.created_at < $2
-    AND COALESCE(o.status_code, 0) >= 400
-)
-`
+    AND o.status_code >= 400
+)`
 
-	countQuery := fmt.Sprintf(`%s SELECT COUNT(1) FROM combined %s`, cte, where)
+	// Count each source directly so PostgreSQL can avoid fetching rows solely for the union's projection.
+	countQuery := fmt.Sprintf(`%s
+SELECT (SELECT COUNT(*) FROM successful %s)
+     + (SELECT COUNT(*) FROM failed %s)
+`, cte, where, where)
 	var total int64
 	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		if err == sql.ErrNoRows {
@@ -162,7 +163,11 @@ WITH combined AS (
 	}
 
 	listQuery := fmt.Sprintf(`
-%s
+%s, combined AS (
+  SELECT * FROM successful
+  UNION ALL
+  SELECT * FROM failed
+)
 SELECT
   kind,
   created_at,

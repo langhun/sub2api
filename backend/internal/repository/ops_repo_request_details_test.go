@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"regexp"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestOpsRepositoryListRequestDetails_LatencySort(t *testing.T) {
 				PageSize:  10,
 			}
 
-			mock.ExpectQuery(`SELECT COUNT\(1\) FROM combined`).
+			mock.ExpectQuery(`SELECT \(SELECT COUNT\(\*\) FROM successful\s*\) \+ \(SELECT COUNT\(\*\) FROM failed\s*\)`).
 				WithArgs(start, end).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(13))
 			rows := sqlmock.NewRows([]string{
@@ -60,4 +61,33 @@ func TestOpsRepositoryListRequestDetails_LatencySort(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func TestOpsRepositoryListRequestDetails_FiltersBothCountsAndPage(t *testing.T) {
+	db, mock := newSQLMock(t)
+	repo := &opsRepository{db: db}
+	start := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	minDuration := 1000
+	filter := &service.OpsRequestDetailFilter{
+		StartTime:     &start,
+		EndTime:       &end,
+		Kind:          "error",
+		Platform:      "OpenAI",
+		MinDurationMs: &minDuration,
+	}
+	where := `WHERE kind = $3 AND platform = $4 AND duration_ms >= $5`
+	count := `SELECT (SELECT COUNT(*) FROM successful ` + where + `) + (SELECT COUNT(*) FROM failed ` + where + `)`
+	mock.ExpectQuery(regexp.QuoteMeta(count)).
+		WithArgs(start, end, "error", "openai", minDuration).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(regexp.QuoteMeta(`FROM combined `+where+` ORDER BY created_at DESC LIMIT $6 OFFSET $7`)).
+		WithArgs(start, end, "error", "openai", minDuration, 50, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"kind"}))
+
+	items, total, err := repo.ListRequestDetails(context.Background(), filter)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	require.Zero(t, total)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
