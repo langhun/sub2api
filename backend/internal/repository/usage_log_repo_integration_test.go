@@ -110,15 +110,24 @@ func TestUsageLogRepositoryCreate_8KImageSize(t *testing.T) {
 	require.Equal(t, size, *stored.ImageSize)
 	require.Equal(t, 1, stored.ImageCount)
 
-	_, err = client.UsageLog.Create().
-		SetUserID(user.ID).
-		SetAPIKeyID(key.ID).
-		SetAccountID(account.ID).
-		SetRequestID(uuid.NewString()).
-		SetModel("gemini-nano-banana-3").
-		SetImageCount(1).
-		SetImageSize("16K").
-		Save(t.Context())
+	var definition string
+	err = integrationDB.QueryRowContext(t.Context(), `
+SELECT pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE conrelid = 'public.usage_logs'::regclass
+  AND conname = 'usage_logs_image_billing_size_check'
+`).Scan(&definition)
+	require.NoError(t, err)
+	require.Contains(t, definition, "'8K'")
+
+	sharedClient := testEntClient(t)
+	invalidUser := mustCreateUser(t, sharedClient, &service.User{Email: "image-billing-invalid-" + uuid.NewString() + "@test.com"})
+	invalidKey := mustCreateApiKey(t, sharedClient, &service.APIKey{UserID: invalidUser.ID, Key: "sk-image-invalid-" + uuid.NewString(), Name: "image"})
+	invalidAccount := mustCreateAccount(t, sharedClient, &service.Account{Name: "image-invalid-" + uuid.NewString()})
+	_, err = integrationDB.ExecContext(t.Context(), `
+INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, image_count, image_size)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`, invalidUser.ID, invalidKey.ID, invalidAccount.ID, uuid.NewString(), "gemini-nano-banana-3", 1, "16K")
 	require.ErrorContains(t, err, "usage_logs_image_billing_size_check")
 }
 
