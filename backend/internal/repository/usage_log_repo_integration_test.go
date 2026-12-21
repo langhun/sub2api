@@ -87,6 +87,43 @@ func (s *UsageLogRepoSuite) TestCreate() {
 	s.Require().NotZero(log.ID)
 }
 
+func TestUsageLogRepositoryCreate_8KImageSize(t *testing.T) {
+	for _, tc := range []struct {
+		size      string
+		wantError bool
+	}{
+		{size: "8K"},
+		{size: "16K", wantError: true},
+	} {
+		t.Run(tc.size, func(t *testing.T) {
+			tx := testEntTx(t)
+			client := tx.Client()
+			repo := newUsageLogRepositoryWithSQL(client, tx)
+			user := mustCreateUser(t, client, &service.User{Email: "image-billing-" + tc.size + "@test.com"})
+			key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-image-" + tc.size, Name: "image"})
+			account := mustCreateAccount(t, client, &service.Account{Name: "image-" + tc.size})
+			size := tc.size
+			log := &service.UsageLog{
+				UserID: user.ID, APIKeyID: key.ID, AccountID: account.ID,
+				RequestID: uuid.NewString(), Model: "gemini-nano-banana-3",
+				ImageCount: 1, ImageSize: &size,
+			}
+			inserted, err := repo.Create(t.Context(), log)
+			if tc.wantError {
+				require.ErrorContains(t, err, "usage_logs_image_billing_size_check")
+				require.False(t, inserted)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, inserted)
+			stored, err := client.UsageLog.Get(t.Context(), log.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.ImageSize)
+			require.Equal(t, size, *stored.ImageSize)
+		})
+	}
+}
+
 func TestUsageLogRepositoryCreate_BatchPathConcurrent(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)
