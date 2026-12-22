@@ -5,17 +5,19 @@
 
 ## 2. 填入自定义来源
 
-打开 SillyTavern 的 **API Connections**，把 **API** 设为 **Chat Completion**，再把 **Chat Completion Source** 设为 **Custom (OpenAI-compatible)**。
+在 SillyTavern 1.20.1 打开顶部插头图标 **API 连接**。将 **API** 设为 **聊天补全**，再将 **聊天补全来源** 设为 **自定义（兼容 OpenAI）**。
 
 | 界面字段 | 填写内容 |
 | --- | --- |
-| Custom Endpoint (Base URL) | `https://api.daigua.icu/v1`。用分组专项地址时看站内 **使用密钥**。 |
-| Custom API Key | 刚给 SillyTavern 创建的呆瓜 Key。 |
-| Enter a Model ID 或 Available Models | 粘贴实际模型 ID，或从成功读取的列表选同一个模型。 |
+| 自定义端点（基础 URL） | `https://api.daigua.icu/v1`。用分组专项地址时看站内 **使用密钥**。 |
+| 自定义 API 密钥 | 刚给 SillyTavern 创建的呆瓜 Key。 |
+| 输入模型名或可用模型 | 粘贴实际模型 ID，或从成功读取的列表选同一个模型。 |
+
+![SillyTavern 的自定义聊天补全来源、地址、模型及连接状态](asset:verified-clients/sillytavern.png "SillyTavern 1.20.1 · 实际运行界面（本地测试）")
 
 ## 3. 确认连接
 
-点击 **Connect**，再点 **Test Message**（有这个按钮的版本），或打开新聊天发送「只回复 OK」。能看到聊天回复，再去本站 [使用记录](/usage) 按时间和模型核实。先验证纯文本，再逐项开启角色卡、工具或流式。
+点击 **连接**，再点 **发送测试消息**。能收到回复后，也可以新建聊天发送「只回复 OK」。能看到聊天回复，再去本站 [使用记录](/usage) 按时间和模型核实。先验证纯文本，再逐项开启角色卡、工具或流式。
 
 ## 常见问题
 

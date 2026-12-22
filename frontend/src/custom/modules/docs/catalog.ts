@@ -161,14 +161,18 @@ const entries: Omit<DocsEntry, 'body'>[] = [
     summary: { zh: '配置 Anthropic SDK 和 Claude Code 网关。', en: 'Configure the Anthropic SDK and Claude Code gateway.' },
     updatedAt: verifiedAt, clientVersion: 'Anthropic Python SDK · Claude Code',
     sources: [official('Anthropic SDKs', 'https://platform.claude.com/docs/en/api/client-sdks'), official('Anthropic Claude Code LLM gateway', 'https://code.claude.com/docs/en/llm-gateway', verifiedAt), official('Anthropic Claude Code authentication', 'https://code.claude.com/docs/en/authentication', verifiedAt), repositorySource],
-    screenshots: [],
+    screenshots: [
+      screenshot('sdk-anthropic', 'verified-clients/claude-code.png', 'Claude Code', '2.1.354', 'Claude Code 通过本地呆瓜 Messages 接口收到回复', 'Claude Code receives a reply through the local DaiGua Messages endpoint'),
+    ],
     related: ['install-guide', 'messages', 'grok-cli'],
   },
   {
     slug: 'sdk-gemini', category: 'sdk', audience: 'user', order: 110,
     title: { zh: 'Gemini SDK 与 CLI', en: 'Gemini SDK and CLI' },
     summary: { zh: '配置 Google GenAI SDK 和兼容端点。', en: 'Configure the Google GenAI SDK and compatible endpoints.' },
-    updatedAt: verifiedAt, clientVersion: 'Google Gen AI SDK · Gemini CLI', sources: [official('Gemini API', 'https://ai.google.dev/api/generate-content'), github('Google Gen AI Python SDK', 'https://github.com/googleapis/python-genai')], screenshots: [],
+    updatedAt: verifiedAt, clientVersion: 'Google Gen AI SDK · Gemini CLI', sources: [official('Gemini API', 'https://ai.google.dev/api/generate-content'), github('Google Gen AI Python SDK', 'https://github.com/googleapis/python-genai')], screenshots: [
+      screenshot('sdk-gemini', 'verified-clients/gemini-cli.png', 'Gemini CLI', '0.74.1', 'Gemini CLI 使用自定义根地址并收到回复', 'Gemini CLI uses a custom base URL and receives a reply'),
+    ],
     related: ['install-guide', 'authentication', 'models'],
   },
   {
@@ -177,7 +181,10 @@ const entries: Omit<DocsEntry, 'body'>[] = [
     summary: { zh: '把本站作为 New API 的 OpenAI 兼容上游。', en: 'Use this site as an OpenAI-compatible upstream in New API.' },
     updatedAt: verifiedAt, clientVersion: 'New API v1.0.0-rc.53 · OpenAI channel',
     sources: [official('New API documentation', 'https://docs.newapi.pro/en', verifiedAt), github('New API v1.0.0-rc.53 model settings', 'https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/setting/model_setting/global.go', verifiedAt), repositorySource],
-    screenshots: [],
+    screenshots: [
+      screenshot('new-api', 'verified-clients/newapi-channel.png', 'New API', 'v1.0.0-rc.53', 'New API 的 OpenAI 渠道配置和从上游读取的模型', 'New API OpenAI channel configuration and fetched upstream models (Chinese UI)'),
+      screenshot('new-api', 'verified-clients/newapi-policy.png', 'New API', 'v1.0.0-rc.53', 'New API 全局模型配置中的单渠道 Responses 转换策略', 'Channel-specific Responses conversion policy in New API (Chinese UI)'),
+    ],
     related: ['authentication', 'chat-completions', 'grok'],
   },
   {
@@ -225,16 +232,24 @@ const entries: Omit<DocsEntry, 'body'>[] = [
       official('ZCode model configuration', 'https://zcode.z.ai/cn/docs/configuration', verifiedAt),
       repositorySource,
     ],
-    screenshots: [],
+    screenshots: [
+      screenshot('grok-cli', 'verified-clients/grok-build.png', 'Grok Build CLI', '1.0.116', 'Grok Build CLI 的 Responses 配置和本地测试结果', 'Grok Build CLI Responses configuration and local test result'),
+      screenshot('grok-cli', 'verified-clients/codex.png', 'Codex CLI', '0.179.0', 'Codex CLI 载入呆瓜 Responses 供应商后的终端输出', 'Codex CLI terminal showing the DaiGua Responses provider'),
+      screenshot('grok-cli', 'verified-clients/opencode.png', 'OpenCode', '1.19.6', 'OpenCode 从本地呆瓜读取模型并收到回复', 'OpenCode lists a model and receives a reply from local DaiGua'),
+      screenshot('grok-cli', 'verified-clients/openclaw.png', 'OpenClaw', '2026.12.17', 'OpenClaw 检查自定义供应商，探测返回 ok', 'OpenClaw probes the custom provider and reports ok'),
+      screenshot('grok-cli', 'verified-clients/hermes.png', 'Hermes Agent', 'v1.0.8 release source', 'Hermes Agent 使用自定义供应商收到本地 Chat 回复', 'Hermes Agent receives a local Chat reply using a custom provider'),
+    ],
     related: ['grok', 'sdk-openai', 'troubleshooting'],
   },
   {
     slug: 'sillytavern', category: 'clients', audience: 'user', order: 170,
     title: { zh: 'SillyTavern 接入', en: 'SillyTavern integration' },
     summary: { zh: '通过 Custom OpenAI-compatible 连接酒馆。', en: 'Connect through Custom OpenAI-compatible.' },
-    updatedAt: verifiedAt, clientVersion: 'SillyTavern · Chat Completion',
+    updatedAt: verifiedAt, clientVersion: 'SillyTavern 1.20.1 · Chat Completion',
     sources: [official('SillyTavern OpenAI-compatible guide', 'https://docs.sillytavern.app/usage/api-connections/openai/', verifiedAt), github('SillyTavern repository', 'https://github.com/SillyTavern/SillyTavern'), repositorySource],
-    screenshots: [],
+    screenshots: [
+      screenshot('sillytavern', 'verified-clients/sillytavern.png', 'SillyTavern', '1.20.1', 'SillyTavern 的自定义聊天补全来源、地址、模型及连接状态', 'SillyTavern custom Chat Completion source, URL, model, and connection state (Chinese UI)'),
+    ],
     related: ['tavernai', 'chat-completions', 'troubleshooting'],
   },
   {
@@ -249,8 +264,10 @@ const entries: Omit<DocsEntry, 'body'>[] = [
     slug: 'tavernai', category: 'clients', audience: 'user', order: 180,
     title: { zh: '酒馆 AI / TavernAI 兼容接入', en: 'TavernAI-compatible clients' },
     summary: { zh: '用字段对照表适配不同酒馆客户端。', en: 'Use a field map for different TavernAI-compatible clients.' },
-    updatedAt: verifiedAt, clientVersion: 'TavernAI · OpenAI-compatible', sources: [github('TavernAI repository', 'https://github.com/TavernAI/TavernAI'), official('SillyTavern API connections', 'https://docs.sillytavern.app/usage/api-connections/', verifiedAt), repositorySource],
-    screenshots: [],
+    updatedAt: verifiedAt, clientVersion: 'TavernAI 2 v2.5.3 · OpenAI-compatible', sources: [github('TavernAI 2 v2.5.3', 'https://github.com/TavernAI/TavernAI/releases/tag/v2.5.3', verifiedAt), official('SillyTavern API connections', 'https://docs.sillytavern.app/usage/api-connections/', verifiedAt), repositorySource],
+    screenshots: [
+      screenshot('tavernai', 'verified-clients/tavernai.png', 'TavernAI 2', '2.5.3', 'TavernAI 2 自定义供应商和连接检查成功状态', 'TavernAI 2 custom provider with Connection established'),
+    ],
     related: ['sillytavern', 'authentication', 'troubleshooting'],
   },
   {

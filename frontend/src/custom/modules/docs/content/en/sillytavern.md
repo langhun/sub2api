@@ -5,13 +5,15 @@ Use the [official SillyTavern guide](https://docs.sillytavern.app/usage/api-conn
 
 ## 2. Choose the custom source
 
-Open **API Connections**, choose **Chat Completion** as the API, then choose **Custom (OpenAI-compatible)** for **Chat Completion Source**.
+In SillyTavern 1.20.1, click the plug icon to open **API Connections**. Choose **Chat Completion** as the API and **Custom (OpenAI-compatible)** for **Chat Completion Source**.
 
 | Field | Value |
 | --- | --- |
 | Custom Endpoint (Base URL) | `https://api.daigua.icu/v1`, or the group-specific URL in **Use API Key**. |
 | Custom API Key | The dedicated DaiGua key you created. |
 | Enter a Model ID or Available Models | Enter the exact model ID or choose it from the loaded list. |
+
+![SillyTavern custom Chat Completion source, URL, model, and connection state (Chinese UI)](asset:verified-clients/sillytavern.png "SillyTavern 1.20.1 in the local test environment")
 
 ## 3. Verify the connection
 

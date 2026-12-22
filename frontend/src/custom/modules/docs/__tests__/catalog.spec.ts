@@ -45,6 +45,21 @@ describe('documentation catalog', () => {
     expect(resolveDocsAsset('grok/grok-cli-config.png')).toBe('')
   })
 
+
+  it('keeps a versioned local capture for each of the ten tested clients', () => {
+    const captures = docsCatalog.flatMap((article) => article.screenshots)
+      .filter((screenshot) => screenshot.asset.startsWith('verified-clients/'))
+    expect(new Set(captures.map((screenshot) => screenshot.client))).toEqual(new Set([
+      'Grok Build CLI', 'Codex CLI', 'Claude Code', 'OpenCode', 'OpenClaw',
+      'Hermes Agent', 'Gemini CLI', 'SillyTavern', 'TavernAI 2', 'New API',
+    ]))
+    for (const screenshot of captures) {
+      expect(screenshot.capture).toBe('real-client')
+      expect(screenshot.version).toBeTruthy()
+      expect(resolveDocsAsset(screenshot.asset)).toBeTruthy()
+    }
+  })
+
   it('keeps official links for client setup in both languages', () => {
     const article = docsCatalog.find((entry) => entry.slug === 'grok-cli')!
     for (const body of Object.values(article.body)) {

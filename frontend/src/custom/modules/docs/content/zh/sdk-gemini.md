@@ -29,7 +29,11 @@ print(response.text)
 
 ## 想用 Gemini CLI
 
-先跑通上面的测试，再看 [Gemini CLI 官方配置](https://github.com/google-gemini/gemini-cli)。记录 `gemini --version`，确认该版本支持 Gemini API Key 登录和自定义 Gemini API 地址。若当前版本只提供官方登录流程，使用上方已验证的 SDK 方式。
+Gemini CLI 0.74.1 已用本地呆瓜验证。运行 `gemini --version` 确认版本，选择 **Gemini API Key** 方式，在启动客户端的终端设置 `GEMINI_API_KEY` 为呆瓜密钥，`GOOGLE_GEMINI_BASE_URL` 为 `https://api.daigua.icu`。地址填站点根地址，由客户端拼接 `/v1beta`。
+
+在自己创建的测试文件夹中运行 `gemini -m REPLACE_WITH_MODEL_ID -p "Reply only OK"`。若客户端要求信任工作区，仅确认自己创建并了解内容的目录。模型 ID 以该 Key 的原生模型列表为准。[Gemini CLI 官方配置](https://geminicli.com/docs/reference/configuration/)
+
+![Gemini CLI 使用自定义根地址并收到回复](asset:verified-clients/gemini-cli.png "Gemini CLI 0.74.1 · 实际运行界面（本地测试）")
 
 <!-- reference -->
 ## REST 对照

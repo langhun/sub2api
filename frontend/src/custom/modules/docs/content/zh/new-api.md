@@ -1,7 +1,7 @@
 <!-- beginner -->
 ## 1. 准备专用 Key 和渠道信息
 
-本文面向已有 New API 管理权限的人。先在呆瓜 [创建专用 Key](/docs/api-keys) 并 [查模型](/docs/models)，确认分组支持你要转发的协议。再打开 New API 的 **渠道管理**，新增一个 **OpenAI** 渠道。
+本文面向已有 New API 管理权限的人。先在呆瓜 [创建专用 Key](/docs/api-keys) 并 [查模型](/docs/models)，确认分组支持你要转发的协议。在 New API v1.0.0-rc.53 打开左侧 **渠道 → 创建渠道 → OpenAI**。
 
 | New API 渠道字段 | 填写内容 |
 | --- | --- |
@@ -9,7 +9,9 @@
 | API Key | 呆瓜分组专用的 Key。 |
 | 模型 | 使用这把 Key 实际可见的模型 ID。 |
 
-保存后记下数字渠道 ID。New API 的下游调用使用它自己签发的令牌。渠道 Key 留在管理员后台。
+点击 **从上游获取**，勾选要发布的模型，再点击 **创建渠道**。回到渠道列表记下数字渠道 ID。New API 的下游调用使用它自己签发的令牌。渠道 Key 留在管理员后台。
+
+![New API 的 OpenAI 渠道配置和从上游读取的模型](asset:verified-clients/newapi-channel.png "New API v1.0.0-rc.53 · 实际运行界面（本地测试）")
 
 ## 2. 按实际协议分别验证
 
@@ -17,7 +19,9 @@
 
 ## 3. 只有需要时才做协议转换
 
-如果下游只会发 `/v1/chat/completions`，而渠道目标要求 `/v1/responses`，查看当前 New API 版本的 **模型设置 → 全局模型配置** 是否具备 Chat Completions 转 Responses。具备时，关闭该渠道和全局的请求体透传，仅对刚才验证的渠道 ID 及确切模型启用转换。支持哪些字段以该版本 [官方文档](https://docs.newapi.pro/en) 与后台显示为准。
+如果下游只会发 `/v1/chat/completions`，而渠道目标要求 `/v1/responses`，查看当前 New API 版本的 **系统设置 → 模型 → 全局模型配置** 是否具备 Chat Completions 转 Responses。具备时，关闭该渠道和全局的请求体透传，仅对刚才验证的渠道 ID 及确切模型启用转换。支持哪些字段以该版本 [官方文档](https://docs.newapi.pro/en) 与后台显示为准。
+
+![全局模型配置中的单渠道转换策略 JSON](asset:verified-clients/newapi-policy.png "New API v1.0.0-rc.53 · 本地实测的转换策略设置")
 
 成功标志是下游依然得到 Chat 格式回复，呆瓜的入站记录显示 `/v1/responses`。只看到渠道测试通过时，再发送一次真实的下游短请求核对。
 

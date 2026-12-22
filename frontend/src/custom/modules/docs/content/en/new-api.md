@@ -1,7 +1,7 @@
 <!-- beginner -->
 ## 1. Prepare a dedicated key and channel
 
-This guide assumes you administer New API. [Create a dedicated DaiGua key](/docs/api-keys), [list models](/docs/models), and check protocol support for the group. In New API **Channel Management**, add an **OpenAI** channel.
+This guide assumes you administer New API. [Create a dedicated DaiGua key](/docs/api-keys), [list models](/docs/models), and check protocol support for the group. In New API v1.0.0-rc.53, open **Channels → Create Channel → OpenAI**.
 
 | Channel field | Value |
 | --- | --- |
@@ -9,7 +9,9 @@ This guide assumes you administer New API. [Create a dedicated DaiGua key](/docs
 | API Key | The dedicated DaiGua key. |
 | Models | Model IDs visible to that key. |
 
-Save and record the channel ID. Downstream clients use a token issued by New API. Keep the DaiGua key in the channel configuration.
+Choose **Fetch from upstream**, select the model to publish, and save the channel. Record its numeric ID from the channel list. Downstream clients use a token issued by New API. Keep the DaiGua key in the channel configuration.
+
+![New API OpenAI channel configuration and fetched upstream models (Chinese UI)](asset:verified-clients/newapi-channel.png "New API v1.0.0-rc.53 in the local test environment")
 
 ## 2. Test both connections
 
@@ -17,7 +19,9 @@ Send a short [Chat](/docs/chat-completions) or [Responses](/docs/sdk-openai) req
 
 ## 3. Convert protocols only when needed
 
-If the downstream can only send `/v1/chat/completions` and the target requires `/v1/responses`, check whether your New API version provides Chat Completions to Responses under its model settings. If supported, turn off request body passthrough for the channel and globally. Enable conversion for the tested channel and exact model only. Check the [official documentation](https://docs.newapi.pro/en) and your version's configuration fields.
+If the downstream can only send `/v1/chat/completions` and the target requires `/v1/responses`, check whether your New API version provides Chat Completions to Responses under **System Settings → Models → Global Model Configuration**. If supported, turn off request body passthrough for the channel and globally. Enable conversion for the tested channel and exact model only. Check the [official documentation](https://docs.newapi.pro/en) and your version's configuration fields.
+
+![Channel-specific conversion policy in Global Model Configuration](asset:verified-clients/newapi-policy.png "New API v1.0.0-rc.53 conversion settings in the local test instance")
 
 A successful downstream test returns Chat format while the DaiGua inbound request is logged as `/v1/responses`. Test through a real downstream request after saving the channel.
 

@@ -30,6 +30,8 @@ Check for assistant text. If it fails, use the [raw Messages example](/docs/mess
 2. In [API Keys](/keys), open **Use API Key** and choose Claude Code and your operating system. Use the shown `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, and model. The usual site root is `https://api.daigua.icu`.
 3. In the same terminal test with `claude --model REPLACE_WITH_MODEL_ID -p "Reply only OK"`. Replace the model ID and check for authentication conflicts reported by the client.
 
+![Claude Code receives a reply through the local DaiGua Messages endpoint](asset:verified-clients/claude-code.png "Claude Code 2.1.354 in the local test environment")
+
 <!-- reference -->
 ## Two authentication methods
 

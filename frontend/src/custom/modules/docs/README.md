@@ -29,7 +29,24 @@
 | 常见问题排查 | 最小复现、订单与请求入口、诊断信息 |
 | 密钥安全 | 按客户端分配、泄露处理和截图脱敏 |
 
-旧版的 13 张本地参考布局已移除。三张站内图由呆瓜 0.2.30 的真实界面截图，使用隔离测试实例和普通测试用户，仅截取操作区域。WorkBuddy 和 ZCode 有官方实拍页面，教程直接定位到相应章节。其余第三方客户端保留官方指南或仓库链接。Grok Build、Codex、Claude Code、OpenCode、OpenClaw、Hermes Agent、SillyTavern、TavernAI、New API 和 Gemini CLI 缺少已核实版本且可复用的配图。未执行需要真实计费 Key 或下游账号的线上成功调用。
+旧版的 13 张参考布局已移除。保留呆瓜 0.2.30 的三张真实站内图。WorkBuddy 和 ZCode 继续链接官方实拍。其余 10 款第三方软件新增 11 张实际运行截图，New API 有渠道和转换策略两张。英文教程沿用同一批实拍，并注明是本地测试。
+
+## 第三方客户端实测
+
+所有调用经隔离的呆瓜 0.2.30 测试实例发往本地 SmolLM2。截图里的模型 ID 是本地路由别名。Gemini 和 Grok Build 使用本地协议适配，`127.0.0.1` 是测试地址，读者接入时应填教程中的站点地址。本轮没有使用生产密钥或购买上游额度。
+
+| 客户端 | 实拍版本 | 核对内容 |
+| --- | --- | --- |
+| Grok Build CLI | 1.0.116 | 加载自定义 Responses 配置，并向本地呆瓜发送测试请求 |
+| Codex CLI | 0.179.0 | 自定义 Responses Provider 并收到短文本回复 |
+| Claude Code | 2.1.354 | Anthropic 网关变量生效，通过 Messages 收到短文本回复 |
+| OpenCode | 1.19.6 | 自定义供应商、模型列表和 Chat 回复 |
+| OpenClaw | 2026.12.17 | 加载自定义模型，供应商探测返回 ok |
+| Hermes Agent | v1.0.8 发布源码，Python 包版本 1.0.6 | Python 3.14 环境中加载自定义模型，收到 Chat 回复 |
+| Gemini CLI | 0.74.1 | Gemini API Key 登录方式、自定义地址和原生 Gemini 请求回复 |
+| SillyTavern | 1.20.1 | 自定义 Chat Completion 来源，实际测试消息成功 |
+| TavernAI 2 | 2.5.3 | 自定义 OpenAI 来源，关闭跳过检查后连接成功 |
+| New API | v1.0.0-rc.53 | 拉取上游模型并创建渠道，保存单渠道的转换策略 |
 
 2026-12-22 从本机核对了 27 个去重后的站外地址。11 个打开了预期的官方页面。OpenAI 的 3 个地址返回 403，Anthropic API 的 2 个地址跳到了地区限制页，xAI、Google、GitHub 和 Codex 配置页有 11 个地址未能从本机连通。文章保留官方来源，未能打开的页面不显示当日核验日期。通过 GitHub 官方内容接口另外核实了 New API v1.0.0-rc.53 的协议转换策略字段。
 

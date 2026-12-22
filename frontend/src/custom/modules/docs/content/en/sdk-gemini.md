@@ -29,7 +29,11 @@ The terminal should print a reply. For 404, confirm the site root in `base_url` 
 
 ## If you want to use Gemini CLI
 
-Start by running the SDK test. Then check [Gemini CLI's official configuration](https://github.com/google-gemini/gemini-cli) and your `gemini --version`. Confirm your version supports Gemini API key authentication and a custom Gemini API address. If the installed version offers only official sign-in, use the verified SDK configuration above.
+Gemini CLI 0.74.1 was verified against a local DaiGua instance. Run `gemini --version` and select **Gemini API Key** authentication. In the terminal that launches Gemini CLI, set `GEMINI_API_KEY` to your DaiGua key and `GOOGLE_GEMINI_BASE_URL` to `https://api.daigua.icu`. The client appends `/v1beta` to the site root.
+
+From a test folder you created, run `gemini -m REPLACE_WITH_MODEL_ID -p "Reply only OK"`. If prompted for workspace trust, confirm only a directory you created and whose contents you know. Use a model ID from your key’s native model list. [Official Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/)
+
+![Gemini CLI uses a custom base URL and receives a reply](asset:verified-clients/gemini-cli.png "Gemini CLI 0.74.1 in the local test environment")
 
 <!-- reference -->
 ## REST equivalent

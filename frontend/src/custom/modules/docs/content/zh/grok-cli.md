@@ -10,11 +10,15 @@
 | OpenCode、OpenClaw、Hermes Agent、WorkBuddy | 支持时选择 OpenAI Chat Completions | `https://api.daigua.icu/v1` |
 | ZCode | 在自定义供应商中选与分组匹配的 API 格式 | Chat/Responses 用 `https://api.daigua.icu/v1`，Messages 用站点根地址 |
 
+下方实拍中的回环地址和模型是本地测试用值。实际接入时请使用上表中的站点地址，以及你的 Key 能查到的模型 ID。
+
 ## 2. 按你正在用的客户端配置
 
 ### Grok Build CLI
 
 在 [API 密钥](/keys) 的 **使用密钥** 中选 Grok CLI 和对应系统。备份并合并 `~/.grok/config.toml`，尽量用环境变量 `XAI_API_KEY`。检查生成配置的 `[endpoints]`、`[auth]` 和 `[model."…"]`，特别是 `api_backend = "responses"` 和实际模型 ID。运行 `grok --version` 和 `grok inspect` 检查配置，再用 [xAI 官方设置](https://docs.x.ai/build/settings) 对照本机版本的字段。
+
+![Grok Build CLI 的 Responses 配置和本地测试结果](asset:verified-clients/grok-build.png "Grok Build CLI 1.0.116 · 实际运行界面（本地测试）")
 
 ### Codex CLI
 
@@ -33,6 +37,8 @@ wire_api = "responses"
 ```
 
 运行 `codex exec "Reply only OK"`。更多配置见 [Codex 官方参考](https://developers.openai.com/codex/config-reference)。
+
+![Codex CLI 载入呆瓜 Responses 供应商后的终端输出](asset:verified-clients/codex.png "Codex CLI 0.179.0 · 实际运行界面（本地测试）")
 
 ### Claude Code
 
@@ -60,10 +66,16 @@ wire_api = "responses"
 }
 ```
 
+![OpenCode 从本地呆瓜读取模型并收到回复](asset:verified-clients/opencode.png "OpenCode 1.19.6 · 实际运行界面（本地测试）")
+
 ### OpenClaw 和 Hermes Agent
 
-- **OpenClaw**。在配置的 `models.providers` 添加自定义供应商。填 `baseUrl`、`apiKey`、`api: "openai-completions"`，并把模型真实 ID 登记到该供应商的 `models`。在界面选该模型再发消息。版本有差异时看 [官方 Model Providers](https://docs.openclaw.ai/concepts/model-providers)。
+- **OpenClaw**。在配置的 `models.providers` 添加自定义供应商。填 `baseUrl`、`apiKey`、`api: "openai-completions"`，并把模型真实 ID 登记到该供应商的 `models`。选定模型后，可用 `openclaw models status --probe --probe-provider daigua` 检查这个供应商能否访问，再发短消息。版本有差异时看 [官方 Model Providers](https://docs.openclaw.ai/concepts/model-providers)。
+![OpenClaw 检查自定义供应商，探测返回 ok](asset:verified-clients/openclaw.png "OpenClaw 2026.12.17 · 实际运行界面（本地测试）")
+
 - **Hermes Agent**。运行 `hermes model`，进入自定义供应商流程，按提示填 Base URL、API Key 和模型 ID。选择 OpenAI 兼容的 Chat 请求模式，再启动客户端测试。参考 [官方供应商配置](https://hermesagent.com/docs/zh-Hans/integrations/providers)。
+
+![Hermes Agent 配置自定义供应商和模型的实际终端](asset:verified-clients/hermes.png "Hermes Agent v1.0.8 source · 实际运行界面（本地测试）")
 
 ### WorkBuddy 和 ZCode
 

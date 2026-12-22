@@ -1,24 +1,30 @@
 <!-- beginner -->
-## 1. 确认软件名称和版本
+## 1. 确认你打开的是 TavernAI 2
 
-TavernAI 与 [SillyTavern](/docs/sillytavern) 是不同项目。先到软件的 **About / 关于**、安装目录或下载页确认项目和版本，再用 [TavernAI 官方仓库](https://github.com/TavernAI/TavernAI) 核对该版是否同时支持自定义 OpenAI 兼容地址、API Key 和模型。若找不到自定义地址，使用 [SillyTavern 的自定义连接](/docs/sillytavern) 或其他明确支持的客户端。
+本文用 Windows 便携版 TavernAI 2 v2.5.3 实测。[官方发布页](https://github.com/TavernAI/TavernAI/releases/tag/v2.5.3) 提供对应安装包。如果你用的是 [SillyTavern](/docs/sillytavern)，请打开它自己的教程。
 
-## 2. 按字段含义连接
+先 [创建一把支持 Chat Completions 的呆瓜 API 密钥](/docs/api-keys)，并 [查询可用模型 ID](/docs/models)。
 
-[创建 Chat 分组的 Key](/docs/api-keys)，并 [获取模型 ID](/docs/models)。在软件的 API 或连接设置中，按下面对照表填字段。
+## 2. 在 AI Provider 菜单填写连接
 
-| 看到的字段 | 填写什么 |
+点击侧栏底部的 **AI Provider**，打开 **AI Provider Connection**。
+
+| 界面字段 | 填写内容 |
 | --- | --- |
-| Base URL / API Base / Reverse Proxy（如果接受地址前缀） | `https://api.daigua.icu/v1` |
-| 完整 Chat Completions 请求地址（仅在明确要求时） | `https://api.daigua.icu/v1/chat/completions` |
-| API Key | 上一步创建的呆瓜 Key |
-| Model | 从模型列表中复制的准确 ID |
+| Provider | `Custom` |
+| Base Provider | `OpenAI` |
+| API Address | `https://api.daigua.icu`。填写站点根地址，保持 **Use direct API address** 关闭，让客户端追加选中的接口路径。 |
+| Model Endpoint | `Chat Completions API (/v1/chat/completions)` |
+| Model ID | 从模型列表复制的准确 ID。**Load** 也可以读取当前密钥的模型列表。 |
+| API key | 刚创建的呆瓜密钥。 |
 
-## 3. 发送一条短消息
+![TavernAI 2 自定义供应商和连接检查成功状态](asset:verified-clients/tavernai.png "TavernAI 2 2.5.3 · 实际运行界面（本地测试）")
 
-保存设置，开一个新聊天并发送「只回复 OK」。成功时聊天有回复，本站 [使用记录](/usage) 可用于核对。遇到 404，检查软件是否重复拼路径。401 时检查 Key 和分组。仍然没有回复时，用 [Chat 最小请求](/docs/chat-completions) 验证，并记录客户端的版本、最终路径和 `X-Request-ID`。
+## 3. 执行连接检查
+
+取消勾选 **Skip connection check**，再点击 **Connect**。成功时显示 **Connection established**。然后打开或新建一个聊天，发送短消息。可以到本站 [使用记录](/usage) 确认用到的密钥和模型。
 
 <!-- reference -->
-## 地址字段有版本差异
+## 对照实际请求路径
 
-有些版本把 Reverse Proxy 当作地址前缀，有些要求完整请求地址。以该版本说明和最终请求为准。最终 Chat 请求应到达 `/v1/chat/completions`。
+在上述设置下，聊天请求应到达 `/v1/chat/completions`。若是其他版本，先核对地址输入框要求的是前缀还是完整接口，并检查最终路径。遇到 401 核对 Key，遇到 404 检查路径和模型。可以用 [Chat 最小请求](/docs/chat-completions) 测试同一把 Key。

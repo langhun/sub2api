@@ -30,6 +30,8 @@ for block in response.content:
 2. 在 [API 密钥](/keys) 点开 **使用密钥**，切到 Claude Code 和你的系统选项。按弹窗设置 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和模型。站点根地址示例为 `https://api.daigua.icu`。
 3. 在同一个终端启动 `claude`，用 `claude --model REPLACE_WITH_MODEL_ID -p "Reply only OK"` 测试。替换模型，留意客户端启动时显示的鉴权冲突提示。
 
+![Claude Code 通过本地呆瓜 Messages 接口收到回复](asset:verified-clients/claude-code.png "Claude Code 2.1.354 · 实际运行界面（本地测试）")
+
 <!-- reference -->
 ## 两种认证字段
 
