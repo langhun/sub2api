@@ -8,6 +8,7 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import { mergeCustomAdminLocale } from '@/custom/locales'
 import plugins from './plugins'
+import giftStatistics from './giftStatistics'
 
 const base = {
   ...overview,
@@ -19,6 +20,7 @@ const base = {
   ...audit,
   ...promptAudit,
   ...plugins,
+  giftStatistics,
 }
 
 export default mergeCustomAdminLocale(base, 'zh')

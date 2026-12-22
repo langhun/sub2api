@@ -211,6 +211,7 @@ const typeOptions = computed(() => [
   { value: 'signup_bonus', label: t('redeem.signupBonus') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
+  { value: 'admin_balance_gift', label: t('admin.giftStatistics.sources.admin') },
   { value: 'concurrency', label: t('admin.users.typeConcurrency') },
   { value: 'admin_concurrency', label: t('admin.users.typeAdminConcurrency') },
   { value: 'subscription', label: t('admin.users.typeSubscription') }
@@ -255,11 +256,11 @@ watch([() => props.show, () => props.user?.id], ([show]) => {
 }, { immediate: true })
 
 // Helper: check if admin type
-const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
+const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_balance_gift' || type === 'admin_concurrency'
 
 // Helper: check if balance type (includes admin_balance)
 const isBalanceType = (type: string) => {
-  return type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || customLedgerDisplay.isBalanceType(type)
+  return type === 'balance' || type === 'admin_balance' || type === 'admin_balance_gift' || type === 'affiliate_balance' || customLedgerDisplay.isBalanceType(type)
 }
 
 // Helper: check if subscription type
@@ -322,6 +323,8 @@ const getItemTitle = (item: BalanceHistoryItem) => {
       return t('redeem.balanceAddedAffiliate')
     case 'admin_balance':
       return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
+    case 'admin_balance_gift':
+      return t(item.value >= 0 ? 'admin.giftStatistics.sources.admin' : 'admin.giftStatistics.reverseTitle')
     case 'concurrency':
       return t('redeem.concurrencyAddedRedeem')
     case 'admin_concurrency':

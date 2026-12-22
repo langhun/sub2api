@@ -25,3 +25,40 @@ describe('balance operation error feedback', () => {
     expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
   })
 })
+
+describe('admin recharge gifts', () => {
+  const user = { id: 1, email: 'a@example.com', balance: 38.50 } as AdminUser
+  const stubs = { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } }
+
+  it('previews and sends the principal and gift separately, with a stable retry key', async () => {
+    mocks.updateBalance.mockRejectedValueOnce(new Error('Interrupted')).mockResolvedValueOnce(user)
+    const wrapper = mount(UserBalanceModal, { props: { show: true, operation: 'add', user }, global: { stubs } })
+    await wrapper.get('#balance-amount').setValue('100')
+    await wrapper.get('#balance-gift').setValue('20')
+    expect(wrapper.text()).toContain('$120.00')
+    expect(wrapper.text()).toContain('$158.50')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateBalance).toHaveBeenCalledTimes(2)
+    expect(mocks.updateBalance).toHaveBeenNthCalledWith(1, 1, '100', 'add', '', { bonusAmount: '20', requestKey: expect.any(String) })
+    expect(mocks.updateBalance.mock.calls[1]).toEqual(mocks.updateBalance.mock.calls[0])
+    expect(wrapper.emitted('success')).toHaveLength(1)
+  })
+
+  it('rejects a negative gift and treats a blank gift as zero', async () => {
+    mocks.updateBalance.mockResolvedValueOnce(user)
+    const wrapper = mount(UserBalanceModal, { props: { show: true, operation: 'add', user }, global: { stubs } })
+    await wrapper.get('#balance-amount').setValue('100')
+    await wrapper.get('#balance-gift').setValue('-20')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.updateBalance).not.toHaveBeenCalled()
+    await wrapper.get('#balance-gift').setValue('')
+    expect(wrapper.text()).toContain('$100.00')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateBalance).toHaveBeenCalledWith(1, '100', 'add', '', { bonusAmount: '0', requestKey: expect.any(String) })
+  })
+})

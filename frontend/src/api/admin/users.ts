@@ -174,15 +174,17 @@ export async function deleteUser(id: number): Promise<{ message: string }> {
  */
 export async function updateBalance(
   id: number,
-  balance: number,
+  balance: number | string,
   operation: 'set' | 'add' | 'subtract' = 'set',
-  notes?: string
+  notes?: string,
+  gift?: { bonusAmount: string; requestKey: string }
 ): Promise<AdminUser> {
   const { data } = await apiClient.post<AdminUser>(`/admin/users/${id}/balance`, {
     balance,
     operation,
-    notes: notes || ''
-  })
+    notes: notes || '',
+    ...(gift ? { bonus_amount: gift.bonusAmount } : {})
+  }, gift ? { headers: { 'Idempotency-Key': gift.requestKey } } : undefined)
   return data
 }
 

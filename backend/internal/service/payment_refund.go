@@ -787,7 +787,16 @@ func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Clien
 	if err != nil {
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
-	detail, err := json.Marshal(map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force})
+	refundDetails := map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force}
+	if p.Order.OrderType == payment.OrderTypeBalance && p.Order.BonusAmount > 0 {
+		if principal, bonus, ok := rechargeGiftRefundSplit(p.Order.Amount, p.Order.BonusAmount, p.BalanceToDeduct); ok {
+			refundDetails["giftPrincipalRecovered"] = json.Number(principal.String())
+			refundDetails["giftBonusRecovered"] = json.Number(bonus.String())
+		} else {
+			refundDetails["giftBonusRecovered"] = nil
+		}
+	}
+	detail, err := json.Marshal(refundDetails)
 	if err != nil {
 		return nil, fmt.Errorf("marshal refund audit: %w", err)
 	}
