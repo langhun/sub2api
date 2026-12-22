@@ -1,23 +1,21 @@
 <!-- beginner -->
-## 步骤 1：复制正确的 Base URL
+## 先看客户端用哪种协议
 
-从 Key 的使用弹窗复制 `api_base_url`。OpenAI 客户端通常需要包含 `/v1` 的地址；Anthropic SDK 通常填写站点根地址并由 SDK 追加 `/v1/messages`；Gemini 使用 `/v1beta` 路径。
+登录 [API 密钥](/keys)，打开该行的 **使用密钥**。**Base URL** 是客户端发请求前使用的地址前缀。软件可能把它叫做「接口地址」或「API 地址」。按真实发出的请求确认，而不是只看客户端字段名。
 
-## 步骤 2：选择鉴权头
+| 客户端/协议 | 呆瓜地址通常填什么 | 手动发 HTTP 请求时的鉴权 |
+| --- | --- | --- |
+| OpenAI Chat / Responses | `https://api.daigua.icu/v1` | `Authorization: Bearer API_KEY` |
+| Anthropic Messages / Claude Code | `https://api.daigua.icu` | `x-api-key: API_KEY`，带 `anthropic-version: 2023-06-01`。Claude Code 按 [网关方式](/docs/sdk-anthropic) 配置。 |
+| Gemini 原生协议 | Google Gen AI SDK 填 `https://api.daigua.icu`，REST 请求用 `/v1beta` | `x-goog-api-key: API_KEY` |
 
-| 协议 | 请求头 |
-| --- | --- |
-| OpenAI / Responses | `Authorization: Bearer sk-demo-replace-me` |
-| Anthropic | `x-api-key: sk-demo-replace-me`，部分客户端可用 Bearer |
-| Gemini | `x-goog-api-key: sk-demo-replace-me` 或兼容查询参数 |
+如果弹窗为该分组给出了专项地址，请使用对应配置。把 `API_KEY` 替换为刚创建的站内密钥。登录密码和第三方官方 Key 都不能代替它。
 
-不要同时填写多个不同 Key。浏览器前端也不要直接保存长期 Key；应由自己的服务端代理请求。
+## 怎样确认地址填对了
 
-## 步骤 3：验证
-
-先调用模型列表，再发送最小文本请求。出现 `401` 时检查 Key 内容和请求头；出现 `403 ACCESS_DENIED` 时检查账户状态、余额和 IP 限制。
+用相同协议 [查询模型](/docs/models)，然后按 [第一次调用](/docs/quick-start) 发送最小消息。收到 JSON 和可用模型，表示地址与鉴权已通过基础验证。若报 401，检查 Key、空格和鉴权头。若收到 HTML 或 404，检查最终路径有没有缺失或重复的 `/v1`。
 
 <!-- reference -->
-## Base URL 规则
+## 排查时记录完整路径
 
-本站同时兼容多套协议，客户端对 Base URL 的追加规则并不相同。排障时记录“最终请求 URL”，而不只记录配置框中的值。响应头 `X-Request-ID` 可用于定位请求；不同协议的错误 JSON 结构不同，不要依赖统一的 `request_id` 字段。
+例如，OpenAI SDK 会在 `https://api.daigua.icu/v1` 后追加 `/models`。Anthropic SDK 会在站点根地址后追加 `/v1/messages`。记录最终路径和响应头里的 `X-Request-ID`（如有），不要把 Key 放在 URL 中或发给支持人员。

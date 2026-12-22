@@ -724,6 +724,9 @@
 	            <p>{{ t('batchImage.guide.step2') }}</p>
 	            <p>{{ t('batchImage.guide.step3') }}</p>
 	            <p>{{ t('batchImage.guide.step4') }}</p>
+	            <RouterLink to="/docs/batch-images" class="inline-flex font-medium text-primary-600 hover:underline dark:text-primary-400">
+	              {{ t('batchImage.guide.documentation') }}
+	            </RouterLink>
 	          </div>
 	        </section>
 	        <section class="space-y-3">

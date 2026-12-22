@@ -1,24 +1,18 @@
 <!-- beginner -->
-## Step 1: Select an embedding model
+## Turn one sentence into a vector
 
-List `/v1/models` with the key and choose a model that explicitly supports embeddings. A chat model name is not automatically valid for vector requests.
-
-## Step 2: Send the request
+A vector is a list of numbers used for tasks such as text similarity or knowledge-base search. Create an [API key](/docs/api-keys) in a group that supports embeddings and copy the [embedding model ID](/docs/models). On macOS, Linux, or Git Bash, replace the example key and model and run:
 
 ```bash
-curl "<api_base_url>/embeddings" \
-  -H "Authorization: Bearer sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<embedding-model-id>","input":["first document","second document"]}'
+curl -sS 'https://api.daigua.icu/v1/embeddings' \
+  -H 'Authorization: Bearer sk-demo-replace-me' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_EMBEDDING_MODEL_ID","input":"One sentence for a search index."}'
 ```
 
-Each successful `data` item contains an `embedding` array and its index. Match the vector dimension to the database index.
-
-## Troubleshooting
-
-Batch size, input length, and dimensions are upstream-specific; this gateway does not promise a universal 96-item limit. Request auditing may retain input according to site policy, so never send passwords or private data.
+Look for a numeric array in `data[0].embedding`. If the endpoint or model is unavailable, check whether the key's group supports an embedding model. If the request exceeds an input limit, test with one short sentence.
 
 <!-- reference -->
-## Request and response
+## Use the same model for indexing and search
 
-Endpoint: `POST <api_base_url>/embeddings`. `input` can be one string or an array where the model supports it. Distinguish invalid parameters, model incompatibility, and upstream rate limits before retrying.
+`POST /v1/embeddings` takes text in `input`. Check model support before using arrays or the optional dimensions parameter. Use the same model and dimensions for indexing and querying. Rebuild the affected index when switching the model or dimensions.

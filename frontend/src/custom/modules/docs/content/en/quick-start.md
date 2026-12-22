@@ -1,59 +1,36 @@
 <!-- beginner -->
-## Step 1: Prepare your account
+## 1. Get your key, URL, and model ID
 
-Sign in and confirm that the account has balance or an active subscription. Use `curl` for the first test so client-side defaults cannot hide configuration mistakes.
+Sign in and open [API Keys](/keys) in the sidebar. Click **Create API Key**, enter a name such as “First test,” and select a provider and group that support the model and protocol you need. After saving, copy the key and open **Use API Key** on the same row to find the client configuration.
 
-## Step 2: Create an API key
+- Copy the **API key** from the key row. Enter it only in a client you trust.
+- Get the **base URL** for your client from **Use API Key**. Most OpenAI-compatible clients use `https://api.daigua.icu/v1`.
+- Use your new key to [list models](/docs/models) and copy a **model ID**.
 
-Open **API Keys** and create a key. The group controls available models; quotas and expiration limit exposure.
+![Create API Key dialog with name, provider, group, and advanced options](asset:site/create-key.png "Actual Create API Key dialog in a local DaiGua test instance (Chinese UI)")
 
-![The four key fields when creating an API key](asset:common/api-key-create.png "Generic API key creation screen")
+## 2. Send a test message
 
-| Field | What to enter |
-| --- | --- |
-| Name | For example `my-first-client` |
-| Group | A group containing the target model |
-| Quota | A small amount for initial testing |
-| IP rules | Leave empty until the first request works |
+- **In a chat application**. Add a custom provider, choose its supported [protocol](/docs/authentication), and enter the URL, key, and model ID. Turn off tools and attachments for this test and send “Reply only OK.”
+- **In a terminal**. Use the minimal example in [Chat Completions](/docs/chat-completions), [Responses and the OpenAI SDK](/docs/sdk-openai), [Anthropic Messages](/docs/messages), or the [Gemini SDK](/docs/sdk-gemini).
 
-Use the copy action to obtain the full key. `sk-demo-replace-me` is a placeholder, never a real credential.
+## 3. Confirm it worked
 
-## Step 3: Confirm the model and Base URL
+Look for a model reply in the client, or HTTP 200 and assistant text in the terminal. To check which group served the request, open [Usage](/usage) and filter by time and key.
 
-Copy `api_base_url` from the site's key usage dialog, then list models:
+## If the request fails
 
-```bash
-curl "<api_base_url>/models" \
-  -H "Authorization: Bearer sk-demo-replace-me"
-```
-
-Copy an actual model ID from the response. If it is missing, check the key group and model allowlist.
-
-## Step 4: Send a test message
-
-```bash
-curl "<api_base_url>/chat/completions" \
-  -H "Authorization: Bearer sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<model-id>","messages":[{"role":"user","content":"Reply only OK"}]}'
-```
-
-An assistant response containing `OK` means the request worked. Refresh **Usage** and confirm its model, status, and charge.
-
-## Check these three items first
-
-1. The Base URL exactly matches the site dialog and `/v1` is not duplicated.
-2. The key is enabled, unexpired, within quota, and its group allows the model.
-3. The client protocol matches the endpoint.
-
-For further diagnosis provide time, model ID, endpoint, HTTP status, response header `X-Request-ID`, and a redacted error body. Never send the full key.
+- Missing group or model. Recheck the selected provider, [list visible models](/docs/models), or ask site support which groups your account can use.
+- Sign-in page or HTML response. Check the API address and look for a missing or duplicated `/v1`.
+- Authentication, quota, or rate-limit error. Match the HTTP status and error message in [Error codes](/docs/errors).
 
 <!-- reference -->
-## Minimal endpoint reference
+## Base URLs at a glance
 
-- Models: `GET <api_base_url>/models`
-- Chat Completions: `POST <api_base_url>/chat/completions`
-- Responses: `POST <api_base_url>/responses`
-- Anthropic Messages: `POST <site-root>/v1/messages`
+| Client | Base URL | Example request path |
+| --- | --- | --- |
+| OpenAI SDK or compatible client | `https://api.daigua.icu/v1` | `/v1/chat/completions` or `/v1/responses` |
+| Anthropic SDK or Claude Code | `https://api.daigua.icu` | `/v1/messages` |
+| Google Gen AI Python SDK | `https://api.daigua.icu` | `/v1beta/models/{model}:generateContent` |
 
-Whether `api_base_url` already contains `/v1` is determined by the site dialog. Do not put `/chat/completions` in a Base URL field.
+If **Use API Key** shows a group-specific address for a client, use the corresponding configuration from the dialog.

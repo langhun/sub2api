@@ -1,25 +1,19 @@
 <!-- beginner -->
-## Step 1: Configure the Anthropic address and key
+## Send your first Anthropic Messages request
 
-Anthropic SDKs normally receive the site root and request `/v1/messages` themselves. Set `ANTHROPIC_API_KEY=sk-demo-replace-me`, or use a Bearer token where the client supports it.
-
-## Step 2: Send a minimal request
+Create an [API key](/docs/api-keys) in a group that supports Messages, then find an [available model ID](/docs/models). Run the command from macOS, Linux, or Git Bash, or use Python in the [Anthropic SDK guide](/docs/sdk-anthropic). Replace the example key and model.
 
 ```bash
-curl "<site-root>/v1/messages" \
-  -H "x-api-key: sk-demo-replace-me" \
-  -H "anthropic-version: 2023-06-01" \
-  -H "content-type: application/json" \
-  -d '{"model":"<model-id>","max_tokens":64,"messages":[{"role":"user","content":"Reply only OK"}]}'
+curl -sS 'https://api.daigua.icu/v1/messages' \
+  -H 'x-api-key: sk-demo-replace-me' \
+  -H 'anthropic-version: 2023-06-01' \
+  -H 'content-type: application/json' \
+  -d '{"model":"REPLACE_WITH_MODEL_ID","max_tokens":64,"messages":[{"role":"user","content":"Reply only OK"}]}'
 ```
 
-`content` can be a string or an array of content blocks. Multimodal input, tools, thinking blocks, and `output_config` depend on model and conversion capabilities.
-
-## Success and troubleshooting
-
-A successful response contains assistant content blocks. Check for a duplicated `/v1`, a missing `anthropic-version`, and Messages compatibility when a request fails.
+Read the `text` blocks in the `content` array. For 404, check the final `/v1/messages` path. For a model or parameter error, check `model`, `messages`, and `max_tokens` in the minimal request and verify the group's model access.
 
 <!-- reference -->
-## Differences from Chat
+## Authentication and message format
 
-Messages places `system` at the top level and returns a content-block array. Streaming uses `message_start`, `content_block_delta`, and `message_stop`; it must not be parsed as Chat `[DONE]` events.
+Set your SDK base URL to the site root. The SDK appends `/v1/messages`. For raw HTTP, send `x-api-key` and `anthropic-version`. Use the top-level `system` field for system instructions and put user and assistant messages in `messages`. See [Streaming responses](/docs/streaming) when enabling streaming.

@@ -1,23 +1,21 @@
 <!-- beginner -->
-## Step 1: Copy the correct Base URL
+## Identify your client's protocol
 
-Copy `api_base_url` from the key usage dialog. OpenAI clients normally need a URL containing `/v1`; Anthropic SDKs usually receive the site root and append `/v1/messages`; Gemini uses `/v1beta` paths.
+Open [API Keys](/keys) and click **Use API Key** on the relevant row. A **Base URL** is the address a client appends an API path to. Check the request it sends when troubleshooting.
 
-## Step 2: Choose the authentication header
+| Client or protocol | Typical DaiGua base URL | Authentication for manual HTTP requests |
+| --- | --- | --- |
+| OpenAI Chat or Responses | `https://api.daigua.icu/v1` | `Authorization: Bearer API_KEY` |
+| Anthropic Messages or Claude Code | `https://api.daigua.icu` | `x-api-key: API_KEY` and `anthropic-version: 2023-06-01`. For Claude Code, use the [gateway configuration](/docs/sdk-anthropic). |
+| Native Gemini | `https://api.daigua.icu` for the Google Gen AI SDK and `/v1beta` in REST request paths | `x-goog-api-key: API_KEY` |
 
-| Protocol | Header |
-| --- | --- |
-| OpenAI / Responses | `Authorization: Bearer sk-demo-replace-me` |
-| Anthropic | `x-api-key: sk-demo-replace-me`; some clients support Bearer |
-| Gemini | `x-goog-api-key: sk-demo-replace-me` or a compatible query parameter |
+Use any group-specific address displayed for that client in the dialog. Replace `API_KEY` with the key created on DaiGua.
 
-Do not send different keys in multiple headers. A browser frontend should not retain a long-lived key; proxy requests through your own server.
+## Check the URL
 
-## Step 3: Verify
-
-List models first, then send a minimal text request. For `401`, check the key and header. For `403 ACCESS_DENIED`, check account state, balance, and IP restrictions.
+Use the same protocol to [list models](/docs/models), then send a [first request](/docs/quick-start). A JSON model list verifies basic connectivity and authentication. For 401, check the key, spacing, and auth header. For HTML or 404, check the final path for a missing or duplicated `/v1`.
 
 <!-- reference -->
-## Base URL rules
+## Record the final request path
 
-Clients append protocol paths differently. During troubleshooting capture the final request URL, not only the value entered in settings. Response header `X-Request-ID` helps trace a request; error JSON differs by protocol and does not always contain a `request_id` field.
+The OpenAI SDK appends `/models` to a base such as `https://api.daigua.icu/v1`. The Anthropic SDK appends `/v1/messages` to the site root. Save the final path and `X-Request-ID` response header if present. Keep the key out of URLs and support requests.

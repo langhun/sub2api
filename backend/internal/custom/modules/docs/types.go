@@ -21,6 +21,7 @@ type Revision struct {
 	AuthorUserID int64      `json:"-"`
 	AuthorName   string     `json:"author_name"`
 	CreatedAt    time.Time  `json:"created_at"`
+	Archived     bool       `json:"archived,omitempty"`
 	Status       string     `json:"status"`
 	ReviewerName string     `json:"reviewer_name,omitempty"`
 	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`

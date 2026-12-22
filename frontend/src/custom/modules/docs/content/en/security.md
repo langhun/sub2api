@@ -1,17 +1,17 @@
 <!-- beginner -->
-## Step 1: Limit key exposure
+## Store API keys securely
 
-Use a separate key per client with reasonable quota, expiration, and periodic limits. Add an IP allowlist only for a stable egress address.
+An API key can make requests and consume quota on your behalf. Create a dedicated [API key](/docs/api-keys) per device or client. Store it only in a trusted client or server secret store. For code, use an environment variable or secrets manager and keep the value outside the project and Git.
 
-## Step 2: Store it safely
+## If a key might have leaked
 
-Keep keys in user-level environment variables, operating-system credential storage, or a server secret manager. Never place one in browser frontend code, characters, lorebooks, screenshots, tickets, chat messages, or Git.
+1. Open [API Keys](/keys) and immediately disable the affected key. Confirm its row shows it is disabled.
+2. Create a replacement, update the clients or services using it, and send a [test request](/docs/quick-start).
+3. Check [Usage](/usage) for unusual activity. Give support timestamps and request IDs if you need help.
 
-## Step 3: Rotate and revoke
-
-If exposure is suspected, disable the old key, create a replacement, update clients, and run a minimal test. Inspect usage for unexpected time, model, and source IP.
+For scheduled rotation, test the replacement before disabling the old key to avoid interruptions.
 
 <!-- reference -->
-## Redaction rules
+## Before sharing a screenshot
 
-Examples always use `sk-demo-...`. Prefer removing a key completely from diagnostics rather than keeping a prefix and suffix. Do not send keys in URL query parameters because proxies and browser history can retain full URLs. Periodically remove old environment variables and client configuration backups.
+Cover the full API key, account and email details, cookies, authorization headers, private prompts, and credentials in URLs. A support screenshot usually needs only the client version, field labels, redacted URL, model ID, and error. Public pages and downloadable frontend code expose embedded keys to visitors. Make API calls from a backend you control.

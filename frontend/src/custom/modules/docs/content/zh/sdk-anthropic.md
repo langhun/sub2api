@@ -1,38 +1,36 @@
 <!-- beginner -->
-## 步骤 1：配置 Anthropic SDK
+## 先用 SDK 验证 Messages
+
+用支持 Messages 的分组创建 [API Key](/docs/api-keys)，找一个 [模型 ID](/docs/models)，并安装 Python。运行 `python -m pip install anthropic`。把下面代码保存为 `test_messages.py`，改好模型 ID，然后运行 `python test_messages.py`。在隐藏输入提示中粘贴呆瓜 Key。
+
 
 ```python
-import os
+from getpass import getpass
 from anthropic import Anthropic
 
 client = Anthropic(
-    api_key=os.environ["ANTHROPIC_API_KEY"],
+    api_key=getpass("DaiGua API key: "),
     base_url="https://api.daigua.icu",
 )
-message = client.messages.create(
-    model="<model-id>", max_tokens=64,
+response = client.messages.create(
+    model="REPLACE_WITH_MODEL_ID",
+    max_tokens=64,
     messages=[{"role": "user", "content": "Reply only OK"}],
 )
-print(message.content[0].text)
+for block in response.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
-## 步骤 2：配置 Claude Code
+输出助手文本即为成功。若失败，先用 [Messages 原始请求](/docs/messages) 确认地址、Key 和模型。
 
-先在本站创建专用 Key；本站当前公开的 Messages 网关根地址为 `https://api.daigua.icu`。PowerShell 使用：
+## 再配置 Claude Code
 
-```powershell
-$env:ANTHROPIC_BASE_URL = "https://api.daigua.icu"
-$env:ANTHROPIC_API_KEY = "sk-demo-replace-me"
-$env:ANTHROPIC_MODEL = "<model-id>"
-```
-
-macOS/Linux 使用 `export ANTHROPIC_BASE_URL="https://api.daigua.icu"` 和 `export ANTHROPIC_API_KEY="sk-demo-replace-me"`。Claude Code 会调用 `/v1/messages`，所以 `ANTHROPIC_BASE_URL` 不包含 `/v1`。将来 Key 弹窗显示的地址若有变化，以弹窗为准。
-
-## 步骤 3：验证模型回落
-
-进入 Claude Code 后用 `/status` 检查 Base URL 和凭据来源，再发最小消息。使用非 Claude 模型时，同时设置默认 Opus、Sonnet、Haiku 与子代理模型，避免后台任务回落到不存在的模型 ID。
+1. 按 [官方安装说明](https://code.claude.com/docs/en/setup) 安装，运行 `claude --version`。
+2. 在 [API 密钥](/keys) 点开 **使用密钥**，切到 Claude Code 和你的系统选项。按弹窗设置 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和模型。站点根地址示例为 `https://api.daigua.icu`。
+3. 在同一个终端启动 `claude`，用 `claude --model REPLACE_WITH_MODEL_ID -p "Reply only OK"` 测试。替换模型，留意客户端启动时显示的鉴权冲突提示。
 
 <!-- reference -->
-## 凭据头
+## 两种认证字段
 
-默认使用 `ANTHROPIC_API_KEY`，它通过 `x-api-key` 发送凭据。若管理员明确说明某个网关只接受 Bearer，才改用 `ANTHROPIC_AUTH_TOKEN`，并先移除 `ANTHROPIC_API_KEY`；两者不能同时设置。模型自动发现可能过滤不含 `claude` 或 `anthropic` 的 ID，Grok 等模型应显式设置 `ANTHROPIC_MODEL`。
+Python 示例使用 `x-api-key`。Claude Code 的网关令牌使用 Bearer 认证。若终端已经设置了其他提供方的 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`，在本次会话中只保留该配置需要的凭据。详见 [官方网关说明](https://code.claude.com/docs/en/llm-gateway)。

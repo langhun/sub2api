@@ -1,24 +1,23 @@
 <!-- beginner -->
-## Step 1: Record the full symptom
+## Note the HTTP status and message
 
-Record client version, time and timezone, final request URL, model ID, streaming mode, HTTP status, error body, and response header `X-Request-ID`. Remove keys, cookies, and private conversation content first.
+For “401 invalid key,” start with the 401 row and check the exact message. A sign-in page or HTML proxy error requires a different check than an API JSON error. Save `X-Request-ID` from the response if available.
 
-## Step 2: Act by status
+| Status | First check |
+| --- | --- |
+| 400 invalid request | Check JSON, model ID, and required fields against the minimal example. |
+| 401 authentication failed | Check that the full key is enabled and that the auth header matches the [protocol](/docs/authentication). |
+| 402/403 balance or access | Read the message and check balance, subscription, group, and IP restrictions. |
+| 404/405 path or method | Check the full path and HTTP method. If the message identifies a missing model, [list models](/docs/models) again. |
+| 413 request too large | Shorten the prompt, reduce attachments, or split the request. |
+| 429 limit reached | Distinguish a frequency or concurrency limit from a key quota. Follow `Retry-After` when offered for rate limits and resolve quota errors first. |
+| 5xx service or upstream error | Save the request ID and try a minimal request after a pause. Check the original task's status before retrying a potentially billable action. |
 
-| Status | Common cause | First action |
-| --- | --- | --- |
-| 400 | Invalid protocol JSON or parameters | Compare against the minimal request |
-| 401 | Invalid, disabled, or expired key | Recopy it and check key state |
-| 403 | Balance, group, account, or IP restriction | Check key group and account state |
-| 404 | Wrong Base URL, endpoint, or model | Inspect final URL and `/models` |
-| 429 | Key quota, rate, or upstream limit | Read the error code and retry later |
-| 5xx | Temporary site or upstream failure | Preserve request ID and avoid rapid retry |
+## If the error persists
 
-## Step 3: Minimize reproduction
-
-Disable streaming, tools, and advanced parameters. Keep one user message. Restore settings one at a time after the minimal request succeeds.
+Follow [Troubleshooting](/docs/troubleshooting) and gather the client, version, time, model, group, final path, and redacted response. Remove keys and private inputs from anything you share.
 
 <!-- reference -->
-## Protocol error shapes
+## Parse the error for your protocol
 
-OpenAI commonly returns `{error:{type,message}}`; Anthropic uses `{type:"error",error:{type,message}}`; Gemini uses `{error:{code,message,status}}`. Clients must tolerate missing fields. Use jittered exponential backoff for `429` and temporary `5xx`, but never retry authentication or parameter failures blindly.
+OpenAI-compatible and Anthropic errors usually contain `error`. Gemini-style errors may also provide a named status. Fields vary by endpoint. Record the HTTP status, response headers, and redacted body, and handle error events within streams separately.

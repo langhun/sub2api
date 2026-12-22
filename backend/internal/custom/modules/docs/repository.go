@@ -23,8 +23,8 @@ func (r *Repository) List(ctx context.Context, slug, locale string, viewerUserID
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT d.id, d.slug, d.locale, d.content, d.edit_summary, d.author_user_id,
 		       COALESCE(NULLIF(u.username, ''), 'user #' || u.id::text), d.created_at,
-		       d.status, COALESCE(NULLIF(reviewer.username, ''), 'user #' || reviewer.id::text),
-		       d.reviewed_at, d.review_note
+		       d.status, COALESCE(NULLIF(reviewer.username, ''), 'user #' || reviewer.id::text, ''),
+		       d.reviewed_at, d.review_note, d.archived
 		FROM custom_docs_revisions d
 		JOIN users u ON u.id = d.author_user_id
 		LEFT JOIN users reviewer ON reviewer.id = d.reviewed_by_user_id
@@ -39,7 +39,7 @@ func (r *Repository) List(ctx context.Context, slug, locale string, viewerUserID
 	result := &Revisions{History: make([]Revision, 0)}
 	for rows.Next() {
 		var revision Revision
-		if err := rows.Scan(&revision.ID, &revision.Slug, &revision.Locale, &revision.Content, &revision.EditSummary, &revision.AuthorUserID, &revision.AuthorName, &revision.CreatedAt, &revision.Status, &revision.ReviewerName, &revision.ReviewedAt, &revision.ReviewNote); err != nil {
+		if err := rows.Scan(&revision.ID, &revision.Slug, &revision.Locale, &revision.Content, &revision.EditSummary, &revision.AuthorUserID, &revision.AuthorName, &revision.CreatedAt, &revision.Status, &revision.ReviewerName, &revision.ReviewedAt, &revision.ReviewNote, &revision.Archived); err != nil {
 			return nil, fmt.Errorf("scan documentation revision: %w", err)
 		}
 		result.History = append(result.History, revision)
@@ -51,17 +51,17 @@ func (r *Repository) List(ctx context.Context, slug, locale string, viewerUserID
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT d.id, d.slug, d.locale, d.content, d.edit_summary, d.author_user_id,
 		       COALESCE(NULLIF(u.username, ''), 'user #' || u.id::text), d.created_at,
-		       d.status, COALESCE(NULLIF(reviewer.username, ''), 'user #' || reviewer.id::text),
-		       d.reviewed_at, d.review_note
+		       d.status, COALESCE(NULLIF(reviewer.username, ''), 'user #' || reviewer.id::text, ''),
+		       d.reviewed_at, d.review_note, d.archived
 		FROM custom_docs_revisions d
 		JOIN users u ON u.id = d.author_user_id
 		LEFT JOIN users reviewer ON reviewer.id = d.reviewed_by_user_id
-		WHERE d.slug = $1 AND d.locale = $2 AND d.status = 'approved'
+		WHERE d.slug = $1 AND d.locale = $2 AND d.status = 'approved' AND NOT d.archived
 		ORDER BY d.id DESC LIMIT 1`, slug, locale).Scan(
 		&current.ID, &current.Slug, &current.Locale, &current.Content,
 		&current.EditSummary, &current.AuthorUserID, &current.AuthorName,
 		&current.CreatedAt, &current.Status, &current.ReviewerName,
-		&current.ReviewedAt, &current.ReviewNote,
+		&current.ReviewedAt, &current.ReviewNote, &current.Archived,
 	); err == nil {
 		// Current points to a separately loaded approved revision so pending or
 		// rejected submissions can never change the document shown to readers.
@@ -83,7 +83,7 @@ func (r *Repository) Create(ctx context.Context, input CreateInput) (*Revision, 
 	defer func() { _ = tx.Rollback() }()
 
 	var currentID sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM custom_docs_revisions WHERE slug = $1 AND locale = $2 AND status = 'approved' ORDER BY id DESC LIMIT 1 FOR UPDATE`, input.Slug, input.Locale).Scan(&currentID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM custom_docs_revisions WHERE slug = $1 AND locale = $2 AND status = 'approved' AND NOT archived ORDER BY id DESC LIMIT 1 FOR UPDATE`, input.Slug, input.Locale).Scan(&currentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		currentID = sql.NullInt64{}
 	} else if err != nil {
@@ -122,7 +122,7 @@ func (r *Repository) Revert(ctx context.Context, slug, locale string, revisionID
 	}
 	defer func() { _ = tx.Rollback() }()
 	var source Revision
-	err = tx.QueryRowContext(ctx, `SELECT id, slug, locale, content FROM custom_docs_revisions WHERE id = $1 AND slug = $2 AND locale = $3 AND status = 'approved'`, revisionID, slug, locale).Scan(&source.ID, &source.Slug, &source.Locale, &source.Content)
+	err = tx.QueryRowContext(ctx, `SELECT id, slug, locale, content FROM custom_docs_revisions WHERE id = $1 AND slug = $2 AND locale = $3 AND status = 'approved' AND NOT archived`, revisionID, slug, locale).Scan(&source.ID, &source.Slug, &source.Locale, &source.Content)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrRevisionNotFound
 	}
@@ -157,7 +157,7 @@ func (r *Repository) Review(ctx context.Context, input ReviewInput) (*Revision, 
 	err := r.db.QueryRowContext(ctx, `
 		UPDATE custom_docs_revisions
 		SET status = $1, reviewed_by_user_id = $2, reviewed_at = NOW(), review_note = $3
-		WHERE id = $4 AND slug = $5 AND locale = $6 AND status = 'pending'
+		WHERE id = $4 AND slug = $5 AND locale = $6 AND status = 'pending' AND NOT archived
 		RETURNING id, slug, locale, content, edit_summary, author_user_id, created_at, status, reviewed_at, review_note`,
 		input.Decision+"d", input.ReviewerUserID, input.ReviewNote, input.RevisionID, input.Slug, input.Locale,
 	).Scan(&revision.ID, &revision.Slug, &revision.Locale, &revision.Content, &revision.EditSummary,

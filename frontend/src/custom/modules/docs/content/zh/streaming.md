@@ -1,23 +1,27 @@
 <!-- beginner -->
-## 步骤 1：先完成非流式请求
+## 先让普通请求成功
 
-先用 `stream: false` 验证 Key、模型和端点，再切换到 `stream: true`。这样可以把协议问题与流式解析问题分开。
+选一个已经能返回文本的 [Chat 请求](/docs/chat-completions)、[Messages 请求](/docs/messages) 或 [Responses 请求](/docs/sdk-openai)。聊天软件中的「流式输出」会在模型还在写时把生成内容逐步显示出来。客户端支持时，打开开关再用同一句话测试。
 
-## 步骤 2：按协议解析事件
+下面演示在 macOS、Linux 或 Git Bash 中查看原始流。把 Key 和模型换成刚验证过的值。
 
-| 协议 | 典型增量事件 | 结束标记 |
-| --- | --- | --- |
-| Chat Completions | `choices[].delta` | `data: [DONE]` |
-| Anthropic Messages | `content_block_delta` | `message_stop` |
-| Responses | `response.output_text.delta` | `response.completed` 或失败事件 |
+```bash
+curl -NsS 'https://api.daigua.icu/v1/chat/completions' \
+  -H 'Authorization: Bearer sk-demo-replace-me' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_MODEL_ID","messages":[{"role":"user","content":"Say hello in one sentence."}],"stream":true}'
+```
 
-网络中断后不要把不完整文本当成完整回答。记录最后一个事件类型、时间和 `X-Request-ID`，再决定是否重新发起整次请求。
-
-## 常见错误
-
-代理缓冲会让流式内容集中到最后才显示；客户端若把三套事件当成同一种格式，会出现空白回答或 JSON 解析错误。
+正常时终端逐步显示 `data:` 开头的事件。若普通调用能用、流却迟迟不显示，先用 `curl -N` 对照客户端。自己的反代或代理也可能缓冲流。遇到中断，记录最后一个事件以及时间和请求 ID。
 
 <!-- reference -->
-## SSE 要点
+## 对应协议的事件格式
 
-客户端应逐行处理 `text/event-stream`，容忍心跳和未知事件，并为读取设置合理超时。断线续传和已产生用量的处理由协议、上游和本站计费逻辑共同决定，不应假设一定可续传或一定退款。
+| 协议 | 文本与完成标志 |
+| --- | --- |
+| Chat Completions | 从 `choices[].delta.content` 取增量，识别 `[DONE]` |
+| Responses | 处理 `response.output_text.delta`，按完成或失败事件收尾 |
+| Anthropic Messages | 读取 `content_block_delta`，用 `message_stop` 确认完成 |
+| Gemini 原生流 | 使用模型 `:streamGenerateContent?alt=sse` 路径，按返回的候选内容处理 |
+
+看到 HTTP 200 只代表流已开始。完整消费事件并检查最终状态。

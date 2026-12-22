@@ -1,35 +1,23 @@
 <!-- beginner -->
-## 步骤 1：准备终端
+## 先选要装的软件
 
-确认系统时间正确，并安装客户端要求的运行时。Gemini CLI 当前要求 Node.js 20+；Codex 与 Claude Code 优先使用官方安装器，避免旧教程中的全局 npm 方案。
+已有能配置自定义 API 的软件时，可以直接看 [第一次调用](/docs/quick-start)。下面三款在终端中使用。Windows 打开 **PowerShell**，macOS 打开 **终端**。请按官方页面选择适用于你系统的安装方法和前置版本。
 
-## 步骤 2：安装客户端
-
-| 客户端 | Windows PowerShell | macOS / Linux |
+| 软件 | 官方安装说明 | 安装后检查 |
 | --- | --- | --- |
-| Codex | `irm https://chatgpt.com/codex/install.ps1 | iex` | `curl -fsSL https://chatgpt.com/codex/install.sh | sh` |
-| Claude Code | `irm https://claude.ai/install.ps1 | iex` 或 WinGet | `curl -fsSL https://claude.ai/install.sh | bash` |
-| Gemini CLI | `npm install -g @google/gemini-cli` | npm、Homebrew 或官方包 |
-| Grok CLI | `irm https://x.ai/cli/install.ps1 | iex` | `curl -fsSL https://x.ai/cli/install.sh | bash` |
+| Codex CLI | [OpenAI 安装说明](https://developers.openai.com/codex/cli) | `codex --version` |
+| Claude Code | [Anthropic 安装说明](https://code.claude.com/docs/en/setup) | `claude --version` |
+| Gemini CLI | [Google 官方仓库](https://github.com/google-gemini/gemini-cli) | `gemini --version` |
 
-安装命令会随官方版本变化；执行前打开本文来源中的官方页面复核。
+1. 在官方说明中按当前系统复制安装命令，等终端运行完成。
+2. 关闭这个终端窗口，重新打开，再执行表里的检查命令。
+3. 能看到版本号后，按 [编程客户端](/docs/grok-cli)、[Claude Code](/docs/sdk-anthropic) 或 [Gemini 接入](/docs/sdk-gemini) 填本站地址和密钥。
 
-## 步骤 3：验证可执行文件
+## 命令找不到怎么办
 
-```text
-codex --version
-claude --version
-gemini --version
-grok --version
-```
-
-命令找不到时，关闭并重新打开终端，再检查安装目录是否进入 `PATH`。不要用管理员权限运行日常 AI 客户端。
-
-## 步骤 4：配置本站
-
-安装成功不代表已接入本站。继续阅读 OpenAI、Anthropic、Gemini 或 Grok CLI 指南，配置 Base URL、环境变量和模型。
+重新打开终端。确认你把命令装在同一环境中，例如 Windows PowerShell 和 WSL 是不同环境。使用 npm 安装时，先确认 `node --version` 和 `npm --version` 能返回版本，并满足官方要求。
 
 <!-- reference -->
-## 配置目录
+## 发给支持人员的信息
 
-Windows 用户目录通常是 `%USERPROFILE%`；macOS/Linux 是 `$HOME`。配置文件只放在用户目录，不要提交到项目仓库。卸载前先移除包含密钥的用户配置和环境变量。
+附操作系统、安装方式、客户端完整版本和报错。客户端能启动只说明安装成功，仍需要单独验证呆瓜接口。

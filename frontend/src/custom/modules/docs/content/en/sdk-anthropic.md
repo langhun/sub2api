@@ -1,38 +1,36 @@
 <!-- beginner -->
-## Step 1: Configure the Anthropic SDK
+## Verify Messages with the SDK
+
+Create an [API key](/docs/api-keys) in a Messages-compatible group, find an [available model ID](/docs/models), and install Python. Run `python -m pip install anthropic`. Save the code as `test_messages.py`, update the model, and run `python test_messages.py`. Paste the DaiGua key at the hidden prompt.
+
 
 ```python
-import os
+from getpass import getpass
 from anthropic import Anthropic
 
 client = Anthropic(
-    api_key=os.environ["ANTHROPIC_API_KEY"],
+    api_key=getpass("DaiGua API key: "),
     base_url="https://api.daigua.icu",
 )
-message = client.messages.create(
-    model="<model-id>", max_tokens=64,
+response = client.messages.create(
+    model="REPLACE_WITH_MODEL_ID",
+    max_tokens=64,
     messages=[{"role": "user", "content": "Reply only OK"}],
 )
-print(message.content[0].text)
+for block in response.content:
+    if block.type == "text":
+        print(block.text)
 ```
 
-## Step 2: Configure Claude Code
+Check for assistant text. If it fails, use the [raw Messages example](/docs/messages) to verify the address, key, and model.
 
-Create a dedicated key on this site first. The current public Messages gateway root is `https://api.daigua.icu`. In PowerShell:
+## Configure Claude Code
 
-```powershell
-$env:ANTHROPIC_BASE_URL = "https://api.daigua.icu"
-$env:ANTHROPIC_API_KEY = "sk-demo-replace-me"
-$env:ANTHROPIC_MODEL = "<model-id>"
-```
-
-On macOS/Linux use `export ANTHROPIC_BASE_URL="https://api.daigua.icu"` and `export ANTHROPIC_API_KEY="sk-demo-replace-me"`. Claude Code calls `/v1/messages`, so `ANTHROPIC_BASE_URL` excludes `/v1`. If the key dialog later shows a different address, use that value.
-
-## Step 3: Check model fallback
-
-Run `/status` in Claude Code to inspect the Base URL and credential source, then send a minimal message. For non-Claude models, also map default Opus, Sonnet, Haiku, and subagent models so background work does not fall back to missing IDs.
+1. Follow the [official installation instructions](https://code.claude.com/docs/en/setup), then run `claude --version`.
+2. In [API Keys](/keys), open **Use API Key** and choose Claude Code and your operating system. Use the shown `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, and model. The usual site root is `https://api.daigua.icu`.
+3. In the same terminal test with `claude --model REPLACE_WITH_MODEL_ID -p "Reply only OK"`. Replace the model ID and check for authentication conflicts reported by the client.
 
 <!-- reference -->
-## Credential headers
+## Two authentication methods
 
-Use `ANTHROPIC_API_KEY` by default; it sends the credential through `x-api-key`. Switch to `ANTHROPIC_AUTH_TOKEN` only when an administrator explicitly says that a gateway accepts Bearer only, and remove `ANTHROPIC_API_KEY` first. Never set both. Discovery can filter IDs that do not contain `claude` or `anthropic`, so explicitly set `ANTHROPIC_MODEL` for Grok and similar IDs.
+The Python example sends `x-api-key`. Claude Code uses a Bearer token for the gateway configuration. If a different provider's `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is already set, keep only the credential needed for this session. See the [official gateway guide](https://code.claude.com/docs/en/llm-gateway).
