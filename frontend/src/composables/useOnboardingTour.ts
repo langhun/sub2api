@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, nextTick } from 'vue'
+import { onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { driver, type Driver, type DriveStep } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import { useAuthStore as useUserStore } from '@/stores/auth'
@@ -45,8 +45,8 @@ export function useOnboardingTour(options: OnboardingOptions) {
     currentClickListener = null
   }
 
-  // 使用 store 管理的全局 driver 实例
-  let driverInstance: Driver | null = onboardingStore.getDriverInstance()
+  // 当前引导创建的 driver，跨页面的控制方法通过 store 获取活动实例。
+  let driverInstance: Driver | null = null
   let currentClickListener: {
     element: HTMLElement
     handler: () => void
@@ -56,25 +56,38 @@ export function useOnboardingTour(options: OnboardingOptions) {
   } | null = null
   let autoStartTimer: ReturnType<typeof setTimeout> | null = null
   let globalKeyboardHandler: ((e: KeyboardEvent) => void) | null = null
+  let startRequest = 0
 
   const getStorageKey = () => {
+    const user = userStore.user
+    if (!userStore.isAuthenticated || !user) return null
     const baseKey = options.storageKey ?? 'onboarding_tour'
-    const userId = userStore.user?.id ?? 'guest'
-    const role = userStore.user?.role ?? 'user'
-    return `${baseKey}_${userId}_${role}_${storageVersion}`
+    return `${baseKey}_${user.id}_${user.role}_${storageVersion}`
   }
 
   const hasSeen = () => {
-    return localStorage.getItem(getStorageKey()) === 'true'
+    const key = getStorageKey()
+    return key !== null && localStorage.getItem(key) === 'true'
   }
 
-  const markAsSeen = () => {
-    localStorage.setItem(getStorageKey(), 'true')
+  const markAsSeen = (key = getStorageKey()) => {
+    if (key !== null) localStorage.setItem(key, 'true')
   }
 
   const clearSeen = () => {
-    localStorage.removeItem(getStorageKey())
+    const key = getStorageKey()
+    if (key !== null) localStorage.removeItem(key)
   }
+
+  const cancelPendingStart = () => {
+    startRequest++
+    if (autoStartTimer !== null) {
+      clearTimeout(autoStartTimer)
+      autoStartTimer = null
+    }
+  }
+
+  watch(getStorageKey, cancelPendingStart, { flush: 'sync' })
 
   /**
    * 检查元素是否存在，如果不存在则重试
@@ -92,6 +105,11 @@ export function useOnboardingTour(options: OnboardingOptions) {
   }
 
   const startTour = async (startIndex = 0) => {
+    cancelPendingStart()
+    const storageKey = getStorageKey()
+    if (!storageKey) return
+    const request = startRequest
+
     // 动态获取当前用户角色和步骤
     const isAdmin = userStore.user?.role === 'admin'
     const isSimpleMode = userStore.isSimpleMode
@@ -106,8 +124,13 @@ export function useOnboardingTour(options: OnboardingOptions) {
       await ensureElement(currentStep.element, TIMING.ELEMENT_TIMEOUT_MS)
     }
 
-    if (driverInstance) {
-      driverInstance.destroy()
+    // 异步等待期间可能退出、切换账号、切换页面或重新查看引导。
+    if (request !== startRequest || getStorageKey() !== storageKey) return
+    onboardingStore.getDriverInstance()?.destroy()
+
+    const finishTour = (activeDriver: Driver) => {
+      markAsSeen(storageKey)
+      activeDriver.destroy()
     }
 
     // 创建新的 driver 实例并存储到 store
@@ -116,6 +139,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       steps,
       animate: true,
       allowClose: false, // 禁止点击遮罩关闭
+      allowKeyboardControl: false, // 键盘操作统一由下方自定义监听器处理
       stagePadding: 4,
       popoverClass: 'theme-tour-popover',
       nextBtnText: t('common.next'),
@@ -123,12 +147,10 @@ export function useOnboardingTour(options: OnboardingOptions) {
       doneBtnText: t('common.confirm'),
 
       // 导航处理
-      onNextClick: async (_el, _step, { config, state }) => {
+      onNextClick: async (_el, _step, { config, state, driver: activeDriver }) => {
         // 如果是最后一步，点击则是"完成"
         if (state.activeIndex === (config.steps?.length ?? 0) - 1) {
-          markAsSeen()
-          driverInstance?.destroy()
-          onboardingStore.setDriverInstance(null)
+          finishTour(activeDriver)
         } else {
           // 注意：交互式步骤通常隐藏 Next 按钮，此处逻辑为防御性编程
           const currentIndex = state.activeIndex ?? 0
@@ -153,11 +175,10 @@ export function useOnboardingTour(options: OnboardingOptions) {
       onPrevClick: () => {
         driverInstance?.movePrevious()
       },
-      onCloseClick: () => {
-        markAsSeen()
-        driverInstance?.destroy()
-        onboardingStore.setDriverInstance(null)
-      },
+      onCloseClick: (_el, _step, { driver: activeDriver }) => finishTour(activeDriver),
+      // 最后一个交互步骤由业务代码 moveNext() 结束，首页跳过则由 movePrevious() 结束。
+      // driver.js 在这两种情况下触发 onDestroyStarted，直接 destroy()（如登出）不会触发。
+      onDestroyStarted: (_el, _step, { driver: activeDriver }) => finishTour(activeDriver),
 
       // 渲染时重组 Footer 布局
       onPopoverRender: (popover, { config, state }) => {
@@ -270,9 +291,10 @@ export function useOnboardingTour(options: OnboardingOptions) {
       },
 
       // 步骤高亮时触发
-      onHighlightStarted: async (element, step) => {
+      onHighlightStarted: async (element, step, { driver: activeDriver }) => {
         // 清理之前的监听器
         cleanupClickListener()
+        const boundStepIndex = activeDriver.getActiveIndex() ?? 0
 
         // 尝试等待元素
         if (!element && step.element && typeof step.element === 'string') {
@@ -283,6 +305,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
            }
            element = document.querySelector(step.element) as HTMLElement
         }
+
+        if (onboardingStore.getDriverInstance() !== activeDriver ||
+            !activeDriver.isActive() || activeDriver.getActiveIndex() !== boundStepIndex) return
 
         if (isInteractiveStep(step) && element) {
           const htmlElement = element as HTMLElement
@@ -315,9 +340,6 @@ export function useOnboardingTour(options: OnboardingOptions) {
           // Single-execution protection flag
           let hasExecuted = false
 
-          // Capture the step index when binding the handler
-          const boundStepIndex = driverInstance?.getActiveIndex() ?? 0
-
           const clickHandler = async () => {
             // Prevent duplicate execution
             if (hasExecuted) {
@@ -329,12 +351,12 @@ export function useOnboardingTour(options: OnboardingOptions) {
             await new Promise(resolve => setTimeout(resolve, TIMING.INTERACTIVE_WAIT_MS))
 
             // Verify driver is still active and not destroyed
-            if (!driverInstance || !driverInstance.isActive()) {
+            if (onboardingStore.getDriverInstance() !== activeDriver || !activeDriver.isActive()) {
               return
             }
 
             // Check if we're still on the same step - abort if step changed during wait
-            const currentIndex = driverInstance.getActiveIndex() ?? 0
+            const currentIndex = activeDriver.getActiveIndex() ?? 0
             if (currentIndex !== boundStepIndex) {
               return
             }
@@ -350,8 +372,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
             }
 
             // Final check before moving
-            if (driverInstance && driverInstance.isActive()) {
-              driverInstance.moveNext()
+            if (onboardingStore.getDriverInstance() === activeDriver &&
+                activeDriver.isActive() && activeDriver.getActiveIndex() === boundStepIndex) {
+              activeDriver.moveNext()
             }
           }
 
@@ -405,6 +428,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
           globalKeyboardHandler = null
         }
         onboardingStore.setDriverInstance(null)
+        driverInstance = null
       }
     })
 
@@ -417,9 +441,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        markAsSeen()
-        driverInstance.destroy()
-        onboardingStore.setDriverInstance(null)
+        finishTour(driverInstance)
         return
       }
 
@@ -502,21 +524,26 @@ export function useOnboardingTour(options: OnboardingOptions) {
   }
 
   const nextStep = async (delay = 300) => {
-    if (!driverInstance?.isActive()) return
+    const activeDriver = onboardingStore.getDriverInstance()
+    if (!activeDriver?.isActive()) return
+    const stepIndex = activeDriver.getActiveIndex()
     if (delay > 0) {
       await new Promise(resolve => setTimeout(resolve, delay))
     }
-    driverInstance.moveNext()
+    if (onboardingStore.getDriverInstance() === activeDriver &&
+        activeDriver.isActive() && activeDriver.getActiveIndex() === stepIndex) {
+      activeDriver.moveNext()
+    }
   }
 
   const isCurrentStep = (elementSelector: string): boolean => {
-    if (!driverInstance?.isActive()) return false
-    const activeElement = driverInstance.getActiveElement()
+    const activeDriver = onboardingStore.getDriverInstance()
+    if (!activeDriver?.isActive()) return false
+    const activeElement = activeDriver.getActiveElement()
     return activeElement?.matches(elementSelector) ?? false
   }
 
   const replayTour = () => {
-    clearSeen()
     void startTour()
   }
 
@@ -525,11 +552,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
       nextStep,
       isCurrentStep
     })
+    onboardingStore.setReplayCallback(replayTour)
 
-    if (onboardingStore.isDriverActive()) {
-      driverInstance = onboardingStore.getDriverInstance()
-      return
-    }
+    if (onboardingStore.isDriverActive()) return
 
     // 简易模式下禁用新手引导
     if (userStore.isSimpleMode) {
@@ -542,19 +567,21 @@ export function useOnboardingTour(options: OnboardingOptions) {
       return
     }
 
-    if (!options.autoStart || hasSeen()) return
+    const storageKey = getStorageKey()
+    if (!storageKey || !options.autoStart || hasSeen()) return
     autoStartTimer = setTimeout(() => {
-      void startTour()
+      if (getStorageKey() === storageKey && !userStore.isSimpleMode &&
+          !hasSeen() && !onboardingStore.isDriverActive()) {
+        void startTour()
+      }
     }, TIMING.AUTO_START_DELAY_MS)
   })
 
   onUnmounted(() => {
-    if (autoStartTimer) {
-      clearTimeout(autoStartTimer)
-      autoStartTimer = null
-    }
+    cancelPendingStart()
     // 关键修复：不再此处清理 globalKeyboardHandler，交由 driver.onDestroyed 管理
     onboardingStore.clearControlMethods()
+    onboardingStore.setReplayCallback(null)
   })
 
   return {

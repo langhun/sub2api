@@ -4,20 +4,34 @@
  */
 
 import { defineStore } from 'pinia'
-import { markRaw, ref, shallowRef } from 'vue'
+import { markRaw, ref, shallowRef, watch } from 'vue'
 import type { Driver } from 'driver.js'
+import { useAuthStore } from './auth'
 
 type VoidCallback = () => void
 type NextStepCallback = (delay?: number) => Promise<void>
 type IsCurrentStepCallback = (selector: string) => boolean
 
 export const useOnboardingStore = defineStore('onboarding', () => {
+  const authStore = useAuthStore()
   const replayCallback = ref<VoidCallback | null>(null)
   const nextStepCallback = ref<NextStepCallback | null>(null)
   const isCurrentStepCallback = ref<IsCurrentStepCallback | null>(null)
 
   // 全局 driver 实例，跨组件保持
   const driverInstance = shallowRef<Driver | null>(null)
+
+  // 页面切换时保留引导，登录会话结束或切换账号时销毁旧引导。
+  watch(
+    () => authStore.isAuthenticated && authStore.user
+      ? `${authStore.user.id}_${authStore.user.role}`
+      : null,
+    () => {
+      driverInstance.value?.destroy()
+      driverInstance.value = null
+    },
+    { flush: 'sync' }
+  )
 
   function setReplayCallback(callback: VoidCallback | null): void {
     replayCallback.value = callback

@@ -14,6 +14,8 @@ export const getAdminSteps = (t: (key: string) => string, isSimpleMode = false):
       title: t('onboarding.admin.welcome.title'),
       description: t('onboarding.admin.welcome.description'),
       align: 'center',
+      showButtons: ['next', 'previous', 'close'],
+      disableButtons: [],
       nextBtnText: t('onboarding.admin.welcome.nextBtn'),
       prevBtnText: t('onboarding.admin.welcome.prevBtn')
     }
@@ -252,6 +254,8 @@ export const getUserSteps = (t: (key: string) => string): DriveStep[] => [
       title: t('onboarding.user.welcome.title'),
       description: t('onboarding.user.welcome.description'),
       align: 'center',
+      showButtons: ['next', 'previous', 'close'],
+      disableButtons: [],
       nextBtnText: t('onboarding.user.welcome.nextBtn'),
       prevBtnText: t('onboarding.user.welcome.prevBtn')
     }
