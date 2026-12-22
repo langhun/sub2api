@@ -23,7 +23,20 @@ If the downstream can only send `/v1/chat/completions` and the target requires `
 
 ![Channel-specific conversion policy in Global Model Configuration](asset:verified-clients/newapi-policy.png "New API v1.0.0-rc.53 conversion settings in the local test instance")
 
-A successful downstream test returns Chat format while the DaiGua inbound request is logged as `/v1/responses`. Test through a real downstream request after saving the channel.
+## 4. Verify conversion with a New API token
+
+In New API, open **API Keys** and create a token in a group with access to the configured channel. Replace `127.0.0.1:13714` with your **New API** address and use a model ID published by that channel. Set `NEW_API_TOKEN` in your current terminal to the downstream token.
+
+```bash
+curl -sS http://127.0.0.1:13714/v1/chat/completions \
+  -H "Authorization: Bearer $NEW_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_MODEL_ID","messages":[{"role":"user","content":"Reply only OK"}],"stream":false}'
+```
+
+- A regular request should return HTTP 200 and Chat JSON. Read the reply in `choices[0].message.content`.
+- For streaming, change `"stream":false` to `"stream":true` and add `-N` to `curl`. Expect `chat.completion.chunk` events followed by `[DONE]`.
+- In DaiGua [Usage](/usage), filter by time, key, and model. When conversion is active, the inbound endpoint is `/v1/responses` for both requests. With conversion disabled in the test environment, the regular request reaches DaiGua as `/v1/chat/completions`.
 
 <!-- reference -->
 ## Conversion policy and common errors

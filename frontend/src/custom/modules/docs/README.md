@@ -46,7 +46,16 @@
 | Gemini CLI | 0.74.1 | Gemini API Key 登录方式、自定义地址和原生 Gemini 请求回复 |
 | SillyTavern | 1.20.1 | 自定义 Chat Completion 来源，实际测试消息成功 |
 | TavernAI 2 | 2.5.3 | 自定义 OpenAI 来源，关闭跳过检查后连接成功 |
-| New API | v1.0.0-rc.53 | 拉取上游模型并创建渠道，保存单渠道的转换策略 |
+| New API | v1.0.0-rc.53 | 下游令牌发起普通和流式 Chat 请求，两次均转给呆瓜 Responses 接口 |
+
+同一隔离实例的 New API 转换对照（2026-12-22，呆瓜 0.2.30，本地 SmolLM2）。
+
+| 转换策略 | 下游请求 | 呆瓜入站 | 下游收到 |
+| --- | --- | --- | --- |
+| 开启 | `POST /v1/chat/completions`，普通请求 | `POST /v1/responses` | HTTP 200，`chat.completion` JSON 和助手文本 |
+| 开启 | `POST /v1/chat/completions`，流式请求 | `POST /v1/responses` | HTTP 200，`chat.completion.chunk` 文本增量、`finish_reason: stop` 和 `[DONE]` |
+| 关闭 | `POST /v1/chat/completions`，普通请求 | `POST /v1/chat/completions` | HTTP 200，`chat.completion` JSON |
+| 恢复 | `POST /v1/chat/completions`，普通请求 | `POST /v1/responses` | HTTP 200，`chat.completion` JSON |
 
 2026-12-22 从本机核对了 27 个去重后的站外地址。11 个打开了预期的官方页面。OpenAI 的 3 个地址返回 403，Anthropic API 的 2 个地址跳到了地区限制页，xAI、Google、GitHub 和 Codex 配置页有 11 个地址未能从本机连通。文章保留官方来源，未能打开的页面不显示当日核验日期。通过 GitHub 官方内容接口另外核实了 New API v1.0.0-rc.53 的协议转换策略字段。
 

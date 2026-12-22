@@ -23,7 +23,20 @@
 
 ![全局模型配置中的单渠道转换策略 JSON](asset:verified-clients/newapi-policy.png "New API v1.0.0-rc.53 · 本地实测的转换策略设置")
 
-成功标志是下游依然得到 Chat 格式回复，呆瓜的入站记录显示 `/v1/responses`。只看到渠道测试通过时，再发送一次真实的下游短请求核对。
+## 4. 用 New API 下游令牌验证转换
+
+在 New API 左侧 **API 密钥** 创建令牌，并让令牌所属分组能使用刚配置的渠道。下面以本地 New API 为例。把 `127.0.0.1:13714` 换成你的 **New API** 地址，把模型 ID 换成该渠道开放的模型。请把下游令牌放进当前终端的 `NEW_API_TOKEN` 环境变量。
+
+```bash
+curl -sS http://127.0.0.1:13714/v1/chat/completions \
+  -H "Authorization: Bearer $NEW_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_MODEL_ID","messages":[{"role":"user","content":"Reply only OK"}],"stream":false}'
+```
+
+- 普通请求应返回 HTTP 200 和 Chat JSON。回复文字在 `choices[0].message.content`。
+- 测试流式时，把 `"stream":false` 改为 `"stream":true`，并在 `curl` 后加 `-N`。应陆续收到 `chat.completion.chunk`，最后看到 `[DONE]`。
+- 到呆瓜 [使用记录](/usage) 按时间、密钥和模型核对。转换生效时，两种请求的入站端点都是 `/v1/responses`。在测试环境关闭转换后，同样的普通请求会以 `/v1/chat/completions` 到站。
 
 <!-- reference -->
 ## 转换策略示例与排查
