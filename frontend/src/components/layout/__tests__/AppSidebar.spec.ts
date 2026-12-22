@@ -2,7 +2,18 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import zh from '@/i18n/locales/zh'
+import { useAppStore } from '@/stores/app'
+import type { PublicSettings } from '@/types'
+import { billingModeToSettings } from '@/utils/siteBillingMode'
+import AppSidebar from '../AppSidebar.vue'
+
+enableAutoUnmount(afterEach)
 
 const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../AppSidebar.vue')
 const componentSource = readFileSync(componentPath, 'utf8')
@@ -103,11 +114,35 @@ describe('AppSidebar subscription feature flag', () => {
     expect(componentSource).toMatch(/path: '\/admin\/subscriptions'[^\n]*featureFlag: flagSubscription/)
   })
 
-  it('derives the purchase entry label from the site billing mode', () => {
-    expect(componentSource).toContain("import { resolveSiteBillingMode } from '@/utils/siteBillingMode'")
-    expect(componentSource).toMatch(/case 'recharge_only':\s*return t\('nav\.recharge'\)/)
-    expect(componentSource).toMatch(/case 'subscription_only':\s*return t\('nav\.subscribe'\)/)
-    expect(componentSource).toMatch(/path: '\/purchase'[^\n]*label: purchaseNavLabel\.value/)
+  it.each([
+    ['recharge_only', '余额充值'],
+    ['subscription_only', '订阅'],
+    ['recharge_and_subscription', '充值订阅']
+  ] as const)('shows the purchase label and opens /purchase in %s mode', async (mode, label) => {
+    const pinia = createPinia()
+    useAppStore(pinia).cachedPublicSettings = {
+      payment_enabled: true,
+      ...billingModeToSettings(mode)
+    } as PublicSettings
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    const page = { template: '<div />' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/purchase', component: page },
+        { path: '/:pathMatch(.*)*', component: page }
+      ]
+    })
+    await router.push('/dashboard')
+    const wrapper = mount(AppSidebar, {
+      global: { plugins: [pinia, i18n, router], stubs: { ThemeSwitcher: true } }
+    })
+
+    const purchaseLink = wrapper.get('a[href="/purchase"]')
+    expect(purchaseLink.text()).toBe(label)
+    await purchaseLink.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/purchase')
   })
 })
 
