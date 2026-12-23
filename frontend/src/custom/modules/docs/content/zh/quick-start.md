@@ -1,59 +1,36 @@
 <!-- beginner -->
-## 步骤 1：准备账号和余额
+## 1. 先拿到三样东西
 
-登录本站，确认账户可用且有余额或有效订阅。准备一个支持 OpenAI 兼容接口的客户端；第一次测试建议使用终端中的 `curl`。
+登录呆瓜后，从左侧打开 [API 密钥](/keys)，点击 **创建密钥**。名称可填「首次测试」。先选厂商，再选支持你要用的模型和协议的分组。保存后复制密钥，再点该行的 **使用密钥** 查看客户端配置。
 
-## 步骤 2：创建 API Key
+- 从密钥列表的复制按钮拿到 **API Key**。它相当于给软件用的密码，只在你信任的客户端中填写。
+- 从 **使用密钥** 复制对应客户端的 **接口地址**。OpenAI 兼容客户端通常填 `https://api.daigua.icu/v1`。
+- 用刚建的密钥查 [模型列表](/docs/models)，复制返回的 **模型 ID**。
 
-打开 **API 密钥**，点击创建。名称用于辨认用途；分组决定能调用哪些模型；额度和有效期可以限制损失范围。
+![创建密钥弹窗，包含名称、厂商、分组和高级选项](asset:site/create-key.png "呆瓜本地测试实例的真实界面，创建密钥弹窗")
 
-![创建 API Key 时需要填写的四个关键位置](asset:common/api-key-create.png "API Key 创建界面通用示意图")
+## 2. 选一种方式发送测试消息
 
-| 字段 | 这里填什么 |
-| --- | --- |
-| 名称 | 例如 `my-first-client` |
-| 分组 | 选择包含目标模型的分组 |
-| 额度 | 新手测试可设置较小额度 |
-| IP 限制 | 不确定时先留空，成功后再收紧 |
+- **用已有软件聊天**。在软件中添加自己管理的服务商，选它支持的 [协议](/docs/authentication)，填入地址、Key、模型 ID。初次测试关闭联网、附件和工具，发送「只回复 OK」。
+- **用 Windows 终端或其他命令行**。根据软件支持的协议打开 [Chat Completions](/docs/chat-completions)、[Responses 与 OpenAI SDK](/docs/sdk-openai)、[Anthropic Messages](/docs/messages) 或 [Gemini SDK](/docs/sdk-gemini)，复制其中的最小请求。
 
-复制按钮取得完整 Key。本文示例统一写成 `sk-demo-replace-me`，不要把真实 Key 发给他人。
+## 3. 确认成功
 
-## 步骤 3：确认模型和 Base URL
+聊天软件显示模型回复，或者终端返回 HTTP 200 和一段助手文本。想核对请求用的是哪个分组，可打开 [使用记录](/usage)，按时间和密钥查找。
 
-在 Key 的“使用”弹窗复制本站显示的 `api_base_url`，不要凭印象拼接域名。再请求模型列表：
+## 遇到问题
 
-```bash
-curl "<api_base_url>/models" \
-  -H "Authorization: Bearer sk-demo-replace-me"
-```
-
-从返回结果复制一个模型 ID。看不到目标模型时，先检查 Key 分组和模型白名单。
-
-## 步骤 4：发送测试消息
-
-```bash
-curl "<api_base_url>/chat/completions" \
-  -H "Authorization: Bearer sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<model-id>","messages":[{"role":"user","content":"Reply only OK"}]}'
-```
-
-响应里出现 assistant 内容并返回 `OK` 即为成功。随后到 **用量** 页面手动刷新，核对模型、状态和费用记录。
-
-## 失败时先检查三项
-
-1. Base URL 是否完全来自本站弹窗，并且没有重复 `/v1`。
-2. Key 是否启用、未过期、仍有额度，且分组允许该模型。
-3. 客户端使用的协议是否与端点匹配。
-
-仍失败时提交时间、模型 ID、端点、HTTP 状态码、响应头 `X-Request-ID` 和已脱敏错误体；不要提交完整 Key。
+- 找不到分组或模型。确认所选厂商，查 [模型列表](/docs/models)，再向站点支持确认账号能用的分组。
+- 页面让你登录或返回一段 HTML。检查客户端是否用了接口地址，尤其是 `/v1` 是否重复或缺失。
+- 显示 401、额度不足或限流。打开 [错误码](/docs/errors)，按 HTTP 状态和报错文字排查。
 
 <!-- reference -->
-## 最小接口参考
+## 接口地址速查
 
-- 模型发现：`GET <api_base_url>/models`
-- Chat Completions：`POST <api_base_url>/chat/completions`
-- Responses：`POST <api_base_url>/responses`
-- Anthropic Messages：`POST <site-root>/v1/messages`
+| 客户端 | 配置地址 | 一个完整请求路径 |
+| --- | --- | --- |
+| OpenAI SDK 与 OpenAI 兼容软件 | `https://api.daigua.icu/v1` | `/v1/chat/completions` 或 `/v1/responses` |
+| Anthropic SDK 和 Claude Code | `https://api.daigua.icu` | `/v1/messages` |
+| Google Gen AI Python SDK | `https://api.daigua.icu` | `/v1beta/models/{model}:generateContent` |
 
-`api_base_url` 是否已经包含 `/v1` 以本站弹窗为准。不要把 `/chat/completions` 写进 Base URL 字段。
+如果 **使用密钥** 为某个分组提供了专项地址，按照弹窗里的对应客户端配置填写。

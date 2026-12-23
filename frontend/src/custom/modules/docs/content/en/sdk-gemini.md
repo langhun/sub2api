@@ -1,74 +1,41 @@
 <!-- beginner -->
-## Step 1: Confirm the Gemini-compatible path
+## Verify the native Gemini API
 
-This site's Gemini-compatible endpoint is `<site-root>/v1beta/models/<model-id>:generateContent`. Create a dedicated key and copy a model ID actually visible to that key through `<api_base_url>/models`.
+Create an [API key](/docs/api-keys) in a group that supports the native Gemini protocol and check the model returned by [the API model list](/docs/models) at `/v1beta/models`. If the name is `models/your-id`, use `your-id` in the example.
 
-## Step 2: Send a REST test first
+Install Python and run `python -m pip install google-genai`. Save the code as `test_gemini.py`, update the model, run `python test_gemini.py`, and enter the DaiGua key at the prompt.
 
-```bash
-curl "<site-root>/v1beta/models/<model-id>:generateContent" \
-  -H "x-goog-api-key: sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"contents":[{"role":"user","parts":[{"text":"Reply only OK"}]}]}'
-```
-
-`OK` under `candidates[0].content.parts` means success. Do not debug SDK options before the REST request works.
-
-## Step 3: Install the Google Gen AI Python SDK
-
-```text
-python -m pip install google-genai
-```
-
-Put the key in an environment variable:
-
-```powershell
-$env:SUB2API_API_KEY = "sk-demo-replace-me"
-```
-
-```bash
-export SUB2API_API_KEY="sk-demo-replace-me"
-```
-
-## Step 4: Configure the SDK Base URL
 
 ```python
-import os
+from getpass import getpass
 from google import genai
 from google.genai import types
 
 client = genai.Client(
-    api_key=os.environ["SUB2API_API_KEY"],
+    api_key=getpass("DaiGua API key: "),
     http_options=types.HttpOptions(
-        base_url="<site-root>",
+        base_url="https://api.daigua.icu",
         api_version="v1beta",
     ),
 )
-
 response = client.models.generate_content(
-    model="<model-id>",
+    model="REPLACE_WITH_MODEL_ID",
     contents="Reply only OK",
 )
 print(response.text)
 ```
 
-Use `<site-root>`, not an OpenAI `api_base_url` that already contains `/v1`, and never put `:generateContent` in the Base URL.
+The terminal should print a reply. For 404, confirm the site root in `base_url` and `v1beta` in `api_version`. For 401, check the key. For a model error, list models using the native API again.
 
-## Step 5: Evaluate Gemini CLI afterward
+## If you want to use Gemini CLI
 
-Gemini CLI defaults to Google OAuth or `GEMINI_API_KEY`. Custom Base URL variables and behavior can change by CLI release. Use the site key only when the current official documentation explicitly supports the override and both REST and SDK tests already work. Record `gemini --version` and the final request URL.
+Gemini CLI 0.74.1 was verified against a local DaiGua instance. Run `gemini --version` and select **Gemini API Key** authentication. In the terminal that launches Gemini CLI, set `GEMINI_API_KEY` to your DaiGua key and `GOOGLE_GEMINI_BASE_URL` to `https://api.daigua.icu`. The client appends `/v1beta` to the site root.
 
-## Check these three items first
+From a test folder you created, run `gemini -m REPLACE_WITH_MODEL_ID -p "Reply only OK"`. If prompted for workspace trust, confirm only a directory you created and whose contents you know. Use a model ID from your key’s native model list. [Official Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/)
 
-1. The request uses `/v1beta` and `x-goog-api-key`, not an OpenAI path.
-2. The key group and `/models` contain the exact model ID.
-3. SDK `base_url` is `<site-root>` and `api_version` is `v1beta`.
-
-For further diagnosis provide SDK/CLI version, model, final URL, status, `X-Request-ID`, and a redacted error body. Never provide the full key.
+![Gemini CLI uses a custom base URL and receives a reply](asset:verified-clients/gemini-cli.png "Gemini CLI 0.74.1 in the local test environment")
 
 <!-- reference -->
-## Streaming endpoint
+## REST equivalent
 
-Streaming uses `<site-root>/v1beta/models/<model-id>:streamGenerateContent?alt=sse`. Its response differs from OpenAI SSE and must not be parsed with the Chat Completions `data: [DONE]` rule.
-
-`HttpOptions` is versioned SDK surface. Rerun the minimal request after upgrading `google-genai`. When SDK behavior differs from REST, keep REST as the protocol baseline and record the exact SDK version.
+Native text uses `POST /v1beta/models/{model}:generateContent` and `x-goog-api-key`. A minimal body is `{"contents":[{"role":"user","parts":[{"text":"Reply only OK"}]}]}`. Read output in `candidates[].content.parts[]`. For the streaming path, see [Streaming responses](/docs/streaming).

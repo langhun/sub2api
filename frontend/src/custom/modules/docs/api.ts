@@ -10,6 +10,7 @@ export interface DocsRevision {
   author_name: string
   created_at: string
   status: 'pending' | 'approved' | 'rejected'
+  archived?: boolean
   reviewer_name?: string
   reviewed_at?: string
   review_note?: string

@@ -1,263 +1,92 @@
 <!-- beginner -->
-## Step 1: Prepare the client and a separate configuration
+## 1. Identify the client's protocol
 
-This guide covers Grok Build CLI, Codex, Claude Code, OpenCode, OpenClaw, Hermes Agent, WorkBuddy, and ZCode. Confirm that the client starts and record its version. Do not enable MCP, long context, images, tools, or multi-agent workflows for the first connection.
+You need a DaiGua key, base URL, and model ID. [Create a dedicated key](/docs/api-keys) and [list its models](/docs/models). With a Grok group, verify text first in the [Grok API guide](/docs/grok).
 
-| Client | Configuration entry or common path | First protocol to test |
+| Client | Protocol | Example base URL |
 | --- | --- | --- |
-| Grok Build CLI | `~/.grok/config.toml` | Responses |
-| Codex | Windows `%USERPROFILE%\.codex\config.toml`; macOS/Linux `~/.codex/config.toml` | Responses |
-| Claude Code | Environment variables or `~/.claude/settings.json` | Messages |
-| OpenCode | `~/.config/opencode/opencode.json` | Chat Completions |
-| OpenClaw | Control UI → Settings → Model Providers | Chat Completions |
-| Hermes Agent | Run `hermes model` | OpenAI-compatible |
-| WorkBuddy | Settings → Models → Custom API | Chat Completions |
-| ZCode | Settings → Model settings → Add provider | OpenAI-compatible |
+| Grok Build, Codex | Responses | `https://api.daigua.icu/v1` |
+| Claude Code | Messages | `https://api.daigua.icu` |
+| OpenCode, OpenClaw, Hermes Agent, WorkBuddy | OpenAI Chat Completions when supported | `https://api.daigua.icu/v1` |
+| ZCode | Match the custom provider's API format to your group | `https://api.daigua.icu/v1` for Chat/Responses or site root for Messages |
 
-Do not commit user configuration files or real keys. The only key shown below is `sk-demo-replace-me`.
+The captures below show a local address and model. When connecting to DaiGua, use the site URL above and a model ID listed for your key.
 
-## Step 2: Create a client-specific API key
-
-Create a separate key under **API Keys** for each device or client, for example `codex-laptop`. Start with a small quota and no IP allowlist, then tighten the policy after the minimal test succeeds. Separate keys make revocation, usage review, and diagnostics practical.
-
-## Step 3: Confirm the group, protocol, and model
-
-List models with the new key:
-
-```bash
-curl "https://api.daigua.icu/v1/models" \
-  -H "Authorization: Bearer sk-demo-replace-me"
-```
-
-Copy an ID from `data[].id`; do not reuse a fixed model name from an old guide. Codex and Grok CLI require Responses, Claude Code requires Messages, and the configurations below for OpenCode, OpenClaw, WorkBuddy, and ZCode require Chat Completions.
-
-## Step 4: Copy the Base URL and identify appended paths
-
-Prefer `api_base_url` from the key's **Use key** dialog. The current public DaiGua example is `https://api.daigua.icu/v1`.
-
-| Client | Value to enter | Path appended by the client |
-| --- | --- | --- |
-| Grok CLI, Codex, OpenCode, OpenClaw, Hermes | `https://api.daigua.icu/v1` | `/responses` or `/chat/completions` |
-| Claude Code | `https://api.daigua.icu` | `/v1/messages` |
-| WorkBuddy | `https://api.daigua.icu/v1` | Appends `/chat/completions` by default |
-| ZCode with OpenAI protocol | `https://api.daigua.icu/v1` | OpenAI Chat path |
-
-Do not add `/chat/completions`, `/responses`, or `/messages` to a Base URL field. WorkBuddy accepts a full endpoint only when Custom protocol is enabled; this guide keeps it disabled.
-
-## Step 5: Configure the selected client
+## 2. Configure your client
 
 ### Grok Build CLI
 
-![Chinese annotated reference showing Grok Build CLI with the DaiGua Responses URL, environment variable, and dynamic model ID](asset:grok/grok-cli-config.png "Grok Build CLI: keep the Responses backend and read the key from an environment variable")
+In [API Keys](/keys), open **Use API Key** and choose Grok CLI and your system. Back up `~/.grok/config.toml` before merging the configuration. Prefer the `XAI_API_KEY` environment variable. Check `[endpoints]`, `[auth]`, and `[model."…"]`, especially `api_backend = "responses"` and the model ID. Run `grok --version` and `grok inspect`. Check your installed version against the [official xAI settings](https://docs.x.ai/build/settings).
+
+![Grok Build CLI Responses configuration and local test result](asset:verified-clients/grok-build.png "Grok Build CLI 1.0.116 in the local test environment")
+
+### Codex CLI
+
+Run `codex --version` and back up `~/.codex/config.toml` (on Windows, `%USERPROFILE%\.codex\config.toml`). Keep existing configuration you still need. Set `DAIGUA_API_KEY` in the terminal where you will run Codex, then merge the following configuration.
+
 
 ```toml
-[model."daigua-grok"]
-model = "<model-id>"
-base_url = "https://api.daigua.icu/v1"
-name = "DaiGua Grok"
-env_key = "XAI_API_KEY"
-api_backend = "responses"
-
-[models]
-default = "daigua-grok"
-```
-
-### Codex
-
-![Chinese annotated verification layout for a Codex 0.147.0 custom Responses provider](asset:grok/codex-provider.png "Codex: Responses provider, DaiGua URL, and WebSocket applicability")
-
-```toml
+model = "REPLACE_WITH_MODEL_ID"
 model_provider = "daigua"
-model = "<model-id>"
 
 [model_providers.daigua]
 name = "DaiGua"
 base_url = "https://api.daigua.icu/v1"
-env_key = "SUB2API_API_KEY"
+env_key = "DAIGUA_API_KEY"
 wire_api = "responses"
-requires_openai_auth = false
-supports_websockets = false
 ```
 
-Keep `wire_api = "responses"`. Grok and other compatibility routes default to HTTP/SSE, so keep WebSockets off. Set `supports_websockets = true` only for a verified OpenAI-native Responses group. `mode_router_v2_enabled` is unrelated and is not a global WebSocket switch.
+Run `codex exec "Reply only OK"`. See the [official Codex reference](https://developers.openai.com/codex/config-reference).
+
+![Codex CLI terminal showing the DaiGua Responses provider](asset:verified-clients/codex.png "Codex CLI 0.179.0 in the local test environment")
 
 ### Claude Code
 
-![Chinese annotated reference showing the Claude Code site root, API key, and model mappings](asset:grok/claude-code-env.png "Claude Code: omit /v1 from the root URL and map background models")
-
-```bash
-export ANTHROPIC_BASE_URL="https://api.daigua.icu"
-export ANTHROPIC_API_KEY="sk-demo-replace-me"
-export ANTHROPIC_MODEL="<model-id>"
-export ANTHROPIC_DEFAULT_OPUS_MODEL="<model-id>"
-export ANTHROPIC_DEFAULT_SONNET_MODEL="<model-id>"
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="<model-id>"
-export CLAUDE_CODE_SUBAGENT_MODEL="<model-id>"
-```
+Follow the [Claude Code gateway configuration](/docs/sdk-anthropic). Verify Messages first, then send a short prompt in the client.
 
 ### OpenCode
 
-![Chinese annotated reference for an OpenCode Chat Completions provider](asset:grok/opencode-provider.png "OpenCode: use the openai-compatible provider and an environment-variable key")
+Follow the [official provider guide](https://opencode.ai/docs/providers/) and check your version. Create or merge `opencode.json` in your project. Set `DAIGUA_API_KEY`, replace the model ID, then run `opencode` and pick the configured DaiGua model.
+
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "daigua/<model-id>",
   "provider": {
     "daigua": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "DaiGua",
       "options": {
         "baseURL": "https://api.daigua.icu/v1",
-        "apiKey": "{env:SUB2API_API_KEY}"
+        "apiKey": "{env:DAIGUA_API_KEY}"
       },
-      "models": {
-        "<model-id>": { "name": "DaiGua Model" }
-      }
+      "models": { "REPLACE_WITH_MODEL_ID": { "name": "DaiGua model" } }
     }
   }
 }
 ```
 
-### OpenClaw
+![OpenCode lists a model and receives a reply from local DaiGua](asset:verified-clients/opencode.png "OpenCode 1.19.6 in the local test environment")
 
-![Chinese annotated field reference for an OpenClaw custom provider](asset:clients/openclaw-provider.png "OpenClaw: explicitly register the provider, model, and Chat Completions protocol")
+### OpenClaw and Hermes Agent
 
-Add a custom provider in Control UI or merge this configuration:
+- **OpenClaw**. Add a custom provider under `models.providers`. Set `baseUrl`, `apiKey`, and `api: "openai-completions"`, then register the exact model ID in the provider's `models`. Select the model and run `openclaw models status --probe --probe-provider daigua` to verify provider access before sending a message. See [OpenClaw model providers](https://docs.openclaw.ai/concepts/model-providers).
+![OpenClaw probes the custom provider and reports ok](asset:verified-clients/openclaw.png "OpenClaw 2026.12.17 in the local test environment")
 
-```json5
-{
-  agents: { defaults: { model: { primary: "daigua/<model-id>" } } },
-  models: {
-    mode: "merge",
-    providers: {
-      daigua: {
-        baseUrl: "https://api.daigua.icu/v1",
-        apiKey: "${DAIGUA_API_KEY}",
-        api: "openai-completions",
-        models: [{ id: "<model-id>", name: "DaiGua Model" }]
-      }
-    }
-  }
-}
-```
+- **Hermes Agent**. Run `hermes model` and open the custom provider flow. Enter the Base URL, key, and model ID. Choose OpenAI-compatible Chat mode and test in the client. See the [official provider guide](https://hermesagent.com/docs/zh-Hans/integrations/providers).
 
-Setting a default alone is insufficient. A custom model must also exist in `models.providers.daigua.models[]`.
+![Hermes Agent terminal showing the custom provider and model](asset:verified-clients/hermes.png "Hermes Agent v1.0.8 source in the local test environment")
 
-### Hermes Agent
+### WorkBuddy and ZCode
 
-![Chinese annotated field reference for the Hermes Agent Custom Provider wizard](asset:clients/hermes-custom-provider.png "Hermes Agent: use hermes model to enter the custom URL, key, and model")
+- **WorkBuddy**. Add a custom model under **Settings → Models → Custom**. Enter the API address, key, and model ID. Use the Base URL when the client appends the OpenAI path, or follow the installed version's custom protocol prompt for a full endpoint. See [WorkBuddy's official screenshots](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Model#自定义模型).
+- **ZCode**. In the model selector, open **Add provider → Create custom provider**. Enter the name, base URL, API format, key, and model ID. Save and select the model. See [ZCode's official screenshots](https://zcode.z.ai/cn/docs/configuration#custom-provider).
 
-Run `hermes model`, choose **Custom / OpenAI-compatible**, and enter:
+## 3. Send a test and verify it
 
-| Field | Value |
-| --- | --- |
-| Provider name | `daigua` |
-| Base URL | `https://api.daigua.icu/v1` |
-| API Key | `sk-demo-replace-me` |
-| Model | `<model-id>` |
-
-A custom provider has no fixed environment-variable name. Follow the current wizard's storage choice.
-
-### WorkBuddy
-
-![Chinese annotated field reference for WorkBuddy Custom API settings](asset:clients/workbuddy-custom-api.png "WorkBuddy: keep Custom protocol off and let the client append the Chat Completions path")
-
-Open **Settings → Models → Custom API**:
-
-| Field | Value |
-| --- | --- |
-| URL | `https://api.daigua.icu/v1` |
-| API Key | `sk-demo-replace-me` |
-| Model name | `<model-id>` |
-| Custom protocol | Off |
-
-With Custom protocol off, WorkBuddy validates and appends `/chat/completions`. Enable it only when entering a full endpoint. Verify image, tool, and reasoning capabilities independently before enabling them.
-
-### ZCode
-
-![Chinese annotated field reference for a ZCode custom OpenAI provider](asset:clients/zcode-custom-provider.png "ZCode: add an OpenAI-compatible provider and register the model manually")
-
-Open **Settings → Model settings → Add provider**, then select OpenAI-compatible:
-
-| Field | Value |
-| --- | --- |
-| Name | `DaiGua` |
-| API Base URL | `https://api.daigua.icu/v1` |
-| API Key | `sk-demo-replace-me` |
-| Model ID | `<model-id>` |
-
-Use the Anthropic protocol only after `/v1/messages` succeeds for the target group; its Base URL is `https://api.daigua.icu`.
-
-## Step 6: Set key environment variables and select a model
-
-PowerShell:
-
-```powershell
-$env:SUB2API_API_KEY="sk-demo-replace-me"
-$env:XAI_API_KEY="sk-demo-replace-me"
-$env:DAIGUA_API_KEY="sk-demo-replace-me"
-```
-
-macOS/Linux:
-
-```bash
-export SUB2API_API_KEY="sk-demo-replace-me"
-export XAI_API_KEY="sk-demo-replace-me"
-export DAIGUA_API_KEY="sk-demo-replace-me"
-```
-
-Display names can differ, but the `<model-id>` sent to DaiGua must exactly match the current key's `/models` response.
-
-## Step 7: Send a minimal test message
-
-Verify the protocol with curl first, then send `Reply only OK` in the client:
-
-```bash
-curl "https://api.daigua.icu/v1/chat/completions" \
-  -H "Authorization: Bearer sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<model-id>","messages":[{"role":"user","content":"Reply only OK"}]}'
-```
-
-- Grok CLI: run `grok inspect`, then send a minimal prompt.
-- Codex: `codex exec --model <model-id> "Reply only OK"`.
-- Claude Code: `claude --model <model-id> -p "Reply only OK"`.
-- OpenCode: run `opencode debug config`, then send a minimal prompt.
-- OpenClaw: click **Test connection**, then send a message in Control UI.
-- Hermes: start `hermes` and send the message in a new session.
-- WorkBuddy and ZCode: select the new model in an empty conversation and send the message.
-
-## Step 8: Confirm success
-
-Success requires all of the following: the client displays the DaiGua provider, the model ID is correct, the prompt returns `OK`, and the DaiGua usage page shows the request without a protocol conversion error. Listing models does not prove that chat works, and one client succeeding does not validate another protocol.
-
-## Step 9: Check these three items first
-
-1. **Final URL:** eliminate duplicate `/v1` or `/chat/completions`, and ensure Claude Code did not receive `/v1` in its root URL.
-2. **Protocol and capability:** test Responses, Messages, and Chat Completions separately; restore tools, images, and reasoning parameters one at a time.
-3. **Key, group, and model:** confirm the environment variable reached the process, the key is enabled, the model remains in `/models`, and check quota plus `Retry-After`.
-
-## Step 10: Provide diagnostics if it still fails
-
-Provide the operating system, client and version, configuration entry, provider, redacted Base URL, model ID, protocol, timestamp and timezone, final request URL, status code, `X-Request-ID`, redacted error body, and a minimal reproduction. Never provide a full key, credential file, cookie, OAuth token, workspace source, or private conversation.
+Start with “Reply only OK” in a new conversation. Check [Usage](/usage) for the time and model. If it fails, check the key, the protocol and final request path, and whether the model is listed for that key. For support, share the full client version, redacted path and error, and `X-Request-ID`.
 
 <!-- reference -->
-## Reference: client protocol matrix
+## Configuration checks
 
-| Client | DaiGua endpoint | Constraint |
-| --- | --- | --- |
-| Grok Build CLI | `/v1/responses` | `api_backend = "responses"` |
-| Codex | `/v1/responses` | `wire_api = "responses"`; WebSocket depends on the route |
-| Claude Code | `/v1/messages` | Base URL is the site root |
-| OpenCode | `/v1/chat/completions` | `@ai-sdk/openai-compatible` cannot use a Responses-only group |
-| OpenClaw | `/v1/chat/completions` | Register custom models in the provider catalog |
-| Hermes Agent | `/v1/chat/completions` | Use a Custom OpenAI-compatible provider |
-| WorkBuddy | `/v1/chat/completions` | The client appends the endpoint by default |
-| ZCode | `/v1/chat/completions` or `/v1/messages` | Select the protocol supported by the group |
-
-## WebSocket and advanced capabilities
-
-DaiGua exposes a `GET /v1/responses` WebSocket ingress, but client settings must still match the selected group and upstream. `supports_websockets = true` is not a universal speed switch and can cause reconnect loops when used on the wrong route. `mode_router_v2_enabled = false` only disables the new account-mode router; it does not disable WebSockets.
-
-Do not infer context windows, images, tool calling, or reasoning levels from a model name. Start with a minimal text request and enable one capability at a time. Unsupported parameters generated by a client can produce `400` responses.
+Set environment variables in the terminal where you start the client. `env_key` contains the variable name. Keep the key in the variable value. Test plain text first. Refer to the official configuration for your installed version before enabling tools.

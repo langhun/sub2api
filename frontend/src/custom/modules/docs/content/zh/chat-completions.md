@@ -1,29 +1,32 @@
 <!-- beginner -->
-## 步骤 1：确认客户端支持 Chat Completions
+## 用 Chat Completions 发送一条消息
 
-使用 `POST <api_base_url>/chat/completions`。Base URL 配置框只填到 `/v1`，不要追加 `/chat/completions`。
+准备 [API Key](/docs/api-keys)、支持 Chat Completions 的分组和一条 [可用模型 ID](/docs/models)。下面选择与你的终端匹配的示例。替换 Key 和模型 ID。先测试纯文本。
 
-## 步骤 2：发送最小请求
+**Windows PowerShell**
 
-```json
-{
-  "model": "<model-id>",
-  "messages": [
-    { "role": "user", "content": "Reply only OK" }
-  ],
-  "stream": false
-}
+```powershell
+$headers = @{ Authorization = 'Bearer sk-demo-replace-me' }
+$body = @{
+  model = 'REPLACE_WITH_MODEL_ID'
+  messages = @(@{ role = 'user'; content = 'Reply only OK' })
+} | ConvertTo-Json -Depth 5
+$result = Invoke-RestMethod -Method Post -Uri 'https://api.daigua.icu/v1/chat/completions' -Headers $headers -ContentType 'application/json' -Body $body
+$result.choices[0].message.content
 ```
 
-成功时读取 `choices[0].message.content`。如果当前分组只支持 Responses，而客户端只能调用 Chat Completions，请更换支持 Responses 的客户端或分组。
+**macOS、Linux 或 Git Bash**
 
-## 失败时先检查三项
+```bash
+curl -sS 'https://api.daigua.icu/v1/chat/completions' \
+  -H 'Authorization: Bearer sk-demo-replace-me' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_MODEL_ID","messages":[{"role":"user","content":"Reply only OK"}]}'
+```
 
-1. 最终 URL 是否为 `/v1/chat/completions`。
-2. 模型是否出现在该 Key 的 `/v1/models`。
-3. 上游能力是否允许 Chat 兼容转换。
+成功时在 `choices[0].message.content` 看到回复。报模型不可用时，先用同一把 Key 查模型，再确认它支持 Chat。若软件使用 Responses，请按 [Responses 示例](/docs/sdk-openai) 配置。
 
 <!-- reference -->
-## 常用字段
+## 请求与响应
 
-`messages` 是按顺序排列的角色消息；`temperature`、`max_tokens`、工具调用和图片输入是否支持取决于模型与上游。不要用 Chat 的响应结构解析 Responses 或 Messages。
+`POST /v1/chat/completions` 接收 `model` 和 `messages`。`messages` 按对话顺序排列，多轮对话要带上你希望模型参考的消息。不同模型对可选参数的支持不同，先跑最小示例，再逐个添加。启用 `stream: true` 后按 [流式响应](/docs/streaming) 读取增量。

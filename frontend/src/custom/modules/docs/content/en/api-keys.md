@@ -1,34 +1,29 @@
 <!-- beginner -->
-## Step 1: Use a separate key per client
+## Create an API key
 
-Create distinct keys for SillyTavern, command-line tools, and server applications. A leaked client can then be revoked without interrupting the others.
+1. Sign in, open [API Keys](/keys), and click **Create API Key**.
+2. Enter a **Name**, such as “Desktop chat.” Pick a **Provider** and an available **Group**. The group determines which services the key can use and how requests are billed.
+3. Create a dedicated test key. To control its use, expand **Advanced options** and configure a quota, rate limit, expiration, or IP restriction as needed.
+4. Save and check that the key is listed as enabled. Copy and store it securely, then click **Use API Key** to find the client configuration.
 
-![API key creation and group settings](asset:common/api-key-create.png "Generic API key settings")
+![Name, provider, and group fields in the key creation dialog](asset:site/create-key.png "Actual Create API Key dialog in a local DaiGua test instance (Chinese UI)")
 
-## Step 2: Select a group and model
+## Change the group or disable a key
 
-The group controls upstream routing and model availability. After creation, call `/models` with that key; the live result is more reliable than model names shown in examples.
+Open the edit action on the key row. After changing groups, [list models](/docs/models) again with that key and check the model in your client. If you think a key leaked, disable it immediately and follow [Key security](/docs/security).
 
-## Step 3: Add limits
+## If a group is missing
 
-| Limit | Recommendation |
-| --- | --- |
-| Key quota | Start small for a new client |
-| Expiration | Set a date for temporary tests |
-| 5-hour/day/7-day limits | Contain runaway scripts |
-| IP allowlist | Use only with a stable server egress IP |
-| IP blocklist | Deny known untrusted sources |
-
-The list masks keys by default; use its copy action for the full value. Retest after changing a restriction.
-
-## Common errors
-
-- `API_KEY_DISABLED`: the key is disabled.
-- `API_KEY_QUOTA_EXHAUSTED` or `insufficient_quota`: the key quota is exhausted.
-- `ACCESS_DENIED`: the current client was rejected by IP rules.
-- Model not found: the group does not allow it, or a display name was used instead of the model ID.
+Check the provider filter first. Some groups require an active subscription or administrator access. If the key has an IP allowlist, check the public IP of the device or server making the request.
 
 <!-- reference -->
-## Security boundaries
+## Advanced options
 
-Key quota and account balance are separate limits. IP evaluation can use a client address supplied by a trusted proxy, so deployments must configure trusted forwarding sources correctly. During rotation, verify the replacement before revoking the old key.
+| Option | Meaning |
+| --- | --- |
+| Quota | Caps cumulative spending by this key, independently of balance and subscription. |
+| Rate limits | Cap the key's use over the applicable time windows. |
+| Expiration | Requests are rejected after the key expires. Update the expiration if the key still needs to be used. |
+| IP allowlist and blocklist | Restrict which public addresses or CIDR ranges may make requests. For hosted clients, use the host's outbound IP. |
+
+Use a dedicated key per client. For denied requests, see [Error codes](/docs/errors).

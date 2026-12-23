@@ -110,13 +110,13 @@ beforeEach(() => {
 describe('DocsView', () => {
   it('opens beginner steps by default and switches to reference', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.text()).toContain('步骤 1：准备 SillyTavern 和本站账号')
-    expect(wrapper.text()).not.toContain('部分旧版本出现')
+    expect(wrapper.text()).toContain('1. 准备连接信息')
+    expect(wrapper.text()).not.toContain('兼容设置')
     expect(wrapper.text()).toContain('DaiGua gateway and frontend implementation')
 
     const tabs = wrapper.findAll('[role="tab"]')
     await tabs[1].trigger('click')
-    expect(wrapper.text()).toContain('部分旧版本出现')
+    expect(wrapper.text()).toContain('兼容设置')
   })
 
   it('renders one customer support entry in the help center header', async () => {
@@ -135,7 +135,7 @@ describe('DocsView', () => {
   it('searches topic bodies and navigates to a result', async () => {
     const { wrapper, router } = await mountView()
     await wrapper.get('input[type="search"]').setValue('OpenCode')
-    expect(wrapper.text()).toContain('编程客户端与 CLI 接入')
+    expect(wrapper.text()).toContain('编程客户端接入')
     const topic = wrapper.findAll('.docs-topic-link').find((button) => button.text().includes('编程客户端'))
     expect(topic).toBeTruthy()
     await topic!.trigger('click')
@@ -146,10 +146,12 @@ describe('DocsView', () => {
   it('copies code and opens local images in the preview', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const { wrapper } = await mountView('/docs/quick-start')
+    const { wrapper, router } = await mountView('/docs/chat-completions')
     await wrapper.get('[data-docs-copy="true"]').trigger('click')
     expect(writeText).toHaveBeenCalled()
 
+    await router.push('/docs/quick-start')
+    await flushPromises()
     await wrapper.get('img[data-docs-image="true"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
@@ -163,12 +165,12 @@ describe('DocsView', () => {
 
   it('reports clipboard fallback failure and removes unregistered media', async () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) })
-    const entry = docsCatalog.find((item) => item.slug === 'quick-start')!
+    const entry = docsCatalog.find((item) => item.slug === 'sdk-openai')!
     const originalBody = entry.body.zh
     entry.body.zh += '\n<img src="//external.example/track.png" alt="external"><video src="https://external.example/video.mp4"></video>'
 
     try {
-      const { wrapper } = await mountView('/docs/quick-start')
+      const { wrapper } = await mountView('/docs/sdk-openai')
       await wrapper.get('[data-docs-copy="true"]').trigger('click')
       await flushPromises()
       expect(wrapper.get('[data-docs-copy="true"]').text()).toBe('复制代码')
@@ -177,6 +179,28 @@ describe('DocsView', () => {
     } finally {
       entry.body.zh = originalBody
     }
+  })
+
+  it('follows an internal article link in the same view', async () => {
+    const { wrapper, router } = await mountView('/docs/quick-start')
+    const link = wrapper.get('.docs-markdown a[href="/docs/models"]')
+    expect(link.attributes('target')).toBeUndefined()
+    await link.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/docs/models')
+    expect(wrapper.text()).toContain('用即将配置到软件里的 Key 查模型')
+  })
+
+  it('shows archived revisions in history without actions that can republish them', async () => {
+    authStoreMock.isAdmin = true
+    const previous = { id: 7, slug: 'quick-start', locale: 'zh', content: '# 旧版存档', edit_summary: '', author_name: 'Alice', created_at: '2026-08-15T00:00:00Z', status: 'approved', archived: true }
+    docsApiMock.listRevisions.mockResolvedValue({ current: null, history: [previous, { ...previous, id: 8, status: 'pending' }] })
+    const { wrapper } = await mountView('/docs/quick-start')
+    expect(wrapper.get('.docs-markdown').text()).toContain('先拿到三样东西')
+    await wrapper.get('button[title="历史"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.docs-history-item')).toHaveLength(2)
+    expect(wrapper.findAll('.docs-history-actions button')).toHaveLength(0)
   })
 
   it('redirects an unknown slug to quick start', async () => {

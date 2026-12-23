@@ -112,7 +112,7 @@
                 <a v-if="safeExternalUrl(source.url)" :href="safeExternalUrl(source.url)" target="_blank" rel="noopener noreferrer">{{ source.label }}</a>
                 <span v-else>{{ source.label }}</span>
                 <span class="docs-source-kind">{{ t(`docs.sourceKinds.${source.kind}`) }}</span>
-                <time :datetime="source.verifiedAt">{{ source.verifiedAt }}</time>
+                <time v-if="source.verifiedAt" :datetime="source.verifiedAt">{{ source.verifiedAt }}</time>
               </li>
             </ul>
           </section>
@@ -210,7 +210,7 @@ type DocsViewMode = 'beginner' | 'reference'
 interface TocItem { id: string; text: string; level: number }
 interface PreviewImage { src: string; alt: string; caption: string }
 
-const categoryOrder: readonly DocsCategory[] = ['start', 'api', 'sdk', 'clients', 'account', 'support']
+const categoryOrder: readonly DocsCategory[] = ['start', 'account', 'clients', 'api', 'sdk', 'support']
 const route = useRoute()
 const router = useRouter()
 const { locale: i18nLocale, t } = useI18n()
@@ -343,7 +343,7 @@ async function saveRevision(payload: { content: string; editSummary: string }) {
 }
 
 async function reviewRevision(revision: DocsRevision, decision: 'approve' | 'reject') {
-  if (!authStore.isAdmin || reviewingRevisionId.value !== null || revision.status !== 'pending') return
+  if (!authStore.isAdmin || reviewingRevisionId.value !== null || revision.archived || revision.status !== 'pending') return
   const messageKey = decision === 'approve' ? 'docs.reviewConfirm' : 'docs.rejectConfirm'
   if (!window.confirm(t(messageKey, { id: revision.id }))) return
   const reviewNote = decision === 'reject' ? (window.prompt(t('docs.reviewNotePrompt')) || '') : ''
@@ -368,7 +368,7 @@ async function reviewRevision(revision: DocsRevision, decision: 'approve' | 'rej
 
 async function revertRevision(revision: DocsRevision) {
   if (!authStore.isAdmin || revertingRevisionId.value !== null) return
-  if (!window.confirm(t('docs.revertConfirm', { id: revision.id }))) return
+  if (revision.archived || !window.confirm(t('docs.revertConfirm', { id: revision.id }))) return
   revertingRevisionId.value = revision.id
   revisionStatus.value = null
   try {
@@ -459,7 +459,7 @@ function renderMarkdown(content: string): { html: string; toc: TocItem[] } {
   })
 
   root.querySelectorAll<HTMLAnchorElement>('a').forEach((link) => {
-    if (/^https?:\/\//i.test(link.href)) {
+    if (/^https?:\/\//i.test(link.getAttribute('href') || '')) {
       link.target = '_blank'
       link.rel = 'noopener noreferrer'
     }
@@ -513,6 +513,17 @@ async function handleArticleClick(event: MouseEvent) {
     } catch {
       copyButton.textContent = t('docs.copyCode')
     }
+    return
+  }
+
+  const articleLink = target.closest<HTMLAnchorElement>('a')
+  const href = articleLink?.getAttribute('href')
+  if (href?.startsWith('/') && !href.startsWith('//') && !event.defaultPrevented
+    && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault()
+    mobileMenuOpen.value = false
+    await router.push(href)
+    window.scrollTo({ top: 0 })
     return
   }
 

@@ -1,35 +1,23 @@
 <!-- beginner -->
-## Step 1: Prepare the terminal
+## Choose the application
 
-Confirm the system clock is correct and install required runtimes. Gemini CLI currently requires Node.js 20+. Prefer the official Codex and Claude Code installers over old global npm instructions.
+If you already have a client that accepts a custom API, start with [Your first request](/docs/quick-start). The tools here run in a terminal. On Windows open **PowerShell**. On macOS open **Terminal**. Follow the current installation and version requirements for your operating system.
 
-## Step 2: Install a client
-
-| Client | Windows PowerShell | macOS / Linux |
+| Tool | Official installation instructions | Verify the install |
 | --- | --- | --- |
-| Codex | `irm https://chatgpt.com/codex/install.ps1 | iex` | `curl -fsSL https://chatgpt.com/codex/install.sh | sh` |
-| Claude Code | `irm https://claude.ai/install.ps1 | iex` or WinGet | `curl -fsSL https://claude.ai/install.sh | bash` |
-| Gemini CLI | `npm install -g @google/gemini-cli` | npm, Homebrew, or an official package |
-| Grok CLI | `irm https://x.ai/cli/install.ps1 | iex` | `curl -fsSL https://x.ai/cli/install.sh | bash` |
+| Codex CLI | [OpenAI installation guide](https://developers.openai.com/codex/cli) | `codex --version` |
+| Claude Code | [Anthropic installation guide](https://code.claude.com/docs/en/setup) | `claude --version` |
+| Gemini CLI | [Google's official repository](https://github.com/google-gemini/gemini-cli) | `gemini --version` |
 
-Install commands change over time. Recheck the official source linked by this topic before running one.
+1. Run the official installation command for your operating system and wait for it to finish.
+2. Close and reopen your terminal, then run the version check.
+3. Set your DaiGua URL and key with the guide for [coding clients](/docs/grok-cli), [Claude Code](/docs/sdk-anthropic), or [Gemini](/docs/sdk-gemini).
 
-## Step 3: Verify executables
+## If a command is missing
 
-```text
-codex --version
-claude --version
-gemini --version
-grok --version
-```
-
-If a command is missing, reopen the terminal and check whether the install directory is on `PATH`. Do not run daily AI clients as an administrator.
-
-## Step 4: Configure this site
-
-Installation alone does not connect the client. Continue to the OpenAI, Anthropic, Gemini, or Grok CLI topic to configure the Base URL, environment variable, and model.
+Open a new terminal. Check that you installed the tool in the same environment where you are running it. For example, Windows PowerShell and WSL have separate installations. If using npm, check `node --version` and `npm --version` against the requirements.
 
 <!-- reference -->
-## Configuration locations
+## What to share with support
 
-The Windows home is normally `%USERPROFILE%`; macOS/Linux uses `$HOME`. Keep configuration in the user directory and out of repositories. Before uninstalling, remove user configuration and environment variables containing credentials.
+Include the operating system, installation method, exact client version, and the error. A successful version check confirms installation. The DaiGua connection is verified separately.

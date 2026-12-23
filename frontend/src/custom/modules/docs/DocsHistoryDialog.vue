@@ -8,10 +8,11 @@
             <span>{{ formatDate(revision.created_at) }}</span>
             <span>{{ t('docs.revisionBy', { author: revision.author_name }) }}</span>
             <span v-if="revision.id === currentRevisionId" class="docs-history-badge">{{ t('docs.current') }}</span>
-            <span :class="['docs-history-badge', `docs-history-status-${revision.status || 'approved'}`]">{{ statusLabel(revision.status) }}</span>
+            <span v-if="revision.archived" class="docs-history-badge">{{ t('docs.archived') }}</span>
+            <span v-else :class="['docs-history-badge', `docs-history-status-${revision.status || 'approved'}`]">{{ statusLabel(revision.status) }}</span>
           </div>
           <div class="docs-history-actions">
-            <template v-if="canReview && revision.status === 'pending'">
+            <template v-if="canReview && !revision.archived && revision.status === 'pending'">
               <button type="button" class="docs-history-action docs-history-approve" :disabled="reviewingId === revision.id" @click="emit('review', revision, 'approve')">
                 <Icon name="check" size="sm" />
                 {{ t('docs.approve') }}
@@ -21,7 +22,7 @@
                 {{ t('docs.reject') }}
               </button>
             </template>
-            <button v-if="canRevert && revision.id !== currentRevisionId && revision.status === 'approved'" type="button" class="docs-history-action" :disabled="revertingId === revision.id" @click="emit('revert', revision)">
+            <button v-if="canRevert && !revision.archived && revision.id !== currentRevisionId && revision.status === 'approved'" type="button" class="docs-history-action" :disabled="revertingId === revision.id" @click="emit('revert', revision)">
               <Icon name="refresh" size="sm" />
               {{ t('docs.revert') }}
             </button>

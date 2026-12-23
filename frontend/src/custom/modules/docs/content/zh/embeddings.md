@@ -1,24 +1,18 @@
 <!-- beginner -->
-## 步骤 1：选择向量模型
+## 把一小段文字转成向量
 
-使用 Key 请求 `/v1/models`，选择明确支持 Embeddings 的模型。聊天模型名称不能直接用于向量接口。
-
-## 步骤 2：发送请求
+向量是一组数字，常用于搜索相似文本或制作知识库。先创建 [API Key](/docs/api-keys)，并确认分组和目标模型开放 Embeddings 能力。复制 [模型 ID](/docs/models)。在 macOS、Linux 或 Git Bash 将下面的示例 Key 和模型替换成自己的值，再运行命令。
 
 ```bash
-curl "<api_base_url>/embeddings" \
-  -H "Authorization: Bearer sk-demo-replace-me" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<embedding-model-id>","input":["first document","second document"]}'
+curl -sS 'https://api.daigua.icu/v1/embeddings' \
+  -H 'Authorization: Bearer sk-demo-replace-me' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"REPLACE_WITH_EMBEDDING_MODEL_ID","input":"One sentence for a search index."}'
 ```
 
-成功时 `data` 中每一项包含 `embedding` 数组和对应索引。将向量维度与数据库索引配置保持一致。
-
-## 排障
-
-批量大小、输入长度和维度由具体上游决定；本站不承诺统一的“最多 96 条”。如果启用了请求审计，输入可能按站点策略记录，因此不要提交密码或私人数据。
+成功时 `data[0].embedding` 是一组数字。若接口或模型不可用，先确认同一把 Key 的分组确实开放了向量模型。若遇到输入限制，先发一小段文字验证。
 
 <!-- reference -->
-## 请求与响应
+## 建索引和查询使用同一个模型
 
-端点：`POST <api_base_url>/embeddings`。`input` 可为单个字符串或字符串数组，具体支持以模型为准。重试前先区分参数错误、模型不兼容和上游限流。
+`POST /v1/embeddings` 用 `input` 接收文本，批量输入和维度参数以模型支持为准。检索时使用建索引时的模型和维度，否则向量无法直接比较。更换模型或维度后重建受影响的索引。
