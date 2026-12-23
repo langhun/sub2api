@@ -41,6 +41,10 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		gifts := admin.Group("/gift-statistics")
+		gifts.GET("", h.Admin.User.GetGiftStatistics)
+		gifts.GET("/users/:id", h.Admin.User.GetUserGiftStatistics)
+		gifts.POST("/admin-grants/:id/reverse", h.Admin.User.ReverseRechargeGift)
 
 		// 分组管理
 		registerGroupRoutes(admin, h)

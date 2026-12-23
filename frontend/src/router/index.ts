@@ -472,6 +472,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/gift-statistics',
+    name: 'AdminGiftStatistics',
+    component: () => import('@/views/admin/GiftStatisticsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Gift Statistics',
+      titleKey: 'admin.giftStatistics.title',
+      descriptionKey: 'admin.giftStatistics.description'
+    }
+  },
+  {
     path: '/admin/groups',
     name: 'AdminGroups',
     component: () => import('@/views/admin/GroupsView.vue'),

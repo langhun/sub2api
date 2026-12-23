@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 // UserWithConcurrency wraps AdminUser with current concurrency info
@@ -93,9 +95,10 @@ type UpdateUserRequest struct {
 
 // UpdateBalanceRequest represents balance update request
 type UpdateBalanceRequest struct {
-	Balance   float64 `json:"balance" binding:"required,gt=0"`
-	Operation string  `json:"operation" binding:"required,oneof=set add subtract"`
-	Notes     string  `json:"notes"`
+	Balance     json.Number  `json:"balance" binding:"required"`
+	Operation   string       `json:"operation" binding:"required,oneof=set add subtract"`
+	Notes       string       `json:"notes"`
+	BonusAmount *json.Number `json:"bonus_amount,omitempty"`
 }
 
 type BindUserAuthIdentityRequest struct {
@@ -415,15 +418,57 @@ func (h *UserHandler) UpdateBalance(c *gin.Context) {
 		return
 	}
 
+	balance, err := req.Balance.Float64()
+	if err != nil || balance <= 0 || math.IsInf(balance, 0) || math.IsNaN(balance) {
+		response.BadRequest(c, "Invalid balance amount")
+		return
+	}
+	var giftService service.AdminGiftBalanceService
+	var principal, bonus decimal.Decimal
+	var key string
+	if req.BonusAmount != nil {
+		if req.Operation != "add" || len(req.Notes) > 2000 {
+			response.BadRequest(c, "Invalid recharge gift request")
+			return
+		}
+		var ok bool
+		giftService, ok = h.giftBalanceService(c)
+		if !ok {
+			return
+		}
+		principal, err = decimalGiftAmount(req.Balance)
+		if err == nil {
+			bonus, err = decimalGiftAmount(*req.BonusAmount)
+		}
+		if err != nil {
+			response.BadRequest(c, "Invalid recharge or gift amount")
+			return
+		}
+		key, ok = giftRequestKey(c)
+		if !ok {
+			return
+		}
+	}
+	// Keep the original payload representation for retained legacy requests.
 	idempotencyPayload := struct {
-		UserID int64                `json:"user_id"`
-		Body   UpdateBalanceRequest `json:"body"`
-	}{
-		UserID: userID,
-		Body:   req,
+		UserID int64 `json:"user_id"`
+		Body   any   `json:"body"`
+	}{UserID: userID, Body: req}
+	if giftService == nil {
+		idempotencyPayload.Body = struct {
+			Balance   float64 `json:"balance"`
+			Operation string  `json:"operation"`
+			Notes     string  `json:"notes"`
+		}{balance, req.Operation, req.Notes}
 	}
 	executeAdminIdempotentJSONWithResponse(c, "admin.users.balance.update", idempotencyPayload, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
-		user, execErr := h.adminService.UpdateUserBalance(ctx, userID, req.Balance, req.Operation, req.Notes)
+		var user *service.User
+		var execErr error
+		if giftService != nil {
+			user, execErr = giftService.RechargeWithGift(ctx, userID, giftActor(c), key, principal, bonus, req.Notes)
+		} else {
+			user, execErr = h.adminService.UpdateUserBalance(ctx, userID, balance, req.Operation, req.Notes)
+		}
 		if execErr != nil {
 			return nil, execErr
 		}

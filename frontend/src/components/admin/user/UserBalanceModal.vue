@@ -1,87 +1,132 @@
 <template>
-  <BaseDialog :show="show" :title="operation === 'add' ? t('admin.users.deposit') : t('admin.users.withdraw')" width="narrow" @close="$emit('close')">
-    <form v-if="user" id="balance-form" @submit.prevent="handleBalanceSubmit" class="space-y-5">
+  <BaseDialog
+    :show="show"
+    :title="isDeposit ? t('admin.giftStatistics.adminDeposit') : t('admin.users.withdraw')"
+    :close-on-escape="!submitting"
+    :show-close-button="!submitting"
+    width="narrow"
+    @close="$emit('close')"
+  >
+    <form v-if="user" id="balance-form" class="space-y-4" @submit.prevent="handleBalanceSubmit">
       <div class="flex items-center gap-3 rounded-xl bg-gray-50 p-4 dark:bg-dark-700">
-        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-primary-100"><span class="text-lg font-medium text-primary-700">{{ user.email.charAt(0).toUpperCase() }}</span></div>
-        <div class="flex-1"><p class="font-medium text-gray-900 dark:text-gray-100">{{ user.email }}</p><p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.users.currentBalance') }}: ${{ formatBalance(user.balance) }}</p></div>
-      </div>
-      <div>
-        <label class="input-label">{{ operation === 'add' ? t('admin.users.depositAmount') : t('admin.users.withdrawAmount') }}</label>
-        <div class="relative flex gap-2">
-          <div class="relative flex-1"><div class="absolute left-3 top-1/2 -translate-y-1/2 font-medium text-gray-500">$</div><input v-model.number="form.amount" type="number" step="any" min="0" required class="input pl-8" /></div>
-          <button v-if="operation === 'subtract'" type="button" @click="fillAllBalance" class="btn btn-secondary whitespace-nowrap">{{ t('admin.users.withdrawAll') }}</button>
+        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg font-medium text-primary-700">{{ user.email.charAt(0).toUpperCase() }}</div>
+        <div class="min-w-0">
+          <p class="break-all font-medium text-gray-900 dark:text-gray-100">{{ user.email }}</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.users.currentBalance') }} {{ formatBalance(user.balance) }}</p>
         </div>
       </div>
-      <div><label class="input-label">{{ t('admin.users.notes') }}</label><textarea v-model="form.notes" rows="3" class="input"></textarea></div>
-      <div v-if="form.amount > 0" class="rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950"><div class="flex items-center justify-between text-sm"><span class="text-gray-700 dark:text-gray-300">{{ t('admin.users.newBalance') }}:</span><span class="font-bold text-gray-900 dark:text-gray-100">${{ formatBalance(calculateNewBalance()) }}</span></div></div>
+      <div>
+        <label class="input-label" for="balance-amount">{{ isDeposit ? t('admin.giftStatistics.principal') : t('admin.users.withdrawAmount') }}</label>
+        <div class="flex gap-2">
+          <div class="relative flex-1">
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+            <input id="balance-amount" :value="form.amount" type="number" inputmode="decimal" step="any" min="0" required class="input pl-8" :disabled="submitting" @input="form.amount = ($event.target as HTMLInputElement).value" />
+          </div>
+          <button v-if="!isDeposit" type="button" class="btn btn-secondary whitespace-nowrap" :disabled="submitting" @click="form.amount = String(user.balance)">{{ t('admin.users.withdrawAll') }}</button>
+        </div>
+      </div>
+      <div v-if="isDeposit">
+        <label class="input-label" for="balance-gift">{{ t('admin.giftStatistics.bonusOptional') }}</label>
+        <div class="relative">
+          <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+          <input id="balance-gift" v-model.trim="form.bonus" inputmode="decimal" class="input pl-8" :placeholder="t('admin.giftStatistics.bonusPlaceholder')" :disabled="submitting" />
+        </div>
+        <p v-if="bonus === null" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">{{ t('admin.giftStatistics.invalidAmount') }}</p>
+      </div>
+      <div>
+        <label class="input-label" for="balance-notes">{{ t('admin.users.notes') }}</label>
+        <textarea id="balance-notes" v-model="form.notes" rows="2" class="input" :maxlength="isDeposit ? 200 : undefined" :disabled="submitting"></textarea>
+      </div>
+      <dl v-if="isDeposit && arrival !== null" class="space-y-1 rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm dark:border-primary-900 dark:bg-primary-950" aria-live="polite">
+        <div class="flex justify-between gap-3"><dt>{{ t('admin.giftStatistics.principalShort') }}</dt><dd class="break-all text-right font-semibold">{{ displayAmount(principal!) }}</dd></div>
+        <div class="flex justify-between gap-3"><dt>{{ t('admin.giftStatistics.bonusShort') }}</dt><dd class="break-all text-right font-semibold">{{ displayAmount(bonus!) }}</dd></div>
+        <div class="flex items-center justify-between gap-3 border-t border-primary-200 pt-2 font-bold dark:border-primary-800"><dt>{{ t('admin.giftStatistics.arrival') }}</dt><dd class="break-all text-right text-lg text-primary-700 dark:text-primary-300">{{ displayAmount(arrival) }}</dd></div>
+        <div class="flex justify-between gap-3"><dt>{{ t('admin.giftStatistics.projectedBalance') }}</dt><dd class="break-all text-right font-semibold">{{ projectedBalance }}</dd></div>
+      </dl>
+      <div v-else-if="!isDeposit && Number(form.amount) > 0" class="flex justify-between gap-3 rounded-xl bg-primary-50 p-4 text-sm dark:bg-primary-950">
+        <span>{{ t('admin.users.newBalance') }}</span><strong>{{ formatBalance(user.balance - Number(form.amount)) }}</strong>
+      </div>
+      <p v-if="isDeposit" class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.giftStatistics.bonusHint') }}</p>
     </form>
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button @click="$emit('close')" class="btn btn-secondary">{{ t('common.cancel') }}</button>
-        <button type="submit" form="balance-form" :disabled="submitting || !form.amount" class="btn" :class="operation === 'add' ? 'bg-emerald-600 text-white' : 'btn-danger'">{{ submitting ? t('common.saving') : t('common.confirm') }}</button>
+        <button class="btn btn-secondary" :disabled="submitting" @click="$emit('close')">{{ t('common.cancel') }}</button>
+        <button type="submit" form="balance-form" :disabled="submitting || !canSubmit" class="btn" :class="isDeposit ? 'bg-emerald-600 text-white' : 'btn-danger'">
+          {{ submitting ? t('common.saving') : isDeposit ? t('admin.giftStatistics.confirmDeposit') : t('common.confirm') }}
+        </button>
       </div>
     </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatGiftAmount, giftAmountDecimal, newGiftRequestKey, parseGiftAmount } from '@/utils/giftAmount'
 import type { AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 
-const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract' }>()
-const emit = defineEmits(['close', 'success']); const { t } = useI18n(); const appStore = useAppStore()
+const props = defineProps<{ show: boolean; user: AdminUser | null; operation: 'add' | 'subtract' }>()
+const emit = defineEmits(['close', 'success'])
+const { t } = useI18n()
+const appStore = useAppStore()
+const submitting = ref(false)
+const form = reactive({ amount: '', bonus: '', notes: '' })
+const attempts = new Map<string, string>()
 
-const submitting = ref(false); const form = reactive({ amount: 0, notes: '' })
-watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = '' } })
+watch([() => props.show, () => props.user?.id, () => props.operation], ([show]) => {
+  if (!show) return
+  Object.assign(form, { amount: '', bonus: '', notes: '' })
+  attempts.clear()
+})
 
-// 格式化余额：显示完整精度，去除尾部多余的0
-const formatBalance = (value: number) => {
-  if (value === 0) return '0.00'
-  // 最多保留8位小数，去除尾部的0
-  const formatted = value.toFixed(8).replace(/\.?0+$/, '')
-  // 确保至少有2位小数
-  const parts = formatted.split('.')
-  if (parts.length === 1) return formatted + '.00'
-  if (parts[1].length === 1) return formatted + '0'
-  return formatted
-}
+const isDeposit = computed(() => props.operation === 'add')
+const principal = computed(() => parseGiftAmount(form.amount))
+const bonus = computed(() => parseGiftAmount(form.bonus || '0'))
+const arrival = computed(() => principal.value !== null && principal.value > 0n && bonus.value !== null ? principal.value + bonus.value : null)
+const canSubmit = computed(() => isDeposit.value ? arrival.value !== null && parseGiftAmount(giftAmountDecimal(arrival.value)) !== null : Number(form.amount) > 0)
+const displayAmount = (amount: bigint) => formatGiftAmount(giftAmountDecimal(amount))
+const numberAsDecimal = (value: number) => value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 18 })
+const formatBalance = (value: number) => formatGiftAmount(numberAsDecimal(value))
+const projectedBalance = computed(() => {
+  if (arrival.value === null || !props.user) return '—'
+  const current = parseGiftAmount(numberAsDecimal(props.user.balance))
+  return current === null ? '—' : displayAmount(current + arrival.value)
+})
 
-// 填入全部余额
-const fillAllBalance = () => {
-  if (props.user) {
-    form.amount = props.user.balance
-  }
-}
-
-const calculateNewBalance = () => {
-  if (!props.user) return 0
-  const result = props.operation === 'add' ? props.user.balance + form.amount : props.user.balance - form.amount
-  // 避免浮点数精度问题导致的 -0.00 显示
-  return Math.abs(result) < 1e-10 ? 0 : result
-}
-const handleBalanceSubmit = async () => {
-  if (!props.user) return
-  if (!form.amount || form.amount <= 0) {
-    appStore.showError(t('admin.users.amountRequired'))
+async function handleBalanceSubmit() {
+  const user = props.user
+  if (!user || submitting.value) return
+  if (!canSubmit.value) {
+    appStore.showError(t(isDeposit.value ? 'admin.giftStatistics.invalidAmount' : 'admin.users.amountRequired'))
     return
   }
-  // 退款时验证金额不超过实际余额
-  if (props.operation === 'subtract' && form.amount > props.user.balance) {
+  if (!isDeposit.value && Number(form.amount) > user.balance) {
     appStore.showError(t('admin.users.insufficientBalance'))
     return
   }
   submitting.value = true
   try {
-    await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes)
-    appStore.showSuccess(t('common.success')); emit('success'); emit('close')
-  } catch (e: any) {
-    console.error('Failed to update balance:', e)
-    appStore.showError(extractApiErrorMessage(e, t('common.error')))
-  } finally { submitting.value = false }
+    if (isDeposit.value && principal.value !== null && bonus.value !== null) {
+      const amount = giftAmountDecimal(principal.value)
+      const bonusAmount = giftAmountDecimal(bonus.value)
+      const intent = JSON.stringify([amount, bonusAmount, form.notes])
+      const requestKey = attempts.get(intent) ?? newGiftRequestKey()
+      attempts.set(intent, requestKey)
+      await adminAPI.users.updateBalance(user.id, amount, 'add', form.notes, { bonusAmount, requestKey })
+    } else {
+      await adminAPI.users.updateBalance(user.id, Number(form.amount), props.operation, form.notes)
+    }
+    appStore.showSuccess(t('common.success'))
+    emit('success')
+    emit('close')
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
