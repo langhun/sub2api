@@ -741,6 +741,58 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("按需加载独立设置，切回时保留状态，未打开网关时跳过写入", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find("#settings-tab-general").exists()).toBe(true);
+    expect(getAdminApiKey).not.toHaveBeenCalled();
+    expect(getProviders).not.toHaveBeenCalled();
+    expect(getWebSearchEmulationConfig).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="passkey-settings"]').exists()).toBe(false);
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+    await openSecurityTab(wrapper);
+    await wrapper.get('[data-testid="totp-toggle"]').setValue(true);
+    await wrapper.get("#settings-tab-general").trigger("click");
+    await openSecurityTab(wrapper);
+    expect(getAdminApiKey).toHaveBeenCalledTimes(1);
+    expect((wrapper.get('[data-testid="totp-toggle"]').element as HTMLInputElement).checked).toBe(true);
+    await openGatewayTab(wrapper);
+    await openPaymentTab(wrapper);
+    await openGatewayTab(wrapper);
+    expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(1);
+    expect(getProviders).toHaveBeenCalledTimes(1);
+  });
+
+  it("网关配置读取失败后允许重试，成功后按原字段保存", async () => {
+    getWebSearchEmulationConfig.mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ enabled: true, providers: [] });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const retry = wrapper.findAll('button').find(button => button.text() === 'common.tryAgain');
+    expect(retry).toBeDefined();
+    await retry!.trigger("click");
+    await flushPromises();
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateWebSearchEmulationConfig).toHaveBeenCalledWith({ enabled: true, providers: [] });
+  });
+
+  it("网关配置加载失败时不以默认值覆盖已有配置", async () => {
+    getWebSearchEmulationConfig.mockRejectedValueOnce({ status: 503 });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    await flushPromises();
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+  });
+
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },
@@ -796,6 +848,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const wrapper = mountView();
     await flushPromises();
+await openSecurityTab(wrapper);
 
     expect(getPanelRateLimitSettings).toHaveBeenCalled();
     expect(wrapper.text()).toContain("admin.settings.panelRateLimit.title");
@@ -1485,6 +1538,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
+await openGatewayTab(wrapper);
 
     expect(wrapper.text()).toContain("OpenAI 实验调度策略");
     expect(wrapper.text()).toContain(
@@ -1652,6 +1706,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
+await openGatewayTab(wrapper);
     const input = wrapper.get('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
     expect(input.attributes("required")).toBeUndefined();
     await input.setValue("");
@@ -1682,6 +1737,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
+await openGatewayTab(wrapper);
     const input = wrapper.get<HTMLInputElement>('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
     expect(input.element.value).toBe("");
     await wrapper.find("form").trigger("submit.prevent");
@@ -1695,6 +1751,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
+await openGatewayTab(wrapper);
     expect(
       wrapper.find('[data-testid="openai-oauth-scheduling-rate-multiplier"]').exists(),
     ).toBe(false);
@@ -1799,8 +1856,10 @@ describe("admin SettingsView payment visible method controls", () => {
         },
       },
       setup(props) {
-        receivedProviders = props.providers as Array<Record<string, unknown>>;
-        return () => h("div", { class: "provider-list-capture" });
+        return () => {
+          receivedProviders = props.providers as Array<Record<string, unknown>>;
+          return h("div", { class: "provider-list-capture" });
+        };
       },
     });
 

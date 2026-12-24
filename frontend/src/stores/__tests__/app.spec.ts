@@ -450,6 +450,35 @@ describe('useAppStore', () => {
       expect(store.publicSettingsLoaded).toBe(false)
     })
 
+    it('ignores a stale response after a save and keeps the last good settings on failure', async () => {
+      const store = useAppStore()
+      const old = createDeferred<PublicSettings>()
+      const saved = createPublicSettings({ enable_apple_theme: false })
+      vi.mocked(getPublicSettings).mockReturnValueOnce(old.promise).mockResolvedValueOnce(saved)
+      const first = store.fetchPublicSettings()
+      await store.fetchPublicSettings(true, { afterSave: true })
+      old.resolve(createPublicSettings({ enable_apple_theme: true }))
+      await expect(first).resolves.toBeNull()
+      expect(window.__APP_CONFIG__?.enable_apple_theme).toBe(false)
+      vi.mocked(getPublicSettings).mockRejectedValueOnce(new Error('offline'))
+      await expect(store.fetchPublicSettings(true, { afterSave: true })).resolves.toBeNull()
+      expect(store.cachedPublicSettings?.enable_apple_theme).toBe(false)
+    })
+
+    it('does not restore invalidated injected settings or an obsolete request', async () => {
+      const store = useAppStore()
+      window.__APP_CONFIG__ = createPublicSettings()
+      store.initFromInjectedConfig()
+      const old = createDeferred<PublicSettings>()
+      vi.mocked(getPublicSettings).mockReturnValueOnce(old.promise).mockResolvedValueOnce(createPublicSettings({ version: '2' }))
+      const first = store.fetchPublicSettings(true)
+      store.clearPublicSettingsCache()
+      await store.fetchPublicSettings()
+      old.resolve(createPublicSettings())
+      await first
+      expect(store.siteVersion).toBe('2')
+    })
+
     it('clearPublicSettingsCache 清除缓存', () => {
       const windowAny = window as any
       windowAny.__APP_CONFIG__ = { site_name: 'Test' }

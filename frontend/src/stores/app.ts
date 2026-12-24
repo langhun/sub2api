@@ -314,7 +314,13 @@ export const useAppStore = defineStore('app', () => {
    * Fetch public settings (uses cache unless force=true)
    * @param force - Force refresh from API
    */
-  function fetchPublicSettings(force = false): Promise<PublicSettings | null> {
+  function fetchPublicSettings(force = false, options?: { afterSave: boolean }): Promise<PublicSettings | null> {
+    // A read started before a successful write can only return stale settings.
+    // Keep the last good snapshot visible until the new one is available.
+    if (options?.afterSave) {
+      publicSettingsRequest = null
+      force = true
+    }
     // An active request always wins over cache/force semantics so every caller observes
     // the same refresh result and no older request can overwrite a newer one.
     if (publicSettingsRequest) {
@@ -404,6 +410,7 @@ export const useAppStore = defineStore('app', () => {
 
     const request = apiRequest
       .then((data) => {
+        if (publicSettingsRequest !== request) return null
         const settings = normalizeSiteBranding(data)
         applySettings(settings)
         return settings
@@ -429,6 +436,10 @@ export const useAppStore = defineStore('app', () => {
   function clearPublicSettingsCache(): void {
     publicSettingsLoaded.value = false
     cachedPublicSettings.value = null
+    // applySettings mirrors the last response here. It is stale after invalidation.
+    if (typeof window !== 'undefined') delete window.__APP_CONFIG__
+    publicSettingsRequest = null
+    publicSettingsLoading.value = false
   }
 
   /**
