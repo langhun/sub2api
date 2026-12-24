@@ -230,4 +230,69 @@ describe('Upstream finance account cells', () => {
     expect(wallet.get('[data-testid="upstream-balance-value"]').text()).toContain('30')
     wallet.unmount()
   })
+
+  it('shows public group prices separately from old billed overrides without changing cost', async () => {
+    get.mockResolvedValueOnce({ data: { items: [{ account_id: 151, upstream: 'newapi', status: 'ok', amount: 4 }] } })
+      .mockResolvedValueOnce({ data: {
+        status: 'observed', group: 'vip', value: 0.25, public_group_rate: 0,
+        observed_at: new Date(Date.now() - 90_000_000).toISOString(), public_rate_at: new Date().toISOString()
+      } })
+    const props = options(151, { rate_multiplier: 2 })
+    const rate = mount(RateCell, props)
+    try {
+      await flushPromises()
+      await rate.get('[data-testid="newapi-rate-refresh"]').trigger('click')
+      await flushPromises()
+      expect(rate.text()).toContain('0.25x')
+      expect(rate.text()).toContain('历史实扣')
+      expect(rate.get('[data-testid="newapi-public-rate"]').text()).toContain('公开 0.0x')
+      expect(rate.get('[data-testid="newapi-rate-value"]').attributes('title')).toContain('/api/pricing')
+      await rate.setProps({ now: Date.now() + 310_000 })
+      expect(rate.text()).toContain('旧报价')
+      expect(rate.emitted('probe')).toBeUndefined()
+      expect(props.props.account.rate_multiplier).toBe(2)
+      expect(get).toHaveBeenCalledTimes(2)
+    } finally {
+      rate.unmount()
+    }
+  })
+
+  it.each([
+    [152, { source: 'subscription', subscription_remaining: 0, currency_symbol: '$' }, '订阅剩余 $0'],
+    [153, { source: 'subscription', subscription_unlimited: true }, '订阅不限额'],
+    [154, { status: 'failed', reason: 'access_denied' }, '拒绝访问'],
+    [155, { status: 'failed', reason: 'rate_limited' }, '限流'],
+    [156, { reason: 'endpoint_unavailable' }, '未开放余额接口']
+  ] as const)('displays scope or failure for %i without a wallet value', async (id, details, label) => {
+    get.mockResolvedValueOnce({ data: { items: [{ account_id: id, status: 'unavailable', upstream: 'sub2api', ...details }] } })
+    const cell = mount(BalanceCell, options(id))
+    try {
+      await flushPromises()
+      expect(cell.get('[data-testid="upstream-balance-value"]').text()).toContain(label)
+    } finally {
+      cell.unmount()
+    }
+  })
+
+  it('marks stale snapshots and failed refreshes without polling the upstream', async () => {
+    const previous = {
+      account_id: 157, status: 'ok', upstream: 'sub2api', source: 'wallet', amount: 0, currency_symbol: '$',
+      updated_at: new Date(Date.now() - 360_000).toISOString()
+    }
+    get.mockResolvedValueOnce({ data: { items: [previous] } })
+      .mockResolvedValueOnce({ data: { ...previous, refresh_failed: true, reason: 'rate_limited' } })
+    const cell = mount(BalanceCell, options(157))
+    try {
+      await flushPromises()
+      expect(cell.text()).toContain('已过期')
+      expect(get).toHaveBeenCalledTimes(1)
+      await cell.get('button').trigger('click')
+      await flushPromises()
+      expect(cell.text()).toContain('上次有效值')
+      expect(cell.get('[data-testid="upstream-balance-value"]').text()).toBe('$0')
+      expect(cell.get('[data-testid="upstream-balance-value"]').attributes('title')).toContain('限流')
+    } finally {
+      cell.unmount()
+    }
+  })
 })

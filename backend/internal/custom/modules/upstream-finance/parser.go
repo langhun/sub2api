@@ -18,16 +18,18 @@ const (
 )
 
 type balanceResult struct {
-	Status         string  `json:"status"`
-	Source         string  `json:"source"`
-	Amount         float64 `json:"amount"`
-	RawQuota       float64 `json:"raw_quota,omitempty"`
-	QuotaPerUnit   float64 `json:"quota_per_unit,omitempty"`
-	DisplayType    string  `json:"display_type,omitempty"`
-	CurrencySymbol string  `json:"currency_symbol,omitempty"`
-	KeyQuota       *float64
-	KeyUnlimited   bool
-	Message        string `json:"message,omitempty"`
+	Status                string  `json:"status"`
+	Source                string  `json:"source"`
+	Amount                float64 `json:"amount"`
+	RawQuota              float64 `json:"raw_quota,omitempty"`
+	QuotaPerUnit          float64 `json:"quota_per_unit,omitempty"`
+	DisplayType           string  `json:"display_type,omitempty"`
+	CurrencySymbol        string  `json:"currency_symbol,omitempty"`
+	KeyQuota              *float64
+	KeyUnlimited          bool
+	SubscriptionRemaining *float64
+	SubscriptionUnlimited bool
+	Message               string `json:"message,omitempty"`
 }
 
 func parseSub2APIBalance(body []byte) (balanceResult, error) {
@@ -35,32 +37,63 @@ func parseSub2APIBalance(body []byte) (balanceResult, error) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return balanceResult{}, fmt.Errorf("decode sub2api usage: %w", err)
 	}
+	invalid := balanceResult{Status: balanceStatusFailed, Message: "invalid usage response"}
+	if payload["error"] != nil || payload["success"] == false || payload["isValid"] == false || payload["code"] == false {
+		return invalid, nil
+	}
 	mode, _ := payload["mode"].(string)
 	if mode == "" {
 		mode, _ = payload["type"].(string)
 	}
-	if strings.EqualFold(mode, "quota_limited") {
-		result := balanceResult{Status: balanceStatusUnavailable, Source: "key_quota", Message: "the upstream returned API key quota, not the account wallet balance"}
-		if remaining, ok := numberField(payload, "remaining"); ok {
+	result := balanceResult{Status: balanceStatusUnavailable}
+	quota, _ := payload["quota"].(map[string]any)
+	unit := payload["unit"]
+	if unit == nil {
+		unit = quota["unit"]
+	}
+	switch unit {
+	case nil, "", "USD":
+		result.DisplayType, result.CurrencySymbol = "USD", "$"
+	case "CNY":
+		result.DisplayType, result.CurrencySymbol = "CNY", "¥"
+	case "TOKENS":
+		result.DisplayType = "TOKENS"
+	default:
+		return invalid, nil
+	}
+	remaining, hasRemaining := numberField(payload, "remaining")
+	switch strings.ToLower(mode) {
+	case "quota_limited":
+		result.Source = "key_quota"
+		if !hasRemaining {
+			remaining, hasRemaining = numberField(quota, "remaining")
+		}
+		if hasRemaining && remaining >= 0 {
 			result.KeyQuota = &remaining
-			result.DisplayType = "USD"
-			result.CurrencySymbol = "$"
 		}
 		return result, nil
-	}
-	if strings.EqualFold(mode, "unrestricted") || strings.EqualFold(mode, "wallet") {
-		amount, ok := numberField(payload, "balance")
-		if payload["subscription"] != nil || (!ok && strings.EqualFold(mode, "unrestricted")) {
-			return balanceResult{Status: balanceStatusUnavailable, Source: "subscription", Message: "the upstream did not expose a wallet balance for this key"}, nil
+	case "unrestricted", "wallet":
+		if payload["subscription"] != nil {
+			if _, ok := payload["subscription"].(map[string]any); !ok {
+				return invalid, nil
+			}
+			result.Source = "subscription"
+			if hasRemaining && remaining >= 0 {
+				result.SubscriptionRemaining = &remaining
+			}
+			result.SubscriptionUnlimited = hasRemaining && remaining == -1
+			return result, nil
 		}
-		if !ok {
-			amount, ok = numberField(payload, "remaining")
+		amount, ok := numberField(payload, "balance")
+		if !ok && strings.EqualFold(mode, "wallet") && payload["balance"] == nil {
+			amount, ok = remaining, hasRemaining
 		}
 		if ok {
-			return balanceResult{Status: balanceStatusOK, Source: "wallet", Amount: amount, DisplayType: "USD", CurrencySymbol: "$"}, nil
+			result.Status, result.Source, result.Amount = balanceStatusOK, "wallet", amount
+			return result, nil
 		}
 	}
-	return balanceResult{Status: balanceStatusUnavailable, Message: "upstream did not return a balance"}, nil
+	return invalid, nil
 }
 
 type newAPIStatus struct {
@@ -74,9 +107,10 @@ type newAPIStatus struct {
 func parseNewAPIStatus(body []byte) newAPIStatus {
 	var payload struct {
 		Success *bool        `json:"success"`
+		Error   any          `json:"error"`
 		Data    newAPIStatus `json:"data"`
 	}
-	if json.Unmarshal(body, &payload) != nil || (payload.Success != nil && !*payload.Success) || payload.Data.QuotaPerUnit <= 0 {
+	if json.Unmarshal(body, &payload) != nil || (payload.Success != nil && !*payload.Success) || payload.Error != nil || payload.Data.QuotaPerUnit <= 0 {
 		return newAPIStatus{}
 	}
 	return payload.Data
@@ -106,6 +140,9 @@ func parseNewAPIBalance(body []byte, status newAPIStatus) (balanceResult, error)
 		result.Message = ""
 		result.RawQuota = *payload.Data.UserQuota.TotalAvailable
 		result.Amount = result.RawQuota
+	}
+	if result.KeyQuota == nil && !result.KeyUnlimited && result.Status != balanceStatusOK {
+		return balanceResult{}, fmt.Errorf("missing NewAPI token quota")
 	}
 	if status.QuotaPerUnit <= 0 {
 		return result, nil

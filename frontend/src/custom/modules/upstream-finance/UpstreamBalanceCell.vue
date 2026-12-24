@@ -9,6 +9,9 @@
       >
         {{ displayValue }}
       </span>
+      <span v-if="result?.refresh_failed || stale" class="block text-[10px] text-amber-700 dark:text-amber-400" data-testid="balance-age">
+        {{ t(prefix + (result?.refresh_failed ? 'lastGood' : 'stale')) }}
+      </span>
       <time v-if="lastRead" :datetime="result?.updated_at" class="block truncate text-[10px] text-gray-500 dark:text-gray-400">
         {{ t(prefix + 'updatedAt', { time: lastRead.toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }) }}
       </time>
@@ -33,7 +36,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { AccountListItem } from '@/types'
-import { useUpstreamFinance } from './useUpstreamFinance'
+import { useFinanceClock, useUpstreamFinance } from './useUpstreamFinance'
 
 const props = defineProps<{ account: AccountListItem }>()
 const { t } = useI18n()
@@ -50,12 +53,32 @@ const keyLimit = computed(() => {
   if (result.value?.key_quota != null) return t(prefix + 'keyQuota', { amount: format(result.value.key_quota) })
   return ''
 })
+const clock = useFinanceClock()
+const stale = computed(() => !!lastRead.value && clock.value - lastRead.value.getTime() >= 300_000
+  && (result.value?.amount != null || !!keyLimit.value || result.value?.source === 'subscription'))
+const reasonKeys: Record<string, string> = {
+  access_denied: 'denied', rate_limited: 'limited', endpoint_unavailable: 'unsupported',
+  invalid_response: 'invalid', wallet_not_exposed: 'walletPermission'
+}
+const explanation = computed(() => {
+  const key = reasonKeys[result.value?.reason ?? '']
+  return key ? t(prefix + key) : ''
+})
+const plan = computed(() => {
+  const data = result.value
+  if (data?.source !== 'subscription') return ''
+  if (data.subscription_unlimited) return t(prefix + 'unlimitedPlan')
+  if (data.subscription_remaining == null) return t(prefix + 'planOnly')
+  return t(prefix + 'subscription', { amount: format(data.subscription_remaining) })
+})
 const displayValue = computed(() => {
-  if (failed.value) return t('admin.accounts.upstreamFinance.failed')
+  if (failed.value) return explanation.value || t(prefix + 'failed')
   if ((loading.value && !result.value) || result.value?.status === 'pending') return t(prefix + 'loading')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
   if (result.value.status !== 'ok' || result.value.amount == null) {
+    if (plan.value) return plan.value
     if (keyLimit.value) return keyLimit.value
+    if (explanation.value) return explanation.value
     return result.value.status === 'unavailable'
       ? t('admin.accounts.upstreamFinance.unavailable')
       : t('admin.accounts.upstreamFinance.failed')
@@ -65,7 +88,7 @@ const displayValue = computed(() => {
 const statusClass = computed(() => {
   if (failed.value) return 'text-red-600 dark:text-red-400'
   if (!result.value || result.value.status === 'pending') return 'text-gray-400 dark:text-gray-500'
-  if (result.value.refresh_failed) return 'text-amber-600 dark:text-amber-400'
+  if (result.value.refresh_failed || stale.value) return 'text-amber-600 dark:text-amber-400'
   if (result.value.status === 'ok') return 'text-emerald-600 dark:text-emerald-400'
   if (result.value.status === 'unavailable') return 'text-amber-600 dark:text-amber-400'
   return 'text-red-600 dark:text-red-400'
@@ -75,16 +98,19 @@ const lastRead = computed(() => {
   return date.getUTCFullYear() > 1 ? date : null
 })
 const tooltip = computed(() => {
-  if (failed.value) return result.value?.message || t('admin.accounts.upstreamFinance.failed')
+  if (failed.value) return explanation.value || t(prefix + 'failed')
   if (!result.value) return t('admin.accounts.upstreamFinance.notLoaded')
   const value = result.value
   if (value.status === 'pending') return t(prefix + 'loading')
   return [
     value.status === 'ok' ? t(prefix + 'wallet') : t(prefix + 'walletUnavailable'),
+    value.source ? t(prefix + 'source') + ' · ' + (value.upstream === 'newapi' ? 'New API /api/usage/token/' : 'Sub2API /v1/usage') : '',
     value.refresh_failed ? t(prefix + 'refreshFailed') : '',
+    stale.value ? t(prefix + 'staleHint') : '',
+    plan.value,
     lastRead.value ? t(prefix + 'updatedAt', { time: lastRead.value.toLocaleString() }) : '',
     keyLimit.value,
-    value.upstream === 'newapi' && value.status === 'unavailable' ? t(prefix + 'walletPermission') : value.message
+    explanation.value || (value.upstream === 'newapi' && value.status === 'unavailable' ? t(prefix + 'walletPermission') : value.message)
   ].filter(Boolean).join('\n')
 })
 </script>

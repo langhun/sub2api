@@ -439,7 +439,7 @@ func TestFinanceDoesNotFollowCredentialRedirect(t *testing.T) {
 	}))
 	defer server.Close()
 	m := NewModule(financeAccounts{server.URL}, localFinancePolicy)
-	_, _, err := m.request(context.Background(), server.URL, map[string]string{"Authorization": "Bearer sk-test-only"}, nil)
+	_, _, _, err := m.requestWithLimit(context.Background(), server.URL, map[string]string{"Authorization": "Bearer sk-test-only"}, nil, maxBodyBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,9 +471,9 @@ func TestFinanceNormalThousandLogWindow(t *testing.T) {
 func TestFinanceUnrecognizedHTTPFailureDoesNotClaimNewAPI(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
 	defer server.Close()
-	got, _, err := NewModule(nil, localFinancePolicy).fetchNewAPI(context.Background(), server.URL, nil, &service.Account{ID: 1})
-	if err != nil || got.Upstream != "unknown" || got.Status != "failed" {
-		t.Fatalf("unverified provider: %#v, %v", got, err)
+	got := NewModule(nil, localFinancePolicy).fetchNewAPI(context.Background(), server.URL, nil, &service.Account{ID: 1})
+	if got.Upstream != "unknown" || got.Status != "failed" {
+		t.Fatalf("unverified provider: %#v", got)
 	}
 }
 

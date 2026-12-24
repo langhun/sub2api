@@ -9,7 +9,10 @@
     >
       <span v-if="observed" class="font-mono">{{ formatMultiplier(rate!.value!) }}x</span>
       <span v-else>{{ t('admin.accounts.upstreamFinance.rateUnknown') }}</span>
-      <span v-if="observed" class="ml-1 text-[10px]">{{ t('admin.accounts.upstreamFinance.rateObserved') }}</span>
+      <span v-if="observed" class="ml-1 text-[10px]">{{ t(prefix + (oldObservation ? 'historical' : 'rateObserved')) }}</span>
+      <span v-if="publicValue != null" class="block text-[11px] text-gray-600 dark:text-gray-300" data-testid="newapi-public-rate">
+        {{ t(prefix + (oldPrice ? 'publicExpired' : 'publicRate'), { value: publicValue }) }}
+      </span>
     </span>
     <button type="button"
       class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded px-1 text-xs text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
@@ -41,6 +44,16 @@ const { canLoadRate, rate, rateLoading: loading, provider, loadRate } = useUpstr
 const observed = computed(() => rate.value?.status === 'observed'
   && typeof rate.value.value === 'number' && Number.isFinite(rate.value.value) && rate.value.value >= 0)
 const isNewAPI = computed(() => canLoadRate.value && (provider.value === 'newapi' || observed.value))
+const prefix = 'admin.accounts.upstreamFinance.'
+const publicValue = computed(() => {
+  const value = rate.value?.public_group_rate
+  return observed.value && typeof value === 'number' && Number.isFinite(value) && value >= 0 ? formatMultiplier(value) : null
+})
+const oldObservation = computed(() => props.now - Date.parse(rate.value?.observed_at ?? '') >= 86_400_000)
+const oldPrice = computed(() => {
+  const read = Date.parse(rate.value?.public_rate_at ?? '')
+  return !Number.isFinite(read) || props.now - read >= 300_000
+})
 const reasonKeys: Record<string, string> = {
   no_consumption: 'rateNoConsumption', rate_not_exposed: 'rateNotExposed',
   access_denied: 'rateAccessDenied', rate_limited: 'rateLimited',
@@ -48,7 +61,6 @@ const reasonKeys: Record<string, string> = {
   request_failed: 'rateRequestFailed', http_error: 'rateRequestFailed'
 }
 const details = computed(() => {
-  const prefix = 'admin.accounts.upstreamFinance.'
   if (!observed.value) return t(prefix + (reasonKeys[rate.value?.reason ?? ''] ?? 'rateNotExposed'))
   const at = rate.value?.observed_at ? new Date(rate.value.observed_at).toLocaleString() : '—'
   return [
@@ -56,7 +68,15 @@ const details = computed(() => {
     t(prefix + 'rateSource') + ': NewAPI /api/log/token',
     t(prefix + 'rateGroup') + ': ' + (rate.value?.group || '—'),
     t(prefix + 'rateModel') + ': ' + (rate.value?.model || '—'),
-    t(prefix + 'rateObservedAt') + ': ' + at
-  ].join('\n')
+    t(prefix + 'rateObservedAt') + ': ' + at,
+    publicValue.value != null ? 'New API /api/pricing · ' + t(prefix + 'publicWarning') : '',
+    publicValue.value != null && rate.value?.public_rate_at
+      ? t(prefix + 'priceAt', { time: new Date(rate.value.public_rate_at).toLocaleString() }) : '',
+    publicValue.value != null
+      ? t(prefix + 'ratePublicComparison', { value: publicValue.value })
+      : rate.value?.public_rate_reason
+        ? t(prefix + 'ratePublicUnavailable')
+        : ''
+  ].filter(Boolean).join('\n')
 })
 </script>

@@ -28,7 +28,7 @@ func (m *Module) newAPIStatus(ctx context.Context, root string, account *service
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		body, code, err := m.request(requestCtx, root+"/api/status", nil, account)
+		body, code, retry, err := m.requestWithLimit(requestCtx, root+"/api/status", nil, account, maxBodyBytes)
 		var value newAPIStatus
 		if err == nil && code >= 200 && code < 300 {
 			value = parseNewAPIStatus(body)
@@ -36,7 +36,7 @@ func (m *Module) newAPIStatus(ctx context.Context, root string, account *service
 		now := time.Now()
 		ttl := newAPIStatusTTL
 		if value.QuotaPerUnit <= 0 {
-			ttl = failureCacheTTL
+			ttl = max(failureCacheTTL, retry)
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()

@@ -72,7 +72,7 @@ func waitForTestBalanceBatch(t *testing.T, router http.Handler, ids string) []Ba
 	return nil
 }
 
-func TestFinanceBatchReturnsBeforeUpstreamAndSharesWalletByURL(t *testing.T) {
+func TestFinanceBatchReturnsBeforeUpstreamAndIsolatesWalletsByKey(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})
 	var once sync.Once
@@ -109,19 +109,18 @@ func TestFinanceBatchReturnsBeforeUpstreamAndSharesWalletByURL(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("list waited for the upstream")
 	}
-	// Complete the single in-flight wallet lookup without exposing another
-	// credential to the same URL.
+	// Each distinct credential must prove its own balance.
 	finish()
 	for range 3 {
 		items := waitForTestBalanceBatch(t, router, "1,2,3")
 		for i, item := range items {
 			if item.AccountID != int64(i+1) || item.Amount == nil || *item.Amount != 42 {
-				t.Fatalf("row %d did not get shared wallet: %#v", i, item)
+				t.Fatalf("row %d did not get its wallet: %#v", i, item)
 			}
 		}
 	}
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("upstream wallet calls = %d, want 1", got)
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("upstream wallet calls = %d, want 3", got)
 	}
 }
 
@@ -175,11 +174,11 @@ func TestFinanceOldWalletStaysReadableAndManualRefreshUpdatesOnlyThatWallet(t *t
 		fmt.Fprintf(w, `{"mode":"unrestricted","balance":%d}`, call)
 	}))
 	defer server.Close()
-	m := NewModule(distinctFinanceAccounts{financeAccounts{server.URL}}, localFinancePolicy)
+	m := NewModule(financeAccounts{server.URL}, localFinancePolicy)
 	router := gin.New()
 	m.RegisterRoutes(router.Group("/admin"))
 	first := waitForTestBalanceBatch(t, router, "1,2")
-	key := "wallet:" + server.URL
+	key := normalizeUpstreamKey(server.URL, "sk-test-only")
 	ageSnapshot := func() {
 		m.mu.Lock()
 		entry := m.cache[key]
@@ -199,7 +198,7 @@ func TestFinanceOldWalletStaysReadableAndManualRefreshUpdatesOnlyThatWallet(t *t
 	}
 	throttled, err := m.lookup(context.Background(), 1, true)
 	if err != nil || throttled.AccountID != 1 || calls.Load() != 2 {
-		t.Fatalf("another key for the same URL escaped cooldown: %#v, %v, %d calls", throttled, err, calls.Load())
+		t.Fatalf("another row with the same key escaped cooldown: %#v, %v, %d calls", throttled, err, calls.Load())
 	}
 	ageSnapshot()
 	upstreamFailure.Store(true)
@@ -279,5 +278,35 @@ func TestFinanceNewAPIThroughDifferentProxyDoesNotInheritURLWallet(t *testing.T)
 	got, err := m.lookupAccount(context.Background(), alternate, false)
 	if err != nil || got.Upstream != "newapi" || got.WalletID != "" || got.Amount == nil || *got.Amount != 8 {
 		t.Fatalf("the proxy route must identify its own upstream type: %#v, %v", got, err)
+	}
+}
+
+func TestFinanceSameSiteNeverInheritsAnotherKeysWallet(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/usage" {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Header.Get("Authorization") {
+		case "Bearer test-key-1":
+			fmt.Fprint(w, `{"mode":"unrestricted","balance":42}`)
+		case "Bearer test-key-2":
+			fmt.Fprint(w, `{"mode":"unrestricted","balance":7}`)
+		case "Bearer test-key-3":
+			fmt.Fprint(w, `{"mode":"quota_limited","remaining":0}`)
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer server.Close()
+	m := NewModule(distinctFinanceAccounts{financeAccounts{server.URL}}, localFinancePolicy)
+	router := gin.New()
+	m.RegisterRoutes(router.Group("/admin"))
+	first := waitForTestBalanceBatch(t, router, "1")[0]
+	items := waitForTestBalanceBatch(t, router, "2,3,4")
+	if first.Amount == nil || *first.Amount != 42 || items[0].Amount == nil || *items[0].Amount != 7 ||
+		first.WalletID == items[0].WalletID || items[1].Amount != nil || items[1].KeyQuota == nil || *items[1].KeyQuota != 0 ||
+		items[2].Status != balanceStatusFailed || items[2].Amount != nil {
+		t.Fatalf("mixed wallet and credential scopes: %#v, %#v", first, items)
 	}
 }
