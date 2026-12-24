@@ -75,5 +75,9 @@ func (m *Module) publicPricing(ctx context.Context, root string, account *servic
 		m.pricingCache[key] = price
 		return price, nil
 	})
-	return result.(publicPrices)
+	price, ok := result.(publicPrices)
+	if !ok {
+		return publicPrices{reason: "request_failed"}
+	}
+	return price
 }
