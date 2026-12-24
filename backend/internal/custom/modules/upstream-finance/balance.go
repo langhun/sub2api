@@ -33,7 +33,7 @@ func (entry cachedBalance) reusable(now time.Time, force bool) bool {
 		return true
 	}
 	if entry.value.RefreshFailed || entry.value.Status == balanceStatusFailed {
-		return now.Sub(entry.value.CheckedAt) < failureCacheTTL
+		return now.Sub(entry.value.CheckedAt) < max(failureCacheTTL, entry.value.retryAfter)
 	}
 	return entry.manual && now.Sub(entry.value.CheckedAt) < balanceRefreshThrottle
 }
@@ -154,18 +154,18 @@ func (m *Module) drainBalanceQueueLocked() {
 func (m *Module) runBalanceJob(job *balanceJob, manual, background bool) {
 	target := job.target
 	// The bounded upstream lookup outlives a page reload or a canceled waiter.
-	value, err := m.fetch(context.Background(), target.account, target.base, target.apiKey)
+	m.mu.Lock()
+	previous := m.cache[target.key].value
+	m.mu.Unlock()
+	value := m.fetch(context.Background(), target, previous)
 	now := time.Now()
-	if err != nil {
-		value = localBalance(nil, balanceStatusFailed, "unknown", "upstream balance lookup failed")
-	}
 	value.AccountID = 0
 	value.UpdatedAt = now
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := target.key
-	previous := m.cache[key].value
 	if canKeepBalance(previous, value) {
+		previous.Reason, previous.retryAfter = value.Reason, value.retryAfter
 		value = previous
 		value.RefreshFailed = true
 	} else if value.Status == balanceStatusOK && value.Source == "wallet" {
@@ -197,7 +197,7 @@ func (m *Module) runBalanceJob(job *balanceJob, manual, background bool) {
 }
 
 func canKeepBalance(previous, latest BalanceResponse) bool {
-	if previous.Status != balanceStatusOK {
+	if previous.Status != balanceStatusOK && previous.KeyQuota == nil && previous.SubscriptionRemaining == nil {
 		return false
 	}
 	if latest.Status == balanceStatusFailed {
@@ -205,6 +205,6 @@ func canKeepBalance(previous, latest BalanceResponse) bool {
 	}
 	// A positive key-quota or subscription classification from Sub2API
 	// replaces the row's result. Missing NewAPI user quota is not a balance.
-	return latest.Status == balanceStatusUnavailable && latest.Upstream == previous.Upstream &&
-		(latest.Upstream == "newapi" || latest.Source == "")
+	return latest.Reason == "endpoint_unavailable" || (previous.Status == balanceStatusOK &&
+		latest.Status == balanceStatusUnavailable && latest.Upstream == "newapi" && previous.Upstream == "newapi")
 }

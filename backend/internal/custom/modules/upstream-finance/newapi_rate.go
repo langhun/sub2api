@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"net/http"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 // RateObservation is historical billing evidence, never a declaration of the
 // current price. It must not be used for account rate synchronization or routing.
 type RateObservation struct {
+	retryAfter time.Duration
 	Status     string     `json:"status"`
 	Value      *float64   `json:"value,omitempty"`
 	Source     string     `json:"source,omitempty"`
@@ -89,29 +89,18 @@ func parseNewAPIRate(body []byte, now time.Time) RateObservation {
 const maxLogBodyBytes = 4 * 1024 * 1024
 
 func (m *Module) fetchNewAPIRate(ctx context.Context, root string, headers map[string]string, account *service.Account) RateObservation {
-	body, status, err := m.requestWithLimit(ctx, root+"/api/log/token", headers, account, maxLogBodyBytes)
-	result := RateObservation{Status: "unavailable", Source: "/api/log/token"}
-	switch {
-	case err != nil:
-		result.Reason = "request_failed"
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		result.Reason = "access_denied"
-	case status == http.StatusTooManyRequests:
-		result.Reason = "rate_limited"
-	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
-		result.Reason = "endpoint_unavailable"
-	case status < 200 || status >= 300:
-		result.Reason = "http_error"
-	default:
-		return parseNewAPIRate(body, time.Now())
+	body, status, delay, err := m.requestWithLimit(ctx, root+"/api/log/token", headers, account, maxLogBodyBytes)
+	if reason := requestFailure(status, err); reason != "" {
+		return RateObservation{Status: "unavailable", Source: "/api/log/token", Reason: reason, retryAfter: delay}
 	}
-	return result
+	return parseNewAPIRate(body, time.Now())
 }
 
 // A frontend HTML fallback or unrelated JSON must not classify a Sub2API site
 // as NewAPI. Only the token-usage envelope from that API is recognized.
 func isNewAPITokenUsage(body []byte) bool {
 	var payload struct {
+		Error   any   `json:"error"`
 		Code    *bool `json:"code"`
 		Success *bool `json:"success"`
 		Data    struct {
@@ -121,7 +110,7 @@ func isNewAPITokenUsage(body []byte) bool {
 	if json.Unmarshal(body, &payload) != nil {
 		return false
 	}
-	if (payload.Code != nil && !*payload.Code) || (payload.Success != nil && !*payload.Success) {
+	if payload.Error != nil || (payload.Code != nil && !*payload.Code) || (payload.Success != nil && !*payload.Success) {
 		return false
 	}
 	return payload.Data.Object == "token_usage"

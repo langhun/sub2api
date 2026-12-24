@@ -62,24 +62,28 @@ type cachedRate struct {
 }
 
 type BalanceResponse struct {
-	AccountID        int64     `json:"account_id"`
-	WalletID         string    `json:"wallet_id,omitempty"`
-	Upstream         string    `json:"upstream"`
-	Status           string    `json:"status"`
-	RefreshFailed    bool      `json:"refresh_failed,omitempty"`
-	Source           string    `json:"source,omitempty"`
-	Amount           *float64  `json:"amount,omitempty"`
-	RawQuota         *float64  `json:"raw_quota,omitempty"`
-	QuotaPerUnit     *float64  `json:"quota_per_unit,omitempty"`
-	DisplayType      string    `json:"display_type,omitempty"`
-	CurrencySymbol   string    `json:"currency_symbol,omitempty"`
-	KeyQuota         *float64  `json:"key_quota,omitempty"`
-	KeyUnlimited     bool      `json:"key_unlimited,omitempty"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	CheckedAt        time.Time `json:"checked_at"`
-	MultiplierStatus string    `json:"multiplier_status"`
-	Multiplier       *float64  `json:"multiplier,omitempty"`
-	Message          string    `json:"message,omitempty"`
+	AccountID             int64  `json:"account_id"`
+	WalletID              string `json:"wallet_id,omitempty"`
+	Upstream              string `json:"upstream"`
+	Status                string `json:"status"`
+	Reason                string `json:"reason,omitempty"`
+	retryAfter            time.Duration
+	SubscriptionRemaining *float64  `json:"subscription_remaining,omitempty"`
+	SubscriptionUnlimited bool      `json:"subscription_unlimited,omitempty"`
+	RefreshFailed         bool      `json:"refresh_failed,omitempty"`
+	Source                string    `json:"source,omitempty"`
+	Amount                *float64  `json:"amount,omitempty"`
+	RawQuota              *float64  `json:"raw_quota,omitempty"`
+	QuotaPerUnit          *float64  `json:"quota_per_unit,omitempty"`
+	DisplayType           string    `json:"display_type,omitempty"`
+	CurrencySymbol        string    `json:"currency_symbol,omitempty"`
+	KeyQuota              *float64  `json:"key_quota,omitempty"`
+	KeyUnlimited          bool      `json:"key_unlimited,omitempty"`
+	UpdatedAt             time.Time `json:"updated_at"`
+	CheckedAt             time.Time `json:"checked_at"`
+	MultiplierStatus      string    `json:"multiplier_status"`
+	Multiplier            *float64  `json:"multiplier,omitempty"`
+	Message               string    `json:"message,omitempty"`
 }
 
 func NewModule(accounts AccountStore, policy config.URLAllowlistConfig) *Module {
@@ -102,7 +106,7 @@ func financeCacheKey(base, apiKey string, account *service.Account) (string, boo
 }
 
 func financeProxySuffix(account *service.Account) string {
-	if account.Proxy != nil {
+	if account != nil && account.Proxy != nil {
 		digest := sha256.Sum256([]byte(account.Proxy.URL()))
 		return "#proxy=" + hex.EncodeToString(digest[:])
 	}
@@ -271,7 +275,7 @@ func (m *Module) lookupRate(ctx context.Context, account *service.Account, force
 		storedAt := time.Now()
 		ttl := rateObservationTTL
 		if value.Status != "observed" {
-			ttl = rateUnavailableTTL
+			ttl = max(rateUnavailableTTL, value.retryAfter)
 		}
 		m.mu.Lock()
 		if len(m.rateCache) >= 512 {
@@ -334,123 +338,57 @@ func (m *Module) lookup(ctx context.Context, accountID int64, force bool) (Balan
 	return m.lookupAccount(ctx, account, force)
 }
 
-func (m *Module) fetch(ctx context.Context, account *service.Account, base, apiKey string) (BalanceResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	root := strings.TrimRight(base, "/")
-	headers := map[string]string{"Authorization": "Bearer " + apiKey, "Accept": "application/json"}
-	result, recognized, newAPIErr := m.fetchNewAPI(ctx, root, headers, account)
-	if recognized && result.Upstream == "newapi" {
-		return result, newAPIErr
-	}
-	// A reverse proxy may block the NewAPI path even though Sub2API's
-	// usage endpoint is available. Prefer a recognized response.
-	sub2API, err := m.fetchSub2API(ctx, root, headers, account)
-	if err == nil && (sub2API.Source != "" || !recognized) {
-		return sub2API, nil
-	}
-	if recognized {
-		return result, newAPIErr
-	}
-	return sub2API, err
-}
-
-func (m *Module) fetchSub2API(ctx context.Context, root string, headers map[string]string, account *service.Account) (BalanceResponse, error) {
-	paths := []string{root + "/v1/usage", root + "/usage"}
-	var lastErr error
-	for _, endpoint := range paths {
-		body, status, err := m.request(ctx, endpoint, headers, account)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
-			continue
-		}
-		if status < 200 || status >= 300 {
-			return BalanceResponse{AccountID: account.ID, Upstream: "sub2api", Status: "failed", MultiplierStatus: "not_exposed", Message: fmt.Sprintf("upstream returned HTTP %d", status), UpdatedAt: time.Now()}, nil
-		}
-		parsed, err := parseSub2APIBalance(body)
-		if err != nil {
-			return BalanceResponse{}, err
-		}
-		return balanceResponseFromResult(account.ID, "sub2api", parsed), nil
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("sub2api balance endpoint not found")
-	}
-	return BalanceResponse{}, lastErr
-}
-
-func (m *Module) fetchNewAPI(ctx context.Context, root string, headers map[string]string, account *service.Account) (BalanceResponse, bool, error) {
-	endpoint := root + "/api/usage/token/"
-	body, status, err := m.request(ctx, endpoint, headers, account)
-	if err != nil {
-		return BalanceResponse{}, false, err
-	}
-	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
-		return BalanceResponse{}, false, nil
-	}
-	if status < 200 || status >= 300 {
-		return BalanceResponse{AccountID: account.ID, Upstream: "unknown", Status: "failed", MultiplierStatus: "not_exposed", Message: fmt.Sprintf("upstream returned HTTP %d", status), UpdatedAt: time.Now()}, true, nil
-	}
-	if !isNewAPITokenUsage(body) {
-		return BalanceResponse{}, false, nil
-	}
-	parsed, err := parseNewAPIBalance(body, m.newAPIStatus(ctx, root, account))
-	if err != nil {
-		parsed = balanceResult{Status: balanceStatusFailed, Message: "unable to read NewAPI wallet balance"}
-	}
-	return balanceResponseFromResult(account.ID, "newapi", parsed), true, nil
-}
-
-func (m *Module) request(ctx context.Context, endpoint string, headers map[string]string, account *service.Account) ([]byte, int, error) {
-	return m.requestWithLimit(ctx, endpoint, headers, account, maxBodyBytes)
-}
-
-func (m *Module) requestWithLimit(ctx context.Context, endpoint string, headers map[string]string, account *service.Account, limit int64) ([]byte, int, error) {
+func (m *Module) requestWithLimit(ctx context.Context, endpoint string, headers map[string]string, account *service.Account, limit int64) ([]byte, int, time.Duration, error) {
 	if _, err := m.validateURL(endpoint); err != nil {
-		return nil, 0, fmt.Errorf("upstream finance endpoint is not allowed")
+		return nil, 0, 0, fmt.Errorf("upstream finance endpoint is not allowed")
 	}
 	select {
 	case m.requestSlots <- struct{}{}:
 		defer func() { <-m.requestSlots }()
 	case <-ctx.Done():
-		return nil, 0, ctx.Err()
+		return nil, 0, 0, ctx.Err()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
+	}
+	if strings.HasSuffix(req.URL.Path, "/v1/usage") {
+		// Avoid the default 30-day statistics aggregation on Sub2API.
+		day := time.Now().UTC().Format(time.DateOnly)
+		req.URL.RawQuery = url.Values{"days": {"1"}, "start_date": {day}, "end_date": {day}}.Encode()
 	}
 	for key, value := range headers {
 		req.Header.Set(key, value)
 	}
 	options := httpclient.Options{Timeout: requestTimeout, ValidateResolvedIP: !m.urlPolicy.AllowPrivateHosts}
 	if account != nil && account.ProxyID != nil && (account.Proxy == nil || account.Proxy.ID != *account.ProxyID) {
-		return nil, 0, fmt.Errorf("account proxy is unavailable")
+		return nil, 0, 0, fmt.Errorf("account proxy is unavailable")
 	}
 	if account != nil && account.Proxy != nil {
 		options.ProxyURL = account.Proxy.URL()
 	}
 	shared, err := httpclient.GetClient(options)
 	if err != nil {
-		return nil, 0, fmt.Errorf("upstream finance HTTP client is unavailable")
+		return nil, 0, 0, fmt.Errorf("upstream finance HTTP client is unavailable")
 	}
 	client := *shared
 	client.CheckRedirect = noFinanceRedirect
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("upstream request failed")
+		return nil, 0, 0, fmt.Errorf("upstream request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.StatusCode, retryDelay(resp), nil
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if int64(len(body)) > limit {
-		return nil, resp.StatusCode, fmt.Errorf("upstream response exceeds size limit")
+		return nil, resp.StatusCode, 0, fmt.Errorf("upstream response exceeds size limit")
 	}
 	if err != nil {
-		return nil, resp.StatusCode, err
+		return nil, resp.StatusCode, 0, err
 	}
-	return body, resp.StatusCode, nil
+	return body, resp.StatusCode, 0, nil
 }
 
 func balanceResponseFromResult(accountID int64, upstream string, result balanceResult) BalanceResponse {
@@ -471,5 +409,10 @@ func balanceResponseFromResult(accountID int64, upstream string, result balanceR
 	response.CurrencySymbol = result.CurrencySymbol
 	response.KeyQuota = result.KeyQuota
 	response.KeyUnlimited = result.KeyUnlimited
+	response.SubscriptionRemaining = result.SubscriptionRemaining
+	response.SubscriptionUnlimited = result.SubscriptionUnlimited
+	if upstream == "newapi" && result.Status == balanceStatusUnavailable {
+		response.Reason = "wallet_not_exposed"
+	}
 	return response
 }
