@@ -230,12 +230,20 @@ describe('fluid shader lifecycle', () => {
     vi.spyOn(performance, 'now').mockReturnValue(0)
     handle = attachFluidShader(canvas, SITE_FLUID_PARAMS)
     width.mockClear()
+    gl.uniform1f.mockClear()
+    gl.uniform1i.mockClear()
+    gl.uniform2f.mockClear()
+    gl.uniform4f.mockClear()
 
     const [id, callback] = [...frames.entries()][0]
     frames.delete(id)
     callback(40)
     expect(gl.drawArrays).toHaveBeenCalledTimes(4)
     expect(width).not.toHaveBeenCalled()
+    expect(gl.uniform1f.mock.calls.map(([name]) => name)).toEqual(['u_time'])
+    expect(gl.uniform2f.mock.calls.map(([name]) => name)).toEqual(['u_mouse', 'u_velocity'])
+    expect(gl.uniform1i).not.toHaveBeenCalled()
+    expect(gl.uniform4f).not.toHaveBeenCalled()
 
     window.dispatchEvent(new Event('resize'))
     resizeCallback?.([], {} as ResizeObserver)

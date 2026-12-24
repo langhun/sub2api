@@ -160,7 +160,7 @@ void main() {
 
   uv += flowDir * influence * 0.15;
 
-  if (influence > 0.001) {
+  if (influence > 0.001 && u_noiseBoost != 0.0) {
     float localNoise = noise(uv * 2.0 + t * 1.5);
     uv += influence * u_noiseBoost * vec2(cos(localNoise * TWO_PI), sin(localNoise * TWO_PI));
   }
@@ -404,6 +404,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     return inactiveHandle
   }
 
+  let paramsChanged = true
   let disposed = false
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   let reducedMotion = motionQuery.matches
@@ -418,6 +419,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
   const resize = (): boolean => {
     const next = ambientSize(canvas)
     if (next.width === width && next.height === height && next.pixelRatio === pixelRatio) return false
+    paramsChanged = true
     pixelRatio = next.pixelRatio
     if (next.width !== width) canvas.width = width = next.width
     if (next.height !== height) canvas.height = height = next.height
@@ -461,12 +463,15 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     bindQuad(flowPosition)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, read.tex)
-    gl.uniform1i(flow.prev, 0)
     gl.uniform2f(flow.mouse, s.smoothX, s.smoothY)
     gl.uniform2f(flow.velocity, s.svx, s.svy)
-    gl.uniform1f(flow.brushRadius, p.mouseRadius)
-    gl.uniform1f(flow.brushStrength, p.mouseStrength)
-    gl.uniform1f(flow.decay, p.decay)
+    // Uniforms persist per program across draws and framebuffer switches.
+    if (paramsChanged) {
+      gl.uniform1i(flow.prev, 0)
+      gl.uniform1f(flow.brushRadius, p.mouseRadius)
+      gl.uniform1f(flow.brushStrength, p.mouseStrength)
+      gl.uniform1f(flow.decay, p.decay)
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
@@ -475,29 +480,32 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
     bindQuad(displayPosition)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, write.tex)
-    gl.uniform1i(display.flowmap, 0)
     const time = animationTime * 0.001 * (p.speed / 100)
     gl.uniform1f(display.time, time)
-    gl.uniform1f(display.pixelRatio, pixelRatio)
-    gl.uniform2f(display.resolution, width, height)
-    gl.uniform1f(display.scale, p.scale)
-    gl.uniform1f(display.rotation, p.rotation / 90)
-    gl.uniform2f(display.offset, p.offsetX / 100, p.offsetY / 100)
-    const [c1, c2, c3] = palette
-    gl.uniform4f(display.color1, c1[0], c1[1], c1[2], 1)
-    gl.uniform4f(display.color2, c2[0], c2[1], c2[2], 1)
-    gl.uniform4f(display.color3, c3[0], c3[1], c3[2], 1)
-    gl.uniform1f(display.colorCount, 3)
-    gl.uniform1f(display.proportion, p.proportion / 100)
-    gl.uniform1f(display.softness, p.softness / 100)
-    gl.uniform1f(display.shape, 0)
-    gl.uniform1f(display.shapeScale, p.shapeScale / 100)
-    gl.uniform1f(display.distortion, p.distortion / 100)
-    gl.uniform1f(display.swirl, p.swirl / 50)
-    gl.uniform1f(display.swirlIterations, p.swirlIterations)
-    gl.uniform1f(display.distortBoost, p.distortBoost)
-    gl.uniform1f(display.noiseBoost, p.noiseBoost)
-    gl.uniform1f(display.swirlBoost, p.swirlBoost)
+    if (paramsChanged) {
+      gl.uniform1i(display.flowmap, 0)
+      gl.uniform1f(display.pixelRatio, pixelRatio)
+      gl.uniform2f(display.resolution, width, height)
+      gl.uniform1f(display.scale, p.scale)
+      gl.uniform1f(display.rotation, p.rotation / 90)
+      gl.uniform2f(display.offset, p.offsetX / 100, p.offsetY / 100)
+      const [c1, c2, c3] = palette
+      gl.uniform4f(display.color1, c1[0], c1[1], c1[2], 1)
+      gl.uniform4f(display.color2, c2[0], c2[1], c2[2], 1)
+      gl.uniform4f(display.color3, c3[0], c3[1], c3[2], 1)
+      gl.uniform1f(display.colorCount, 3)
+      gl.uniform1f(display.proportion, p.proportion / 100)
+      gl.uniform1f(display.softness, p.softness / 100)
+      gl.uniform1f(display.shape, 0)
+      gl.uniform1f(display.shapeScale, p.shapeScale / 100)
+      gl.uniform1f(display.distortion, p.distortion / 100)
+      gl.uniform1f(display.swirl, p.swirl / 50)
+      gl.uniform1f(display.swirlIterations, p.swirlIterations)
+      gl.uniform1f(display.distortBoost, p.distortBoost)
+      gl.uniform1f(display.noiseBoost, p.noiseBoost)
+      gl.uniform1f(display.swirlBoost, p.swirlBoost)
+      paramsChanged = false
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
@@ -545,6 +553,7 @@ export function attachFluidShader(canvas: HTMLCanvasElement, params: FluidParams
       if (disposed) return
       current = { ...next }
       palette = colors(current)
+      paramsChanged = true
       render(performance.now())
     },
     stir: (x: number, y: number, vx: number, vy: number) => {
