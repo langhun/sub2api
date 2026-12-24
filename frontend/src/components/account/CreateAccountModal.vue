@@ -5425,14 +5425,21 @@ const canExchangeCode = computed(() => {
 })
 
 // Watchers
+async function loadTLSProfilesOnOpen() {
+  try {
+    const profiles = await adminAPI.tlsFingerprintProfiles.list()
+    tlsFingerprintProfiles.value = profiles.map(({ id, name }) => ({ id, name }))
+  } catch {
+    tlsFingerprintProfiles.value = []
+  }
+}
+
 watch(
   () => props.show,
   (newVal) => {
     if (newVal) {
       // Load TLS fingerprint profiles
-      adminAPI.tlsFingerprintProfiles.list()
-        .then(profiles => { tlsFingerprintProfiles.value = profiles.map(p => ({ id: p.id, name: p.name })) })
-        .catch(() => { tlsFingerprintProfiles.value = [] })
+      void loadTLSProfilesOnOpen()
       // Modal opened - fill related models
       allowedModels.value = [...getModelsByPlatform(form.platform)]
       // Antigravity: 默认使用映射模式并填充默认映射
@@ -5450,7 +5457,9 @@ watch(
     } else {
       resetForm()
     }
-  }
+  },
+  // The lazy dialog can mount already open. Skip resetForm during setup when closed.
+  { immediate: props.show }
 )
 
 // Sync form.type based on accountCategory, addMethod, and platform-specific type

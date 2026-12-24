@@ -1,13 +1,6 @@
 import { computed, ref, watch } from 'vue'
-
-export type ThemeMode = 'light' | 'dark' | 'auto' | 'time'
-export type ThemeStyle = 'default' | 'apple'
-
-type PublicThemeSettings = {
-  enable_apple_theme?: boolean
-  default_theme_mode?: ThemeMode
-  theme_style?: 'glass' | 'classic'
-}
+import { readDefaultMode, readThemeStyle, type PublicThemeSettings, type ThemeMode, type ThemeStyle } from './preferences'
+export type { ThemeMode, ThemeStyle } from './preferences'
 
 const THEME_MODE_KEY = 'theme'
 const THEME_MODE_VERSION_KEY = 'theme-mode-version'
@@ -60,18 +53,6 @@ function writeStoredMode(mode: ThemeMode): void {
   }
 }
 
-function readDefaultMode(settings?: PublicThemeSettings): ThemeMode {
-  const mode = settings?.default_theme_mode
-  return mode === 'light' || mode === 'dark' || mode === 'auto' || mode === 'time' ? mode : 'time'
-}
-
-function readThemeStyle(settings?: PublicThemeSettings): ThemeStyle {
-  if (typeof settings?.enable_apple_theme === 'boolean') {
-    return settings.enable_apple_theme ? 'apple' : 'default'
-  }
-  return settings?.theme_style === 'classic' ? 'default' : 'apple'
-}
-
 const injectedSettings = typeof window === 'undefined' ? undefined : window.__APP_CONFIG__
 const themeMode = ref<ThemeMode>(readStoredMode() ?? readDefaultMode(injectedSettings))
 const themeStyle = ref<ThemeStyle>(readThemeStyle(injectedSettings))
@@ -89,9 +70,12 @@ function applyTheme(): void {
   if (typeof document === 'undefined') return
   const html = document.documentElement
   html.classList.toggle('dark', effectiveMode.value === 'dark')
-  html.setAttribute('data-theme', themeStyle.value)
-  if (themeStyle.value === 'apple') html.setAttribute('data-glass', 'true')
-  else html.removeAttribute('data-glass')
+  if (html.getAttribute('data-theme') !== themeStyle.value) html.setAttribute('data-theme', themeStyle.value)
+  if (themeStyle.value === 'apple') {
+    if (html.getAttribute('data-glass') !== 'true') html.setAttribute('data-glass', 'true')
+  } else if (html.hasAttribute('data-glass')) {
+    html.removeAttribute('data-glass')
+  }
 }
 
 function syncTimeSchedule(): void {

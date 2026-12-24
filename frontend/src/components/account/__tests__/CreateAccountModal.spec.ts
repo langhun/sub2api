@@ -27,6 +27,8 @@ const {
   authIsSimpleMode: { value: true },
 }))
 
+const listProfilesOnOpen = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError: vi.fn(),
@@ -61,8 +63,7 @@ vi.mock('@/api/admin', () => ({
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
       getSettings: vi.fn().mockResolvedValue({}),
     },
-    tlsFingerprintProfiles: {
-      list: vi.fn().mockResolvedValue([]),
+    tlsFingerprintProfiles: { list: listProfilesOnOpen,
     },
   },
 }))
@@ -229,6 +230,16 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('首次挂载已打开的弹窗时加载指纹配置，重新打开后再次读取', async () => {
+    listProfilesOnOpen.mockClear()
+    const wrapper = mountModal()
+    expect(listProfilesOnOpen).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    expect(listProfilesOnOpen).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
 
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
     const wrapper = mountModal()

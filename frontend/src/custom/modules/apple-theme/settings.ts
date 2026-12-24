@@ -1,9 +1,10 @@
+import { readDefaultMode, readThemeStyle, type PublicThemeSettings, type ThemeMode } from './preferences'
 import type { CustomSettingsPanel, CustomSettingsValues } from '../../registry'
 import AppleThemeSettingsPanel from './admin/AppleThemeSettingsPanel.vue'
 
 interface AppleThemeSettings {
   enable_apple_theme: boolean
-  default_theme_mode: 'light' | 'dark' | 'auto' | 'time'
+  default_theme_mode: ThemeMode
 }
 
 const defaultAppleThemeSettings = (): AppleThemeSettings => ({
@@ -12,16 +13,10 @@ const defaultAppleThemeSettings = (): AppleThemeSettings => ({
 })
 
 function readSettings(settings: CustomSettingsValues): AppleThemeSettings {
-  const values = settings as Record<string, unknown>
+  const values = settings as PublicThemeSettings
   return {
-    enable_apple_theme: values.enable_apple_theme === true,
-    default_theme_mode:
-      values.default_theme_mode === 'light' ||
-      values.default_theme_mode === 'dark' ||
-      values.default_theme_mode === 'auto' ||
-      values.default_theme_mode === 'time'
-        ? values.default_theme_mode
-        : 'time',
+    enable_apple_theme: readThemeStyle(values) === 'apple',
+    default_theme_mode: readDefaultMode(values),
   }
 }
 

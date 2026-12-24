@@ -45,7 +45,7 @@
         </div>
 
         <!-- Tab: Security — Admin API Key -->
-        <div v-show="activeTab === 'security'" class="space-y-6">
+        <div v-if="visitedTabs.has('security')" v-show="activeTab === 'security'" class="space-y-6">
           <AdminAccessKeysSettings />
           <!-- 已有全权密钥只提供轮换和删除入口。 -->
           <details v-if="adminApiKeyExists" class="card">
@@ -162,7 +162,7 @@
         <!-- /Tab: Security — Admin API Key -->
 
         <!-- Tab: Gateway -->
-        <div v-show="activeTab === 'gateway'" class="space-y-6">
+        <div v-if="visitedTabs.has('gateway')" v-show="activeTab === 'gateway'" class="space-y-6">
           <!-- Overload Cooldown (529) Settings -->
           <div class="card">
             <div
@@ -1382,7 +1382,7 @@
         <!-- /Tab: Gateway -->
 
         <!-- Tab: Security — Registration, Turnstile, LinuxDo -->
-        <div v-show="activeTab === 'security'" class="space-y-6">
+        <div v-if="visitedTabs.has('security')" v-show="activeTab === 'security'" class="space-y-6">
           <!-- Registration Settings -->
           <div class="card">
             <div
@@ -3787,7 +3787,7 @@
         <!-- /Tab: Security — Registration, Turnstile, LinuxDo, OIDC -->
 
         <!-- Tab: Users -->
-        <div v-show="activeTab === 'users'" class="space-y-6">
+        <div v-if="visitedTabs.has('users')" v-show="activeTab === 'users'" class="space-y-6">
           <!-- Default Settings -->
           <div class="card">
             <div
@@ -4403,7 +4403,7 @@
         <!-- /Tab: Users -->
 
         <!-- Tab: Gateway — Claude Code, Scheduling -->
-        <div v-show="activeTab === 'gateway'" class="space-y-6">
+        <div v-if="visitedTabs.has('gateway')" v-show="activeTab === 'gateway'" class="space-y-6">
           <!-- Claude Code Settings -->
           <div class="card">
             <div
@@ -5807,7 +5807,14 @@
                 {{ t("admin.settings.webSearchEmulation.description") }}
               </p>
             </div>
-            <div class="space-y-5 p-6">
+            <div v-if="webSearchLoading" class="p-6" role="status">{{ t("common.loading") }}</div>
+            <div v-else-if="!webSearchReady" class="p-6" role="alert">
+              {{ t("common.loadFailed") }}
+              <button class="btn btn-secondary" type="button" @click="loadWebSearchConfig">
+                {{ t("common.tryAgain") }}
+              </button>
+            </div>
+            <div v-else class="space-y-5 p-6">
               <!-- Global Toggle -->
               <div class="flex items-center justify-between">
                 <div>
@@ -6846,7 +6853,7 @@
 	        <!-- /Tab: General -->
 
 	        <!-- Tab: Login Agreement -->
-	        <div v-show="activeTab === 'agreement'" class="space-y-6">
+	        <div v-if="visitedTabs.has('agreement')" v-show="activeTab === 'agreement'" class="space-y-6">
 	          <div class="card">
 	            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
 	              <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -7048,7 +7055,7 @@
         <!-- /Tab: Login Agreement -->
 
         <!-- Tab: Features (功能开关) -->
-        <div v-show="activeTab === 'features'" class="space-y-6">
+        <div v-if="visitedTabs.has('features')" v-show="activeTab === 'features'" class="space-y-6">
 		<component
 		  v-for="panel in customSettingsPanelsFor('entry-switches')"
 		  :is="panel.component"
@@ -7811,7 +7818,7 @@
 
         <!-- Tab: Email -->
         <!-- Tab: Payment -->
-        <div v-show="activeTab === 'payment'" class="space-y-6">
+        <div v-if="visitedTabs.has('payment')" v-show="activeTab === 'payment'" class="space-y-6">
           <!-- Payment System Settings -->
           <div class="card">
             <div
@@ -8370,7 +8377,7 @@
           />
         </div>
 
-        <div v-show="activeTab === 'email'" class="space-y-6">
+        <div v-if="visitedTabs.has('email')" v-show="activeTab === 'email'" class="space-y-6">
           <!-- Email disabled hint - show when email_verify_enabled is off -->
           <div v-if="!form.email_verify_enabled" class="card">
             <div class="p-6">
@@ -8792,7 +8799,7 @@
         <!-- /Tab: Email -->
 
         <!-- Custom feature settings are rendered from the overlay registry. -->
-        <div v-show="activeTab === 'features'" class="space-y-6">
+        <div v-if="visitedTabs.has('features')" v-show="activeTab === 'features'" class="space-y-6">
           <component
             v-for="panel in customSettingsPanelsFor('features')"
             :is="panel.component"
@@ -8802,7 +8809,7 @@
           />
         </div>
 
-        <div v-show="activeTab === 'backup'">
+        <div v-if="visitedTabs.has('backup')" v-show="activeTab === 'backup'">
           <BackupSettings />
         </div>
 
@@ -9016,6 +9023,8 @@ type SettingsTab =
   | "email"
   | "backup";
 const activeTab = ref<SettingsTab>("general");
+// Keep visited panels mounted so switching tabs preserves pending edits.
+const visitedTabs = reactive(new Set<SettingsTab>(["general"]));
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
@@ -9039,6 +9048,30 @@ const settingsTabKeyboardActions = {
 
 function selectSettingsTab(tab: SettingsTab): void {
   activeTab.value = tab;
+  if (visitedTabs.has(tab)) return;
+  visitedTabs.add(tab);
+  switch (tab) {
+    case "users":
+      void loadSubscriptionGroups();
+      break;
+    case "security":
+      void loadAdminApiKey();
+      void loadPanelRateLimitSettings();
+      break;
+    case "gateway":
+      void loadOllamaCloudUsageSettings();
+      void loadOpenCodeGoUsageSettings();
+      void loadOverloadCooldownSettings();
+      void loadRateLimit429CooldownSettings();
+      void loadStreamTimeoutSettings();
+      void loadRectifierSettings();
+      void loadBetaPolicySettings();
+      void loadWebSearchConfig();
+      break;
+    case "payment":
+      void loadProviders();
+      break;
+  }
 }
 
 function focusSettingsTab(tab: SettingsTab): void {
@@ -10347,7 +10380,12 @@ async function testWebSearchProvider() {
   }
 }
 
+// Only a confirmed read (or an explicit missing configuration) permits a write.
+const webSearchReady = ref(false);
+const webSearchLoading = ref(false);
 async function loadWebSearchConfig() {
+  if (webSearchLoading.value) return;
+  webSearchLoading.value = true;
   try {
     const [resp, proxiesResp] = await Promise.all([
       adminAPI.settings.getWebSearchEmulationConfig(),
@@ -10358,16 +10396,21 @@ async function loadWebSearchConfig() {
       webSearchConfig.providers = resp.providers || [];
     }
     webSearchProxies.value = proxiesResp.items || [];
+    webSearchReady.value = Boolean(resp);
   } catch (err: unknown) {
     // 404 is expected when config hasn't been created yet; show error for other failures
     const status = (err as { status?: number })?.status;
-    if (status !== 404 && status !== undefined) {
+    webSearchReady.value = status === 404;
+    if (!webSearchReady.value) {
       appStore.showError(extractApiErrorMessage(err, t("common.error")));
     }
+  } finally {
+    webSearchLoading.value = false;
   }
 }
 
 async function saveWebSearchConfig(): Promise<boolean> {
+  if (!webSearchReady.value) return true;
   try {
     for (const p of webSearchConfig.providers) {
       const raw = p.quota_limit;
@@ -11166,8 +11209,6 @@ async function loadSettings() {
 
     rememberSecuritySwitches();
 
-    // Load web search emulation config separately
-    await loadWebSearchConfig();
   } catch (error: unknown) {
     loadFailed.value = true;
     appStore.showError(
@@ -11265,6 +11306,7 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  const saveSearch = webSearchReady.value;
   saving.value = true;
   try {
     if (customSettingsValidationError.value) {
@@ -11882,11 +11924,13 @@ async function saveSettings() {
         }));
       openaiFastPolicyLoaded.value = true;
     }
-    // Save web search emulation config separately (errors handled internally)
-    const wsOk = await saveWebSearchConfig();
+    // 保存过程中切到网关并完成读取时，避免顺带写入未编辑的数据。
+    const wsOk = !saveSearch || await saveWebSearchConfig();
     // Refresh cached settings so sidebar/header update immediately
-    await appStore.fetchPublicSettings(true);
-    await adminSettingsStore.fetch(true);
+    await Promise.all([
+      appStore.fetchPublicSettings(true, { afterSave: true }),
+      adminSettingsStore.fetch(true),
+    ]);
     if (wsOk) {
       appStore.showSuccess(t("admin.settings.settingsSaved"));
     }
@@ -12855,20 +12899,7 @@ async function handleDeleteProvider() {
   }
 }
 
-onMounted(() => {
-  loadSettings();
-  loadSubscriptionGroups();
-  loadAdminApiKey();
-  loadOllamaCloudUsageSettings();
-  loadOpenCodeGoUsageSettings();
-  loadOverloadCooldownSettings();
-  loadRateLimit429CooldownSettings();
-  loadPanelRateLimitSettings();
-  loadStreamTimeoutSettings();
-  loadRectifierSettings();
-  loadBetaPolicySettings();
-  loadProviders();
-});
+onMounted(loadSettings);
 
 // =========================
 // Affiliate (邀请返利) 专属用户管理

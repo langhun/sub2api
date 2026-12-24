@@ -7,6 +7,22 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('AppleThemeSettingsPanel', () => {
+  it.each([
+    [{}, true],
+    [{ theme_style: 'glass' }, true],
+    [{ theme_style: 'classic' }, false],
+    [{ theme_style: 'classic', enable_apple_theme: true }, true],
+    [{ theme_style: 'glass', enable_apple_theme: false }, false],
+  ] as const)('preserves the effective style when saving %o', async (settings, enabled) => {
+    const { appleThemeSettingsPanels: [panel] } = await import('../settings')
+    for (const mode of ['auto', 'light', 'dark', 'time', 'invalid']) {
+      const form = panel.fromSettings({ ...settings, default_theme_mode: mode })
+      expect(panel.toPayload(form)).toEqual({
+        enable_apple_theme: enabled,
+        default_theme_mode: mode === 'invalid' ? 'time' : mode,
+      })
+    }
+  })
   it('lets an admin select the local-time default for the classic style', async () => {
     const wrapper = mount(AppleThemeSettingsPanel, {
       props: { modelValue: { enable_apple_theme: false, default_theme_mode: 'light' } },

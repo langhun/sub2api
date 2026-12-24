@@ -1327,7 +1327,7 @@ import { ref, reactive, computed, nextTick, watch, onMounted, onUnmounted, type 
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const { t } = useI18n()
-import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import { getSmartRouting, updateSmartRouting, type SmartRoutingProfile } from '@/custom/modules/smart-routing/api'
 import RoutingCandidateOptions from '@/custom/modules/smart-routing/RoutingCandidateOptions.vue'
 import RoutingGroupLabel from '@/custom/modules/smart-routing/RoutingGroupLabel.vue'
@@ -2193,7 +2193,7 @@ const loadUserGroupRates = async () => {
 
 const loadPublicSettings = async () => {
   try {
-    publicSettings.value = await authAPI.getPublicSettings()
+    publicSettings.value = await appStore.fetchPublicSettings()
   } catch (error) {
     console.error('Failed to load public settings:', error)
   }

@@ -126,7 +126,11 @@ export default defineConfig(({ mode }) => {
             }
 
             // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            if (id.includes('/xlsx/')) return 'vendor-xlsx'
+            if (id.includes('/@airwallex/')) return 'vendor-airwallex'
+            if (id.includes('/vue-draggable-plus/') || id.includes('/sortablejs/')) return 'vendor-drag'
+            if (id.includes('/qrcode/')) return 'vendor-qrcode'
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 

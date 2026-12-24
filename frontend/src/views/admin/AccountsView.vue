@@ -470,8 +470,8 @@
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
-    <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
+    <CreateAccountModal v-if="createMounted" :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
+    <EditAccountModal v-if="editMounted" :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <OpenAIRTModal :show="showOpenAIRT" :account="openAIRTAcc" @close="closeOpenAIRTModal" @updated="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
@@ -663,7 +663,12 @@ const loadProxies = async (): Promise<void> => {
     console.error('Failed to load proxies:', error)
   }
 }
+// 首次操作时再加载弹窗，关闭后保留实例，让过渡动画和表单重置照常执行。
+const createMounted = ref(false)
+const editMounted = ref(false)
 watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
+  if (showCreate.value) createMounted.value = true
+  if (showEdit.value) editMounted.value = true
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()
 })
 // Batch creation can partially succeed and keep the dialog open for the
