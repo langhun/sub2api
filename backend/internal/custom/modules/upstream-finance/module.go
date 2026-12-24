@@ -49,6 +49,8 @@ type Module struct {
 	backgroundJobs int
 	statusCache    map[string]cachedNewAPIStatus
 	statusFlight   singleflight.Group
+	pricingCache   map[string]publicPrices
+	pricingFlight  singleflight.Group
 	rateCache      map[string]cachedRate
 	rateFlight     singleflight.Group
 	rateRefresh    map[string]time.Time
@@ -90,8 +92,9 @@ func NewModule(accounts AccountStore, policy config.URLAllowlistConfig) *Module 
 	return &Module{
 		accounts: accounts, urlPolicy: policy,
 		cache: make(map[string]cachedBalance), balanceJobs: make(map[string]*balanceJob),
-		statusCache: make(map[string]cachedNewAPIStatus),
-		rateCache:   make(map[string]cachedRate), rateRefresh: make(map[string]time.Time),
+		statusCache:  make(map[string]cachedNewAPIStatus),
+		pricingCache: make(map[string]publicPrices),
+		rateCache:    make(map[string]cachedRate), rateRefresh: make(map[string]time.Time),
 		requestSlots: make(chan struct{}, financeConcurrency),
 	}
 }
@@ -190,7 +193,7 @@ func (m *Module) getRate(c *gin.Context) {
 	response.Success(c, m.lookupRate(ctx, account, c.Query("refresh") == "1"))
 }
 
-// lookupRate caches only historical observations. These values are not wallet
+// lookupRate caches historical observations and optional public comparisons. These values are not wallet
 // balance data and must never be used to write account routing or rate settings.
 func (m *Module) lookupRate(ctx context.Context, account *service.Account, force bool) RateObservation {
 	unavailable := RateObservation{Status: "unavailable", Reason: "rate_not_exposed"}

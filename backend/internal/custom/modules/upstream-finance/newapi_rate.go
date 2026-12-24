@@ -3,7 +3,6 @@ package upstreamfinance
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"strings"
 	"time"
 
@@ -13,29 +12,33 @@ import (
 // RateObservation is historical billing evidence, never a declaration of the
 // current price. It must not be used for account rate synchronization or routing.
 type RateObservation struct {
-	retryAfter time.Duration
-	Status     string     `json:"status"`
-	Value      *float64   `json:"value,omitempty"`
-	Source     string     `json:"source,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	ObservedAt *time.Time `json:"observed_at,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	retryAfter   time.Duration
+	PublicRate   *float64   `json:"public_group_rate,omitempty"`
+	PublicRateAt *time.Time `json:"public_rate_at,omitempty"`
+	PublicReason string     `json:"public_rate_reason,omitempty"`
+	Status       string     `json:"status"`
+	Value        *float64   `json:"value,omitempty"`
+	Source       string     `json:"source,omitempty"`
+	Group        string     `json:"group,omitempty"`
+	Model        string     `json:"model,omitempty"`
+	ObservedAt   *time.Time `json:"observed_at,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
 }
 
 func parseNewAPIRate(body []byte, now time.Time) RateObservation {
 	result := RateObservation{Status: "unavailable", Source: "/api/log/token", Reason: "invalid_response"}
 	var payload struct {
 		Success bool `json:"success"`
+		Error   any  `json:"error"`
 		Data    []struct {
-			Type      int    `json:"type"`
-			CreatedAt int64  `json:"created_at"`
-			Group     string `json:"group"`
-			Model     string `json:"model_name"`
-			Other     string `json:"other"`
+			Type      int             `json:"type"`
+			CreatedAt int64           `json:"created_at"`
+			Group     string          `json:"group"`
+			Model     string          `json:"model_name"`
+			Other     json.RawMessage `json:"other"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &payload) != nil || !payload.Success {
+	if json.Unmarshal(body, &payload) != nil || !payload.Success || payload.Error != nil || payload.Data == nil {
 		return result
 	}
 	latest := -1
@@ -59,7 +62,15 @@ func parseNewAPIRate(body []byte, now time.Time) RateObservation {
 		GroupRatio     *float64 `json:"group_ratio"`
 		UserGroupRatio *float64 `json:"user_group_ratio"`
 	}
-	if json.Unmarshal([]byte(row.Other), &other) != nil {
+	details := row.Other
+	if len(details) > 0 && details[0] == '"' {
+		var encoded string
+		if json.Unmarshal(details, &encoded) != nil {
+			return result
+		}
+		details = []byte(encoded)
+	}
+	if json.Unmarshal(details, &other) != nil {
 		return result
 	}
 	value := other.GroupRatio
@@ -71,7 +82,7 @@ func parseNewAPIRate(body []byte, now time.Time) RateObservation {
 		result.Reason = "rate_not_exposed"
 		return result
 	}
-	if *value < 0 || math.IsNaN(*value) || math.IsInf(*value, 0) {
+	if *value < 0 || !finite(*value) {
 		return result
 	}
 	observedAt := time.Unix(row.CreatedAt, 0).UTC()
@@ -93,7 +104,21 @@ func (m *Module) fetchNewAPIRate(ctx context.Context, root string, headers map[s
 	if reason := requestFailure(status, err); reason != "" {
 		return RateObservation{Status: "unavailable", Source: "/api/log/token", Reason: reason, retryAfter: delay}
 	}
-	return parseNewAPIRate(body, time.Now())
+	result := parseNewAPIRate(body, time.Now())
+	if result.Status == "observed" && result.Group != "" && !strings.EqualFold(result.Group, "auto") {
+		// Only compare the exact billed group. A public price cannot prove
+		// which group the key will use next or any user-specific discount.
+		price := m.publicPricing(ctx, root, account)
+		if ratio, ok := price.ratios[result.Group]; ok {
+			result.PublicRate, result.PublicRateAt = &ratio, &price.readAt
+		} else {
+			result.PublicReason = price.reason
+			if result.PublicReason == "" {
+				result.PublicReason = "group_not_listed"
+			}
+		}
+	}
+	return result
 }
 
 // A frontend HTML fallback or unrelated JSON must not classify a Sub2API site
