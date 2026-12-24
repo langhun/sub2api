@@ -14,6 +14,9 @@ export interface UpstreamBalanceResponse {
   currency_symbol?: string
   key_quota?: number
   key_unlimited?: boolean
+  subscription_remaining?: number
+  subscription_unlimited?: boolean
+  reason?: string
   updated_at: string
   checked_at?: string
   multiplier_status: 'not_exposed' | 'ok'
@@ -29,6 +32,10 @@ export interface NewAPIRateObservation {
   model?: string
   observed_at?: string
   reason?: string
+  /** Public /api/pricing ratio for the exact billed group, for comparison only. */
+  public_group_rate?: number
+  public_rate_at?: string
+  public_rate_reason?: string
 }
 
 export async function getUpstreamBalance(accountID: number, force = false): Promise<UpstreamBalanceResponse> {

@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
+import { createSharedComposable, useTimestamp } from '@vueuse/core'
 import type { AccountListItem } from '@/types'
 import { getUpstreamBalance, getUpstreamBalances, getUpstreamRate, type NewAPIRateObservation, type UpstreamBalanceResponse } from './api'
 
@@ -17,6 +18,8 @@ interface Entry {
 // Page-session memory only. Both cells observe the same refresh; never persist
 // upstream finance responses in browser storage.
 const entries = new Map<string, Entry>()
+// One page clock updates freshness labels only. It never schedules a probe.
+export const useFinanceClock = createSharedComposable(() => useTimestamp({ interval: 30_000 }))
 const ttl = 300_000
 const failureTTL = 15_000
 const batchSize = 100
@@ -108,8 +111,8 @@ function requestBalance(target: Entry, key: string, id: number, force: boolean) 
       }
     } catch {
       const previous = target.result.value
-      if (previous?.status === 'ok') {
-        target.result.value = { ...previous, refresh_failed: true }
+      if (previous?.status === 'ok' || previous?.key_quota != null || previous?.subscription_remaining != null) {
+        target.result.value = { ...previous, refresh_failed: true, reason: undefined }
       } else {
         target.result.value = null
         target.failed.value = true
