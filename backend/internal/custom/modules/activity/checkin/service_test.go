@@ -21,11 +21,12 @@ func (s *checkinTransactionStub) RunInTransaction(ctx context.Context, operation
 }
 
 type checkinRepositoryStub struct {
-	todayRecords  []*Record
-	previous      *Record
-	lockedAccount contract.Account
-	created       []*Record
-	locks         int
+	todayRecords     []*Record
+	previous         *Record
+	lockedAccount    contract.Account
+	lockedAccountErr error
+	created          []*Record
+	locks            int
 }
 
 func (s *checkinRepositoryStub) FindToday(context.Context, int64, time.Time) (*Record, error) {
@@ -66,7 +67,7 @@ func (s *checkinRepositoryStub) GetLockedAccount(ctx context.Context, _ int64) (
 	if ctx.Value(checkinTestContextKey{}) != true {
 		return contract.Account{}, ErrCheckinNotAllowed
 	}
-	return s.lockedAccount, nil
+	return s.lockedAccount, s.lockedAccountErr
 }
 
 type checkinSettingsStub struct{ value contract.Settings }
@@ -301,6 +302,129 @@ func TestServiceCheckinKeepsActivityMutationsInOneTransaction(t *testing.T) {
 	require.NotNil(t, result.Blindbox)
 	require.Equal(t, "Bonus", result.Blindbox.PrizeName)
 	require.Equal(t, "credited", result.Blindbox.RewardDetail)
+}
+
+func TestServiceCheckinReducesRewardAfterSevenUnpaidConsecutiveDays(t *testing.T) {
+	today := time.Date(2026, time.July, 25, 0, 0, 0, 0, time.Local)
+	testCases := []struct {
+		name           string
+		previousDate   time.Time
+		previousStreak int
+		totalRecharged float64
+		wantStreak     int
+		wantReward     float64
+	}{
+		{
+			name:           "seventh unpaid consecutive day",
+			previousDate:   today.AddDate(0, 0, -1),
+			previousStreak: 6,
+			wantStreak:     7,
+			wantReward:     2,
+		},
+		{
+			name:           "below streak threshold",
+			previousDate:   today.AddDate(0, 0, -1),
+			previousStreak: 5,
+			wantStreak:     6,
+			wantReward:     4,
+		},
+		{
+			name:           "recharged account",
+			previousDate:   today.AddDate(0, 0, -1),
+			previousStreak: 6,
+			totalRecharged: 1,
+			wantStreak:     7,
+			wantReward:     4,
+		},
+		{
+			name:           "streak reset after missed day",
+			previousDate:   today.AddDate(0, 0, -2),
+			previousStreak: 10,
+			wantStreak:     1,
+			wantReward:     4,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			repository := &checkinRepositoryStub{
+				previous: &Record{
+					UserID: 9, CheckinDate: testCase.previousDate, StreakDays: testCase.previousStreak,
+				},
+				lockedAccount: contract.Account{ID: 9, Status: accountStatusActive, TotalRecharged: testCase.totalRecharged},
+			}
+			balance := &checkinBalanceStub{}
+			ledger := &checkinLedgerStub{}
+			service, err := NewService(Dependencies{
+				Repository: repository, Transactions: &checkinTransactionStub{},
+				Accounts: checkinAccountStub{account: contract.Account{ID: 9, Status: accountStatusActive}},
+				Balance:  balance, Ledger: ledger,
+				Settings: checkinSettingsStub{value: contract.Settings{Checkin: contract.CheckinSettings{
+					Enabled: true, MinimumReward: 2, MaximumReward: 6,
+				}}},
+				Clock: checkinClockStub{now: today}, Random: checkinRandomStub{value: 0.5},
+			})
+			require.NoError(t, err)
+
+			result, err := service.Checkin(context.Background(), 9)
+
+			require.NoError(t, err)
+			require.Equal(t, testCase.wantStreak, result.StreakDays)
+			require.Equal(t, testCase.wantReward, result.RewardAmount)
+			require.Equal(t, testCase.wantReward, repository.created[0].RewardAmount)
+			require.Equal(t, testCase.wantReward, balance.credits[0].Amount)
+			require.Equal(t, testCase.wantReward, ledger.entries[0].Amount)
+		})
+	}
+}
+
+func TestServiceCheckinAbortsWhenLockedAccountLookupFails(t *testing.T) {
+	today := time.Date(2026, time.July, 25, 0, 0, 0, 0, time.Local)
+	lookupErr := errors.New("account lookup failed")
+	repository := &checkinRepositoryStub{lockedAccountErr: lookupErr}
+	balance := &checkinBalanceStub{}
+	ledger := &checkinLedgerStub{}
+	service, err := NewService(Dependencies{
+		Repository: repository, Transactions: &checkinTransactionStub{},
+		Accounts: checkinAccountStub{account: contract.Account{ID: 9, Status: accountStatusActive}},
+		Balance:  balance, Ledger: ledger,
+		Settings: checkinSettingsStub{value: contract.Settings{Checkin: contract.CheckinSettings{
+			Enabled: true, MinimumReward: 2, MaximumReward: 6,
+		}}},
+		Clock: checkinClockStub{now: today}, Random: checkinRandomStub{value: 0.5},
+	})
+	require.NoError(t, err)
+
+	_, err = service.Checkin(context.Background(), 9)
+
+	require.ErrorIs(t, err, lookupErr)
+	require.Empty(t, repository.created)
+	require.Empty(t, balance.credits)
+	require.Empty(t, ledger.entries)
+}
+
+func TestServiceStatusShowsReducedRewardRangeForUnpaidStreak(t *testing.T) {
+	today := time.Date(2026, time.July, 25, 0, 0, 0, 0, time.Local)
+	service, err := NewService(Dependencies{
+		Repository: &checkinRepositoryStub{previous: &Record{
+			UserID: 9, CheckinDate: today.AddDate(0, 0, -1), StreakDays: 6,
+		}},
+		Transactions: &checkinTransactionStub{},
+		Accounts:     checkinAccountStub{account: contract.Account{ID: 9, Status: accountStatusActive}},
+		Balance:      &checkinBalanceStub{}, Ledger: &checkinLedgerStub{},
+		Settings: checkinSettingsStub{value: contract.Settings{Checkin: contract.CheckinSettings{
+			Enabled: true, MinimumReward: 2, MaximumReward: 6,
+		}}},
+		Clock: checkinClockStub{now: today}, Random: checkinRandomStub{},
+	})
+	require.NoError(t, err)
+
+	status, err := service.GetStatus(context.Background(), 9)
+
+	require.NoError(t, err)
+	require.Equal(t, 7, status.StreakDays)
+	require.Equal(t, 1.0, status.MinReward)
+	require.Equal(t, 3.0, status.MaxReward)
 }
 
 func TestServiceLuckCheckinUsesLockedBalanceForMaximumBet(t *testing.T) {
