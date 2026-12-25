@@ -102,7 +102,7 @@
       'is-scrollable': isScrollable
     }"
   >
-    <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
+    <table class="data-table w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
       <thead class="table-header bg-gray-50 dark:bg-dark-800">
         <tr>
           <th
@@ -171,7 +171,7 @@
           </th>
         </tr>
       </thead>
-      <tbody class="table-body divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
+      <tbody class="table-body divide-y divide-gray-200 dark:divide-dark-700">
         <!-- Loading skeleton -->
         <tr v-if="loading" v-for="i in 5" :key="i">
           <td v-if="selectable" :class="['w-11 min-w-11 px-3', rowPaddingClass]">
@@ -219,11 +219,7 @@
             :aria-selected="selectable ? isRowSelected(item.row, item.index) : undefined"
             :data-index="item.index"
             :ref="item.measure ? measureElement : undefined"
-            class="hover:bg-gray-50 dark:hover:bg-dark-800"
-            :class="{
-              'cursor-pointer': clickableRows,
-              'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
-            }"
+            :class="{ 'cursor-pointer': clickableRows }"
             @click="clickableRows && emit('rowClick', item.row)"
           >
             <td v-if="selectable" :class="['w-11 min-w-11 px-3 text-center', rowPaddingClass]">
@@ -1009,8 +1005,32 @@ defineExpose({
 
 /* 表体保持在表头下方 */
 .table-body {
+  --table-body-fill: theme('colors.white');
+  --table-hover-fill: theme('colors.gray.50');
+  --table-selected-fill: color-mix(in srgb, theme('colors.primary.50') 40%, var(--table-body-fill));
   position: relative;
   z-index: 0;
+  background-color: var(--table-body-fill);
+}
+
+.dark .table-body {
+  --table-body-fill: theme('colors.dark.900');
+  --table-hover-fill: theme('colors.dark.800');
+  --table-selected-fill: color-mix(in srgb, theme('colors.primary.900') 10%, var(--table-body-fill));
+}
+
+.table-body > tr[data-row-id]:hover {
+  --table-row-fill: var(--table-hover-fill);
+}
+
+.table-body > tr[data-row-id]:is([aria-selected="true"], .is-selected, [data-selected="true"]) {
+  --table-row-fill: var(--table-selected-fill);
+}
+
+/* 普通单元格透出行底色，固定列使用同色实底遮挡滚动内容。 */
+.table-body > tr[data-row-id],
+.table-body > tr[data-row-id] > .sticky-col {
+  background-color: var(--table-row-fill, var(--table-body-fill));
 }
 
 /* 所有表头单元格固定在顶部 */
@@ -1057,24 +1077,6 @@ defineExpose({
 /* 表头 sticky 列 - 需要比普通表头单元格更高的 z-index */
 .sticky-header-cell.sticky-col {
   z-index: 220; /* 高于普通表头单元格和表体固定列 */
-}
-
-/* 表体 sticky 列背景 */
-tbody .sticky-col {
-  background-color: white;
-}
-
-.dark tbody .sticky-col {
-  background-color: rgb(17 24 39);
-}
-
-/* hover 状态保持 */
-tbody tr:hover .sticky-col {
-  background-color: rgb(249 250 251);
-}
-
-.dark tbody tr:hover .sticky-col {
-  background-color: rgb(31 41 55);
 }
 
 /* 阴影只在可滚动时显示 */
