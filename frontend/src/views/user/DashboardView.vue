@@ -8,12 +8,35 @@
         :is-simple="authStore.isSimpleMode"
         :platform-quotas="platformQuotas"
       />
-      <div v-else-if="loadingStats" class="flex items-center justify-center py-8">
-        <LoadingSpinner />
+      <div v-else-if="loadingStats" class="space-y-4" role="status" :aria-label="t('common.loading')">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="i in 4" :key="'row1-' + i" class="card p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-16"></div>
+                <div class="skeleton h-6 w-24"></div>
+                <div class="skeleton h-3 w-28"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="i in 4" :key="'row2-' + i" class="card p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-16"></div>
+                <div class="skeleton h-6 w-24"></div>
+                <div class="skeleton h-3 w-28"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div v-if="statsFailed" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-        <span role="alert" class="text-sm text-gray-700 dark:text-gray-300">{{ t('common.loadFailed') }}</span>
-        <button type="button" class="btn btn-secondary" @click="loadStats">{{ t('common.tryAgain') }}</button>
+      <div v-if="statsFailed" class="card flex flex-wrap items-center justify-between gap-3 border-red-200/80 bg-red-50/80 p-4 dark:border-red-900/50 dark:bg-red-900/20">
+        <span role="alert" class="text-sm font-medium text-red-700 dark:text-red-300">{{ t('common.loadFailed') }}</span>
+        <button type="button" class="btn btn-secondary btn-sm" @click="loadStats">{{ t('common.tryAgain') }}</button>
       </div>
       <UserDashboardCharts
         v-model:startDate="startDate"
@@ -43,7 +66,6 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'

@@ -1,46 +1,88 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-6" data-glass-content>
-      <div v-if="loading" class="flex justify-center py-12">
-        <div
-          class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
-        ></div>
+      <div v-if="loading" class="space-y-5" role="status" :aria-label="t('common.loading')">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div v-for="i in 4" :key="i" class="card p-5">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-20"></div>
+                <div class="skeleton h-7 w-24"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card space-y-4 p-6">
+          <div class="skeleton h-5 w-36"></div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="skeleton h-14 rounded-xl"></div>
+            <div class="skeleton h-14 rounded-xl"></div>
+          </div>
+        </div>
       </div>
 
       <template v-else-if="detail">
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="card p-5">
-            <p class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
-              <Icon name="dollar" size="sm" class="text-primary-500" />
-              {{ t('affiliate.stats.rebateRate') }}
-            </p>
-            <p class="mt-2 text-2xl font-semibold text-primary-600 dark:text-primary-400">
-              {{ formattedRebateRate }}<span class="ml-0.5 text-base font-medium">%</span>
-            </p>
-            <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
-              {{ t('affiliate.stats.rebateRateHint') }}
-            </p>
+          <div class="card min-w-0 p-4 sm:p-5">
+            <div class="flex items-start gap-3">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
+                <Icon name="sparkles" size="md" />
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">
+                  {{ t('affiliate.stats.rebateRate') }}
+                </p>
+                <p class="mt-1 text-2xl font-bold tabular-nums text-primary-600 dark:text-primary-400">
+                  {{ formattedRebateRate }}<span class="ml-0.5 text-base font-medium">%</span>
+                </p>
+                <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+                  {{ t('affiliate.stats.rebateRateHint') }}
+                </p>
+              </div>
+            </div>
           </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCount(detail.aff_count) }}
-            </p>
+          <div class="card min-w-0 p-4 sm:p-5">
+            <div class="flex items-start gap-3">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400">
+                <Icon name="users" size="md" />
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
+                  {{ formatCount(detail.aff_count) }}
+                </p>
+              </div>
+            </div>
           </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.availableQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
-              {{ formatAffiliateCurrency(detail.aff_quota) }}
-            </p>
+          <div class="card min-w-0 p-4 sm:p-5">
+            <div class="flex items-start gap-3">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+                <Icon name="dollar" size="md" />
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.availableQuota') }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  {{ formatAffiliateCurrency(detail.aff_quota) }}
+                </p>
+              </div>
+            </div>
           </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatAffiliateCurrency(detail.aff_history_quota) }}
-            </p>
-            <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              {{ t('affiliate.stats.frozenQuota') }}: {{ formatAffiliateCurrency(detail.aff_frozen_quota) }}
-            </p>
+          <div class="card min-w-0 p-4 sm:p-5">
+            <div class="flex items-start gap-3">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">
+                <Icon name="trophy" size="md" />
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
+                  {{ formatAffiliateCurrency(detail.aff_history_quota) }}
+                </p>
+                <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs tabular-nums text-amber-600 dark:text-amber-400">
+                  {{ t('affiliate.stats.frozenQuota') }}: {{ formatAffiliateCurrency(detail.aff_frozen_quota) }}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 

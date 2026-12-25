@@ -2,16 +2,18 @@
   <AppLayout>
     <div class="w-full min-w-0 space-y-4" data-glass-content>
       <!-- Filters -->
-      <div class="card p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <Select v-model="currentFilter" :options="statusFilters" class="w-36" @change="handleStatusFilterChange" />
-          <div class="flex flex-1 items-center justify-end gap-2">
-            <button class="btn btn-secondary" type="button" @click="invoiceRecordsOpen = true">
+      <div class="card p-3.5 sm:p-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div class="w-full sm:w-40">
+            <Select v-model="currentFilter" :options="statusFilters" @change="handleStatusFilterChange" />
+          </div>
+          <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+            <button class="btn btn-secondary btn-sm sm:btn-md" type="button" @click="invoiceRecordsOpen = true">
               <Icon name="document" size="sm" />
               <span>{{ t('invoices.recordsTitle') }}</span>
             </button>
             <button
-              class="btn btn-primary"
+              class="btn btn-primary btn-sm sm:btn-md"
               :class="showInvoiceableOnly && !selectedInvoiceOrderIds.length ? 'ring-2 ring-primary-300 dark:ring-primary-700' : ''"
               type="button"
               :aria-pressed="showInvoiceableOnly"
@@ -20,10 +22,13 @@
               <Icon name="document" size="sm" />
               <span>{{ t('invoices.apply') }}</span>
             </button>
-            <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+            <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary btn-sm sm:btn-md" :title="t('common.refresh')">
+              <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             </button>
-            <button class="btn btn-primary" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
+            <button class="btn btn-primary btn-sm sm:btn-md" @click="router.push('/purchase')">
+              <Icon name="creditCard" size="sm" />
+              {{ t('payment.result.backToRecharge') }}
+            </button>
           </div>
         </div>
       </div>
@@ -108,10 +113,22 @@
     <BaseDialog :show="selectedOrder !== null" :title="t('payment.admin.orderDetail')" width="normal" @close="selectedOrder = null">
       <div v-if="selectedOrder" class="space-y-4">
         <div class="grid grid-cols-2 gap-3 text-sm">
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><p class="font-medium text-gray-900 dark:text-white">{{ t('payment.status.' + selectedOrder.status.toLowerCase()) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p><p class="font-medium text-gray-900 dark:text-white">${{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="font-medium text-gray-900 dark:text-white">${{ selectedOrder.amount.toFixed(2) }}</p></div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderNo') }}</p>
+            <p class="mt-1 break-all font-mono text-xs font-semibold text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.status') }}</p>
+            <div class="mt-1"><OrderStatusBadge :status="selectedOrder.status" /></div>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.payAmount') }}</p>
+            <p class="mt-1 text-base font-bold tabular-nums text-gray-900 dark:text-white">${{ selectedOrder.pay_amount.toFixed(2) }}</p>
+          </div>
+          <div class="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.amount') }}</p>
+            <p class="mt-1 text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-300">${{ selectedOrder.amount.toFixed(2) }}</p>
+          </div>
         </div>
         <component
           v-for="extension in customPaymentOrderDetailExtensions"
@@ -141,6 +158,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
+import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
 import { customPaymentOrderDetailExtensions } from '@/custom/registry'
 import InvoiceApplyDialog from '@/custom/modules/xznoauth-invoice/InvoiceApplyDialog.vue'

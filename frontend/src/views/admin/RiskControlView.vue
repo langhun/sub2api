@@ -1,59 +1,76 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-6" data-glass-content>
-      <div v-if="loading" class="flex items-center justify-center py-16">
-        <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
+      <div v-if="loading" class="space-y-4" role="status" :aria-label="t('common.loading')">
+        <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
+          <div v-for="i in 4" :key="i" class="card p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-20"></div>
+                <div class="skeleton h-6 w-24"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card p-6"><div class="skeleton h-52 w-full rounded-xl"></div></div>
       </div>
 
       <template v-else>
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }}</h1>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.description') }}</p>
+        <div class="card flex flex-col gap-3.5 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300" data-test="active-audit-engine">
+                <Icon name="shield" size="xs" />
+                {{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}
+              </span>
+              <span
+                v-if="status?.enabled && status.risk_control_enabled && status.mode !== 'off' && status.pre_block_api_key_available_count === 0"
+                class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                role="status"
+              >
+                <Icon name="exclamationTriangle" size="xs" />
+                {{ t('admin.riskControl.engineUnavailable') }}
+              </span>
+            </div>
+            <p class="text-xs text-gray-500 dark:text-dark-400 sm:text-sm">{{ t('admin.riskControl.description') }}</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" class="btn btn-secondary inline-flex items-center gap-2" :disabled="statusLoading" @click="loadStatus(false)">
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <button type="button" class="btn btn-secondary btn-sm inline-flex items-center gap-1.5" :disabled="statusLoading" @click="loadStatus(false)">
               <Icon name="refresh" size="sm" :class="statusLoading ? 'animate-spin' : ''" />
               {{ t('admin.riskControl.refreshStatus') }}
             </button>
-            <button type="button" class="btn btn-primary inline-flex items-center gap-2" @click="openSettings">
+            <button type="button" class="btn btn-primary btn-sm inline-flex items-center gap-1.5" @click="openSettings">
               <Icon name="cog" size="sm" />
               {{ t('admin.riskControl.openSettings') }}
             </button>
           </div>
         </div>
 
-        <p class="text-sm text-gray-600 dark:text-gray-300" data-test="active-audit-engine">
-          {{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}
-        </p>
-        <p v-if="status?.enabled && status.risk_control_enabled && status.mode !== 'off' && status.pre_block_api_key_available_count === 0" class="text-sm text-amber-700 dark:text-amber-300" role="status">
-          {{ t('admin.riskControl.engineUnavailable') }}
-        </p>
-
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
           <div
             v-for="item in overviewItems"
             :key="item.key"
-            class="rounded-lg border border-gray-100 bg-white px-4 py-3 shadow-sm dark:border-dark-700 dark:bg-dark-800"
+            class="card min-w-0 p-4"
           >
             <div class="flex min-w-0 items-center gap-3">
-              <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg" :class="item.iconClass">
+              <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl" :class="item.iconClass">
                 <Icon :name="item.icon" size="sm" />
               </div>
               <div class="min-w-0 flex-1">
                 <div class="flex min-w-0 items-center justify-between gap-2">
-                  <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">{{ item.label }}</p>
+                  <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">{{ item.label }}</p>
                   <span
                     v-if="item.badge"
-                    class="inline-flex flex-shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                    class="inline-flex flex-shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
                     :class="item.badgeClass"
                   >
                     {{ item.badge }}
                   </span>
                 </div>
                 <div class="mt-1 flex min-w-0 items-baseline gap-2">
-                  <p class="truncate text-xl font-semibold leading-7 text-gray-900 dark:text-white">{{ item.value }}</p>
-                  <p v-if="item.meta" class="truncate text-xs text-gray-500 dark:text-gray-400">{{ item.meta }}</p>
+                  <p class="truncate text-xl font-bold leading-7 tabular-nums text-gray-900 dark:text-white">{{ item.value }}</p>
+                  <p v-if="item.meta" class="truncate text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ item.meta }}</p>
                 </div>
               </div>
             </div>

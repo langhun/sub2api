@@ -2,20 +2,24 @@
   <AppLayout>
     <div class="mx-auto w-full min-w-0 max-w-2xl space-y-6" data-glass-content>
       <!-- Current Balance Card -->
-      <div class="card overflow-hidden">
-        <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm"
-          >
-            <Icon name="creditCard" size="xl" class="text-white" />
+      <div class="card overflow-hidden p-5 sm:p-6">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex items-center gap-4">
+            <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Icon name="creditCard" size="lg" />
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('redeem.currentBalance') }}</p>
+              <p class="mt-0.5 text-3xl font-bold tracking-tight tabular-nums text-gray-900 dark:text-white">
+                ${{ user?.balance?.toFixed(2) || '0.00' }}
+              </p>
+            </div>
           </div>
-          <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="mt-2 text-4xl font-bold text-white">
-            ${{ user?.balance?.toFixed(2) || '0.00' }}
-          </p>
-          <p class="mt-2 text-sm text-primary-100">
-            {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
-          </p>
+          <div class="inline-flex w-fit items-center gap-2 rounded-xl border border-gray-200/80 bg-gray-50/80 px-3.5 py-2 text-xs font-medium text-gray-600 dark:border-dark-700 dark:bg-dark-900/45 dark:text-dark-300">
+            <Icon name="bolt" size="sm" class="text-primary-500" />
+            <span>{{ t('redeem.concurrency') }}:</span>
+            <strong class="font-semibold tabular-nums text-gray-900 dark:text-white">{{ user?.concurrency || 0 }} {{ t('redeem.requests') }}</strong>
+          </div>
         </div>
       </div>
 

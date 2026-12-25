@@ -9,22 +9,36 @@
     <!-- 全局价格说明(管理员配置,Markdown) -->
     <div
       v-if="descriptionHtml"
-      class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
+      class="plaza-description card px-5 py-4 text-sm"
       v-html="descriptionHtml"
     ></div>
 
     <!-- 未登录提示 -->
     <p
       v-if="!isAuthenticated"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+      class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-dark-400"
     >
       <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
       {{ t('modelPlaza.anonymousHint') }}
     </p>
 
     <!-- 加载/错误/空 -->
-    <div v-if="loading" class="flex min-h-[240px] items-center justify-center">
-      <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600/25 border-t-primary-600 dark:border-primary-400/25 dark:border-t-primary-400"></div>
+    <div v-if="loading" class="space-y-4" role="status" :aria-label="t('common.loading')">
+      <div class="card p-4">
+        <div class="flex flex-wrap gap-3">
+          <div class="skeleton h-10 w-48 rounded-xl"></div>
+          <div class="skeleton h-10 w-32 rounded-xl"></div>
+          <div class="skeleton h-10 w-32 rounded-xl"></div>
+          <div class="skeleton h-10 flex-1 min-w-[12rem] rounded-xl"></div>
+        </div>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div v-for="i in 6" :key="i" class="card space-y-3 p-5">
+          <div class="skeleton h-5 w-40"></div>
+          <div class="skeleton h-4 w-24"></div>
+          <div class="skeleton h-16 w-full rounded-xl"></div>
+        </div>
+      </div>
     </div>
     <div
       v-else-if="error"

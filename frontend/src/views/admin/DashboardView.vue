@@ -2,27 +2,50 @@
   <AppLayout>
     <div class="min-w-0 space-y-6" data-glass-content>
       <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner />
+      <div v-if="loading" class="space-y-4" role="status" :aria-label="t('common.loading')">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="i in 4" :key="'r1-' + i" class="card p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-16"></div>
+                <div class="skeleton h-6 w-20"></div>
+                <div class="skeleton h-3 w-24"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="i in 4" :key="'r2-' + i" class="card p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-10 w-10 shrink-0 rounded-xl"></div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="skeleton h-3.5 w-16"></div>
+                <div class="skeleton h-6 w-20"></div>
+                <div class="skeleton h-3 w-24"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <template v-else-if="stats">
         <!-- Row 1: Core Stats -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- Total API Keys -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-blue-100 p-2 dark:bg-blue-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-900/30">
                 <Icon name="key" size="md" class="text-blue-600 dark:text-blue-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.apiKeys') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ stats.total_api_keys }}
                 </p>
-                <p class="text-xs text-green-600 dark:text-green-400">
+                <p class="truncate text-xs tabular-nums text-green-600 dark:text-green-400">
                   {{ stats.active_api_keys }} {{ t('common.active') }}
                 </p>
               </div>
@@ -30,19 +53,19 @@
           </div>
 
           <!-- Service Accounts -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-purple-100 p-2 dark:bg-purple-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 dark:bg-purple-900/30">
                 <Icon name="server" size="md" class="text-purple-600 dark:text-purple-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.accounts') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ stats.total_accounts }}
                 </p>
-                <p class="text-xs">
+                <p class="truncate text-xs tabular-nums">
                   <span class="text-green-600 dark:text-green-400"
                     >{{ stats.normal_accounts }} {{ t('common.active') }}</span
                   >
@@ -55,19 +78,19 @@
           </div>
 
           <!-- Today Requests -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-green-100 p-2 dark:bg-green-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-100 dark:bg-green-900/30">
                 <Icon name="chart" size="md" class="text-green-600 dark:text-green-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.todayRequests') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ stats.today_requests }}
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p class="truncate text-xs tabular-nums text-gray-500 dark:text-gray-400">
                   {{ t('common.total') }}: {{ formatNumber(stats.total_requests) }}
                 </p>
               </div>
@@ -75,19 +98,19 @@
           </div>
 
           <!-- New Users Today -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-emerald-100 p-2 dark:bg-emerald-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/30">
                 <Icon name="userPlus" size="md" class="text-emerald-600 dark:text-emerald-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.users') }}
                 </p>
-                <p class="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                <p class="truncate text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   +{{ stats.today_new_users }}
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p class="truncate text-xs tabular-nums text-gray-500 dark:text-gray-400">
                   {{ t('common.total') }}: {{ formatNumber(stats.total_users) }}
                 </p>
               </div>
@@ -98,19 +121,19 @@
         <!-- Row 2: Token Stats -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- Today Tokens -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-amber-100 p-2 dark:bg-amber-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-900/30">
                 <Icon name="cube" size="md" class="text-amber-600 dark:text-amber-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.todayTokens') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ formatTokens(stats.today_tokens) }}
                 </p>
-                <p class="text-xs">
+                <p class="truncate text-xs tabular-nums">
                   <span
                     class="text-green-600 dark:text-green-400"
                     :title="t('admin.dashboard.actual')"
@@ -134,19 +157,19 @@
           </div>
 
           <!-- Total Tokens -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-indigo-100 p-2 dark:bg-indigo-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-900/30">
                 <Icon name="database" size="md" class="text-indigo-600 dark:text-indigo-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.totalTokens') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ formatTokens(stats.total_tokens) }}
                 </p>
-                <p class="text-xs">
+                <p class="truncate text-xs tabular-nums">
                   <span
                     class="text-green-600 dark:text-green-400"
                     :title="t('admin.dashboard.actual')"
@@ -170,23 +193,23 @@
           </div>
 
           <!-- Performance (RPM/TPM) -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-violet-100 p-2 dark:bg-violet-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 dark:bg-violet-900/30">
                 <Icon name="bolt" size="md" class="text-violet-600 dark:text-violet-400" :stroke-width="2" />
               </div>
-              <div class="flex-1">
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.performance') }}
                 </p>
                 <div class="flex items-baseline gap-2">
-                  <p class="text-xl font-bold text-gray-900 dark:text-white">
+                  <p class="text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                     {{ formatTokens(stats.rpm) }}
                   </p>
                   <span class="text-xs text-gray-500 dark:text-gray-400">RPM</span>
                 </div>
                 <div class="flex items-baseline gap-2">
-                  <p class="text-sm font-semibold text-violet-600 dark:text-violet-400">
+                  <p class="text-sm font-semibold tabular-nums text-violet-600 dark:text-violet-400">
                     {{ formatTokens(stats.tpm) }}
                   </p>
                   <span class="text-xs text-gray-500 dark:text-gray-400">TPM</span>
@@ -196,19 +219,19 @@
           </div>
 
           <!-- Avg Response Time -->
-          <div class="card p-4">
+          <div class="card min-w-0 p-4">
             <div class="flex items-center gap-3">
-              <div class="rounded-xl bg-rose-100 p-2 dark:bg-rose-900/30">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-900/30">
                 <Icon name="clock" size="md" class="text-rose-600 dark:text-rose-400" :stroke-width="2" />
               </div>
-              <div>
-                <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              <div class="min-w-0">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
                   {{ t('admin.dashboard.avgResponse') }}
                 </p>
-                <p class="text-xl font-bold text-gray-900 dark:text-white">
+                <p class="truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {{ formatDuration(stats.average_duration_ms) }}
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p class="truncate text-xs tabular-nums text-gray-500 dark:text-gray-400">
                   {{ stats.active_users }} {{ t('admin.dashboard.activeUsers') }}
                 </p>
               </div>

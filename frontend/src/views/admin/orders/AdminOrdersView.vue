@@ -2,17 +2,20 @@
   <AppLayout>
     <div class="min-w-0 space-y-4" data-glass-content>
       <!-- Filters -->
-      <div class="card p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex-1 sm:max-w-64">
-            <input v-model="orderSearch" type="text" :placeholder="t('payment.admin.searchOrders')" class="input" @input="debounceLoadOrders" />
+      <div class="card p-3.5 sm:p-4">
+        <div class="flex flex-col gap-2.5 lg:flex-row lg:flex-wrap lg:items-center">
+          <div class="relative min-w-0 flex-1 lg:max-w-64">
+            <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-400" />
+            <input v-model="orderSearch" type="search" :placeholder="t('payment.admin.searchOrders')" class="input pl-9" @input="debounceLoadOrders" />
           </div>
-          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="loadOrders" />
-          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-40" @change="loadOrders" />
-          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="loadOrders" />
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary" :title="t('common.refresh')">
-              <Icon name="refresh" size="md" :class="ordersLoading ? 'animate-spin' : ''" />
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center">
+            <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-full lg:w-36" @change="loadOrders" />
+            <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-full lg:w-40" @change="loadOrders" />
+            <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-full lg:w-36" @change="loadOrders" />
+          </div>
+          <div class="flex items-center justify-end gap-2 lg:ml-auto">
+            <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary btn-sm" :title="t('common.refresh')">
+              <Icon name="refresh" size="sm" :class="ordersLoading ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
@@ -62,34 +65,70 @@
     <!-- Order Detail Dialog -->
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
       <div v-if="selectedOrder" class="space-y-4">
-        <div class="grid grid-cols-2 gap-4">
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</p><p class="font-mono text-sm font-medium text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.methods.' + selectedOrder.payment_type, selectedOrder.payment_type) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.feeRate') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.fee_rate }}%</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.createdAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.created_at) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.expiresAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.expires_at) }}</p></div>
-          <div v-if="selectedOrder.paid_at"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.paidAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.paid_at) }}</p></div>
-          <div v-if="selectedOrder.refund_amount"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundAmount') }}</p><p class="text-sm font-medium text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p></div>
-          <div v-if="selectedOrder.refund_reason" class="col-span-2"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundReason') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_reason }}</p></div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderId') }}</p>
+            <p class="mt-1 font-mono text-sm font-semibold text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderNo') }}</p>
+            <p class="mt-1 break-all font-mono text-xs font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.status') }}</p>
+            <div class="mt-1"><OrderStatusBadge :status="selectedOrder.status" /></div>
+          </div>
+          <div class="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.amount') }}</p>
+            <p class="mt-1 text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{{ creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.payAmount') }}</p>
+            <p class="mt-1 text-base font-bold tabular-nums text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.paymentMethod') }}</p>
+            <p class="mt-1 text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('payment.methods.' + selectedOrder.payment_type, selectedOrder.payment_type) }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.feeRate') }}</p>
+            <p class="mt-1 text-sm font-medium tabular-nums text-gray-700 dark:text-gray-200">{{ selectedOrder.fee_rate }}%</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.orders.createdAt') }}</p>
+            <p class="mt-1 text-xs tabular-nums text-gray-700 dark:text-gray-200">{{ formatDateTime(selectedOrder.created_at) }}</p>
+          </div>
+          <div class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.expiresAt') }}</p>
+            <p class="mt-1 text-xs tabular-nums text-gray-700 dark:text-gray-200">{{ formatDateTime(selectedOrder.expires_at) }}</p>
+          </div>
+          <div v-if="selectedOrder.paid_at" class="rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.paidAt') }}</p>
+            <p class="mt-1 text-xs tabular-nums text-gray-700 dark:text-gray-200">{{ formatDateTime(selectedOrder.paid_at) }}</p>
+          </div>
+          <div v-if="selectedOrder.refund_amount" class="rounded-xl bg-red-50/70 p-3 dark:bg-red-950/30">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.refundAmount') }}</p>
+            <p class="mt-1 text-base font-bold tabular-nums text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p>
+          </div>
+          <div v-if="selectedOrder.refund_reason" class="col-span-2 rounded-xl bg-gray-50/80 p-3 dark:bg-dark-900/50 sm:col-span-3">
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.refundReason') }}</p>
+            <p class="mt-1 text-sm text-gray-700 dark:text-gray-200">{{ selectedOrder.refund_reason }}</p>
+          </div>
           <!-- Refund request info -->
-          <div v-if="selectedOrder.refund_requested_at" class="col-span-2 border-t border-gray-200 pt-3 dark:border-dark-600">
-            <p class="mb-2 text-xs font-medium text-purple-600 dark:text-purple-400">{{ t('payment.admin.refundRequestInfo') }}</p>
-            <div class="grid grid-cols-2 gap-4">
+          <div v-if="selectedOrder.refund_requested_at" class="col-span-2 rounded-xl border border-purple-200/70 bg-purple-50/50 p-3.5 dark:border-purple-900/40 dark:bg-purple-950/20 sm:col-span-3">
+            <p class="mb-2 text-xs font-semibold text-purple-700 dark:text-purple-300">{{ t('payment.admin.refundRequestInfo') }}</p>
+            <div class="grid grid-cols-2 gap-3">
               <div>
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestedAt') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.refund_requested_at) }}</p>
+                <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.refundRequestedAt') }}</p>
+                <p class="mt-0.5 text-sm tabular-nums text-gray-700 dark:text-gray-200">{{ formatDateTime(selectedOrder.refund_requested_at) }}</p>
               </div>
               <div>
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestedBy') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">#{{ selectedOrder.refund_requested_by }}</p>
+                <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.refundRequestedBy') }}</p>
+                <p class="mt-0.5 font-mono text-sm text-gray-700 dark:text-gray-200">#{{ selectedOrder.refund_requested_by }}</p>
               </div>
               <div class="col-span-2">
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestReason') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_request_reason }}</p>
+                <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.admin.refundRequestReason') }}</p>
+                <p class="mt-0.5 text-sm text-gray-700 dark:text-gray-200">{{ selectedOrder.refund_request_reason }}</p>
               </div>
             </div>
           </div>

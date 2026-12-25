@@ -2,33 +2,41 @@
   <AppLayout>
     <div class="min-w-0 space-y-6" data-glass-content>
       <!-- Loading State -->
-      <div v-if="loading" class="flex justify-center py-12">
-        <div
-          class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
-        ></div>
+      <div v-if="loading" class="grid gap-6 lg:grid-cols-2" role="status" :aria-label="t('common.loading')">
+        <div v-for="i in 2" :key="i" class="card space-y-4 p-5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="space-y-2">
+              <div class="skeleton h-5 w-40"></div>
+              <div class="skeleton h-3.5 w-56"></div>
+            </div>
+            <div class="skeleton h-7 w-16 rounded-full"></div>
+          </div>
+          <div class="skeleton h-3 w-full rounded-full"></div>
+          <div class="skeleton h-3 w-4/5 rounded-full"></div>
+        </div>
       </div>
 
       <!-- Empty State -->
       <div v-else-if="subscriptions.length === 0" class="card p-12 text-center">
         <div
-          class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700"
+          class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
         >
-          <Icon name="creditCard" size="xl" class="text-gray-400" />
+          <Icon name="creditCard" size="lg" class="text-gray-400 dark:text-dark-400" />
         </div>
         <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
           {{ t('userSubscriptions.noActiveSubscriptions') }}
         </h3>
-        <p class="text-gray-500 dark:text-dark-400">
+        <p class="text-sm text-gray-500 dark:text-dark-400">
           {{ t('userSubscriptions.noActiveSubscriptionsDesc') }}
         </p>
       </div>
 
       <!-- Subscriptions Grid -->
-      <div v-else class="grid gap-6 lg:grid-cols-2">
+      <div v-else class="grid gap-5 lg:grid-cols-2">
         <div
           v-for="subscription in subscriptions"
           :key="subscription.id"
-          class="min-w-0 overflow-hidden rounded-2xl bg-white/50 dark:bg-dark-800/50"
+          class="card min-w-0 overflow-hidden"
         >
           <!-- Header -->
           <div
