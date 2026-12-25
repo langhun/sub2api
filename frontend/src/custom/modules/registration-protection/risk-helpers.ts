@@ -165,6 +165,21 @@ export function categoryLabel(category: string, t: TranslateFn, te: HasTranslati
   return te(key) ? t(key) : category
 }
 
+export function categoryBadgeClass(category: string): string {
+  switch (category) {
+    case 'exact':
+      return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+    case 'corroborated':
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200'
+    case 'association':
+      return 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
+    case 'temporal':
+      return 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300'
+    default:
+      return 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-200'
+  }
+}
+
 export function groupEvidenceText(
   edge: RegistrationRiskGroup['evidence'][number],
   field: 'observation' | 'caveat',

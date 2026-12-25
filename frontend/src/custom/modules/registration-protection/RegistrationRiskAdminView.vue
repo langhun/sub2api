@@ -1,38 +1,71 @@
 <template>
   <AppLayout>
-    <div class="risk-admin-page min-w-0 space-y-4" data-glass-content>
-      <header class="card overflow-hidden border-0 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 p-4 text-white shadow-lg dark:from-dark-900 dark:via-dark-800 dark:to-dark-700 sm:p-5">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div class="min-w-0">
-            <div class="mb-3 inline-flex rounded-lg bg-white/10 p-1 ring-1 ring-white/10">
+    <div class="risk-admin-page min-w-0 space-y-5 text-gray-900 dark:text-gray-100" data-glass-content>
+      <!-- Mobile Page Title (desktop title sits in AppHeader) -->
+      <div class="lg:hidden">
+        <h1 class="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
+          {{ t('admin.registrationRisk.title') }}
+        </h1>
+        <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
+          {{ t('admin.registrationRisk.description') }}
+        </p>
+      </div>
+
+      <!-- Unified Workspace Header & Mode Switcher -->
+      <header class="card p-3.5 sm:p-4">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3.5">
+            <div
+              class="inline-flex w-fit shrink-0 items-center rounded-xl border border-gray-200/80 bg-gray-100/80 p-1 dark:border-dark-700 dark:bg-dark-900/70"
+              role="tablist"
+            >
               <button
                 type="button"
+                role="tab"
+                :aria-selected="activeView === 'queue'"
                 data-test="risk-view-queue"
-                class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                :class="activeView === 'queue' ? 'bg-white text-slate-900 shadow-sm dark:bg-dark-100 dark:text-dark-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'"
+                class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all sm:text-sm"
+                :class="activeView === 'queue'
+                  ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'"
                 @click="setActiveView('queue')"
               >
+                <Icon name="shield" size="sm" />
                 {{ t('admin.registrationRisk.queueView') }}
+                <span
+                  v-if="displaySummary.pending_accounts > 0"
+                  class="rounded-full px-1.5 py-0.2 text-[11px] font-semibold tabular-nums"
+                  :class="activeView === 'queue'
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+                    : 'bg-gray-200/80 text-gray-700 dark:bg-dark-700 dark:text-dark-200'"
+                >
+                  {{ displaySummary.pending_accounts }}
+                </span>
               </button>
               <button
                 type="button"
+                role="tab"
+                :aria-selected="activeView === 'inspector'"
                 data-test="risk-view-inspector"
-                class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                :class="activeView === 'inspector' ? 'bg-white text-slate-900 shadow-sm dark:bg-dark-100 dark:text-dark-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'"
+                class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all sm:text-sm"
+                :class="activeView === 'inspector'
+                  ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'"
                 @click="setActiveView('inspector')"
               >
+                <Icon name="search" size="sm" />
                 {{ t('admin.registrationRisk.inspectorView') }}
               </button>
             </div>
-            <p class="max-w-2xl text-sm leading-6 text-slate-300">
-              {{ t(activeView === 'queue' ? 'admin.registrationRisk.queueViewDescription' : 'admin.registrationRisk.manualViewDescription') }}
+            <p class="min-w-0 text-xs leading-5 text-gray-500 dark:text-dark-400 sm:text-sm">
+              {{ t(activeView === 'queue' ? 'admin.registrationRisk.queueViewDescription' : 'admin.registrationRisk.inspectorSummaryHint') }}
             </p>
           </div>
-          <div class="flex shrink-0 flex-wrap items-center gap-2">
+          <div class="flex shrink-0 flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5 dark:border-dark-700/70 lg:border-t-0 lg:pt-0">
             <router-link
               to="/admin/settings"
               data-test="risk-settings-link"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15"
+              class="btn btn-secondary btn-sm inline-flex items-center gap-1.5"
             >
               <Icon name="cog" size="sm" />
               {{ t('admin.registrationRisk.settingsLink') }}
@@ -41,7 +74,7 @@
               v-if="activeView === 'queue'"
               type="button"
               data-test="risk-refresh"
-              class="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-dark-100 dark:text-dark-900"
+              class="btn btn-primary btn-sm inline-flex items-center gap-1.5"
               :disabled="loading || loadingMore || saving || actionDialog.show"
               @click="load()"
             >
@@ -52,15 +85,20 @@
         </div>
       </header>
 
+      <!-- Error Banner -->
       <div
         v-if="errorMessage && activeView === 'queue'"
-        class="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300 sm:flex-row sm:items-center sm:justify-between"
+        class="card flex flex-col gap-3 border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300 sm:flex-row sm:items-center sm:justify-between"
+        role="alert"
       >
-        <p>{{ errorMessage }}</p>
+        <div class="flex items-center gap-2.5">
+          <Icon name="exclamationTriangle" size="md" class="shrink-0 text-red-500 dark:text-red-400" />
+          <p>{{ errorMessage }}</p>
+        </div>
         <button
           type="button"
           data-test="risk-retry"
-          class="btn btn-secondary inline-flex shrink-0 items-center justify-center gap-2 self-start border-red-300 bg-white text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-dark-900 dark:text-red-300 dark:hover:bg-red-900/30"
+          class="btn btn-secondary btn-sm inline-flex shrink-0 items-center justify-center gap-1.5 self-start sm:self-auto"
           :disabled="loading || loadingMore || saving"
           @click="retryLoad"
         >
@@ -69,31 +107,46 @@
         </button>
       </div>
 
+      <!-- Review Queue View -->
       <section v-if="activeView === 'queue'" data-testid="risk-queue" class="space-y-4">
-        <div class="grid grid-cols-2 gap-3 xl:grid-cols-4" data-testid="risk-summary-grid">
-          <div class="card border-l-4 border-l-slate-400 px-4 py-3.5 dark:border-l-dark-500">
-            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.groupCount') }}</p>
-            <p class="mt-1 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ displaySummary.total_groups }}</p>
-          </div>
-          <div class="card border-l-4 border-l-sky-400 px-4 py-3.5 dark:border-l-sky-500">
-            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.relatedGroups') }}</p>
-            <p class="mt-1 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ displaySummary.cluster_groups }}</p>
-          </div>
-          <div class="card border-l-4 border-l-red-400 px-4 py-3.5 dark:border-l-red-500">
-            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.exactGroups') }}</p>
-            <p class="mt-1 text-2xl font-semibold tracking-tight text-red-600 dark:text-red-400">{{ displaySummary.exact_groups }}</p>
-          </div>
-          <div class="card border-l-4 border-l-amber-400 px-4 py-3.5 dark:border-l-amber-500">
-            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.registrationRisk.pendingAccountsCount') }}</p>
-            <p class="mt-1 text-2xl font-semibold tracking-tight text-amber-600 dark:text-amber-400">{{ displaySummary.pending_accounts }}</p>
-          </div>
+        <!-- KPI Summary Grid -->
+        <div class="grid grid-cols-2 gap-3.5 xl:grid-cols-4" data-testid="risk-summary-grid">
+          <article
+            v-for="card in summaryCards"
+            :key="card.key"
+            class="card min-w-0 p-4"
+          >
+            <div class="flex items-start gap-3">
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                :class="card.iconWrapClass"
+              >
+                <Icon :name="card.icon" size="md" :stroke-width="1.8" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs font-medium text-gray-500 dark:text-dark-400">
+                  {{ card.label }}
+                </p>
+                <p
+                  class="mt-1 text-2xl font-bold tracking-tight tabular-nums"
+                  :class="card.valueClass"
+                >
+                  {{ card.value }}
+                </p>
+              </div>
+            </div>
+          </article>
         </div>
 
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-gray-200 bg-white/70 px-3 py-2 text-xs text-gray-500 dark:border-dark-700 dark:bg-dark-800/70 dark:text-gray-400">
-          <span class="font-medium text-gray-700 dark:text-gray-200">{{ t('admin.registrationRisk.snapshotAt') }}</span>
-          <span>{{ snapshotAt ? formatRiskDate(snapshotAt, t) : '-' }}</span>
+        <!-- Snapshot & Association Notice Strip -->
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-xl border border-gray-200/80 bg-white/70 px-3.5 py-2.5 text-xs text-gray-600 dark:border-dark-700 dark:bg-dark-800/70 dark:text-dark-300">
+          <span class="inline-flex items-center gap-1.5 font-semibold text-gray-800 dark:text-gray-100">
+            <Icon name="clock" size="xs" class="text-primary-500" />
+            {{ t('admin.registrationRisk.snapshotAt') }}
+          </span>
+          <span class="tabular-nums">{{ snapshotAt ? formatRiskDate(snapshotAt, t) : '-' }}</span>
           <span class="hidden text-gray-300 dark:text-dark-600 sm:inline">•</span>
-          <span class="max-w-3xl">{{ t('admin.registrationRisk.associationNotice') }}</span>
+          <span class="min-w-0 flex-1 leading-5">{{ t('admin.registrationRisk.associationNotice') }}</span>
           <HelpTooltip
             data-test="risk-snapshot-help"
             :aria-label="t('admin.registrationRisk.snapshotCaveat')"
@@ -101,43 +154,64 @@
             width-class="w-80"
           >
             <template #trigger>
-              <span aria-hidden="true" class="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-400 text-[10px] font-semibold">?</span>
+              <span
+                aria-hidden="true"
+                class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-gray-300 text-[11px] font-semibold text-gray-500 transition-colors hover:border-primary-400 hover:text-primary-600 dark:border-dark-500 dark:text-dark-300"
+              >?</span>
             </template>
           </HelpTooltip>
         </div>
 
-        <p
+        <!-- Partial Snapshot Warning -->
+        <div
           v-if="snapshotPartial"
-          class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
+          class="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-900/20 dark:text-amber-200"
+          role="status"
         >
-          {{ t('admin.registrationRisk.partialSnapshot') }}
-        </p>
+          <Icon name="exclamationTriangle" size="md" class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <p>{{ t('admin.registrationRisk.partialSnapshot') }}</p>
+        </div>
 
+        <!-- Filter Toolbar -->
         <div class="card p-3 sm:p-4">
-          <div class="flex flex-col gap-3 xl:flex-row xl:items-center">
-            <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-              <input
-                v-model.trim="groupSearch"
-                type="search"
-                data-test="risk-search-input"
-                class="input min-w-0 flex-1 xl:max-w-sm"
-                :placeholder="t('admin.registrationRisk.groupSearch')"
-                @keyup.enter="applyFiltersImmediately"
-              />
-              <div class="inline-flex shrink-0 rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-dark-600 dark:bg-dark-900">
+          <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div class="flex min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+              <div class="relative min-w-0 flex-1 sm:min-w-[14rem] xl:max-w-sm">
+                <Icon
+                  name="search"
+                  size="sm"
+                  class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-400"
+                />
+                <input
+                  v-model.trim="groupSearch"
+                  type="search"
+                  data-test="risk-search-input"
+                  class="input min-w-0 py-2 pl-9 pr-3 text-sm"
+                  :placeholder="t('admin.registrationRisk.groupSearch')"
+                  @keyup.enter="applyFiltersImmediately"
+                />
+              </div>
+              <div class="inline-flex w-fit shrink-0 rounded-xl border border-gray-200/80 bg-gray-100/80 p-1 dark:border-dark-700 dark:bg-dark-900/70">
                 <button
                   v-for="tab in groupTypeOptions"
                   :key="tab.value"
                   type="button"
                   :data-test="'risk-type-' + tab.value"
-                  class="rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
-                  :class="groupTypeFilter === tab.value ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+                  class="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all"
+                  :class="groupTypeFilter === tab.value
+                    ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
+                    : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'"
                   @click="setGroupTypeFilter(tab.value)"
                 >
                   {{ t(tab.labelKey) }}
                 </button>
               </div>
-              <select v-model="groupCategoryFilter" data-test="risk-category-filter" class="input w-full shrink-0 sm:w-auto" @change="applyFiltersImmediately">
+              <select
+                v-model="groupCategoryFilter"
+                data-test="risk-category-filter"
+                class="input w-full shrink-0 py-2 text-sm sm:w-auto"
+                @change="applyFiltersImmediately"
+              >
                 <option value="">{{ t('admin.registrationRisk.allEvidence') }}</option>
                 <option value="exact">{{ t('admin.registrationRisk.evidenceCategory.exact') }}</option>
                 <option value="corroborated">{{ t('admin.registrationRisk.evidenceCategory.corroborated') }}</option>
@@ -145,8 +219,8 @@
                 <option value="temporal">{{ t('admin.registrationRisk.evidenceCategory.temporal') }}</option>
               </select>
             </div>
-            <div class="flex flex-wrap items-center gap-3 border-t border-gray-100 pt-3 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0 dark:border-dark-700">
-              <label class="inline-flex cursor-pointer select-none items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <div class="flex flex-wrap items-center gap-3 border-t border-gray-100 pt-2.5 dark:border-dark-700/80 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
+              <label class="inline-flex cursor-pointer select-none items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
                 <input
                   v-model="onlyPending"
                   type="checkbox"
@@ -160,42 +234,54 @@
                 v-if="hasActiveFilters"
                 type="button"
                 data-test="risk-reset-filters"
-                class="btn btn-ghost px-2.5 py-1 text-xs"
+                class="btn btn-ghost btn-sm px-2.5 py-1 text-xs"
                 @click="resetFilters"
               >
+                <Icon name="x" size="xs" />
                 {{ t('admin.registrationRisk.clearFilters') }}
               </button>
             </div>
           </div>
         </div>
 
+        <!-- Sticky Bulk Action Toolbar (on demand when accounts are selected) -->
         <div
           v-if="activeBulkGroup && activeBulkUserIds.length > 0"
           data-testid="risk-bulk-toolbar"
-          class="card sticky top-20 z-20 border border-primary-200 bg-primary-50/95 p-3 shadow-md backdrop-blur dark:border-primary-800 dark:bg-dark-800/95"
+          class="card sticky top-20 z-20 border border-primary-300/80 bg-primary-50/95 p-3.5 shadow-lg dark:border-primary-700/70 dark:bg-dark-800/95"
         >
           <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t('admin.registrationRisk.bulkToolbarTitle', { count: activeBulkUserIds.length }) }}
-              </p>
-              <p class="text-xs text-gray-600 dark:text-gray-300">
-                {{ t('admin.registrationRisk.bulkActionsHint') }}
-              </p>
+            <div class="flex items-start gap-2.5">
+              <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+                <Icon name="badge" size="sm" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ t('admin.registrationRisk.bulkToolbarTitle', { count: activeBulkUserIds.length }) }}
+                </p>
+                <p class="text-xs text-gray-600 dark:text-dark-300">
+                  {{ t('admin.registrationRisk.bulkActionsHint') }}
+                </p>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center gap-2">
               <label
                 v-for="act in bulkActionChoices"
                 :key="act.value"
-                class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-200"
-                :class="isBulkActionDisabled(act.value) ? 'cursor-not-allowed opacity-50' : ''"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+                :class="[
+                  selectedBulkActions.includes(act.value)
+                    ? 'border-primary-400 bg-white text-primary-700 shadow-sm dark:border-primary-600 dark:bg-primary-900/30 dark:text-primary-200'
+                    : 'border-gray-200 bg-white/70 text-gray-700 hover:bg-white dark:border-dark-600 dark:bg-dark-900/60 dark:text-gray-200',
+                  isBulkActionDisabled(act.value) ? 'cursor-not-allowed opacity-45' : '',
+                ]"
               >
                 <input
                   type="checkbox"
                   :value="act.value"
                   :checked="selectedBulkActions.includes(act.value)"
                   :disabled="isBulkActionDisabled(act.value)"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600"
+                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600"
                   @change="toggleBulkAction(act.value, ($event.target as HTMLInputElement).checked)"
                 />
                 {{ groupActionLabel(act.value, t) }}
@@ -203,7 +289,7 @@
               <button
                 type="button"
                 data-test="risk-bulk-review"
-                class="btn btn-primary px-3 py-1.5 text-xs"
+                class="btn btn-primary btn-sm"
                 :disabled="saving || selectedBulkActions.length === 0 || activeBulkGroup.partial"
                 @click="openGroupActionDialog"
               >
@@ -212,7 +298,7 @@
               <button
                 type="button"
                 data-test="risk-bulk-clear"
-                class="btn btn-secondary px-2.5 py-1.5 text-xs"
+                class="btn btn-secondary btn-sm"
                 @click="clearSelection"
               >
                 {{ t('admin.registrationRisk.clearSelection') }}
@@ -221,28 +307,66 @@
           </div>
         </div>
 
-        <div v-if="loading" class="card py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-          {{ t('admin.registrationRisk.loading') }}
+        <!-- Loading Skeleton -->
+        <div v-if="loading" class="grid gap-3.5 xl:grid-cols-2" role="status" :aria-label="t('admin.registrationRisk.loading')">
+          <div v-for="i in 4" :key="i" class="card space-y-3 p-4">
+            <div class="flex items-center justify-between gap-3">
+              <div class="skeleton h-5 w-44"></div>
+              <div class="skeleton h-4 w-24"></div>
+            </div>
+            <div class="skeleton h-16 w-full rounded-xl"></div>
+            <div class="skeleton h-16 w-full rounded-xl"></div>
+          </div>
         </div>
-        <div v-else-if="errorMessage && groups.length === 0" class="card py-12 text-center text-sm text-red-600 dark:text-red-400">
-          <p>{{ t('admin.registrationRisk.loadFailed') }}</p>
-          <button type="button" data-test="risk-retry-empty" class="btn btn-secondary mt-3" @click="retryLoad">{{ t('admin.registrationRisk.retry') }}</button>
+
+        <!-- Initial Load Error State -->
+        <div v-else-if="errorMessage && groups.length === 0" class="card flex flex-col items-center justify-center gap-3 py-12 text-center text-sm text-red-600 dark:text-red-400">
+          <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-500 dark:bg-red-900/20 dark:text-red-400">
+            <Icon name="exclamationCircle" size="lg" />
+          </div>
+          <p class="font-medium">{{ t('admin.registrationRisk.loadFailed') }}</p>
+          <button type="button" data-test="risk-retry-empty" class="btn btn-secondary btn-sm" @click="retryLoad">
+            <Icon name="refresh" size="xs" />
+            {{ t('admin.registrationRisk.retry') }}
+          </button>
         </div>
-        <div v-else-if="visibleGroups.length === 0" class="card py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-          {{ hasActiveFilters ? t('admin.registrationRisk.filterEmptyComplete') : t('admin.registrationRisk.empty') }}
+
+        <!-- Empty State -->
+        <div v-else-if="visibleGroups.length === 0" class="card flex flex-col items-center justify-center gap-2 py-12 text-center">
+          <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400">
+            <Icon name="checkCircle" size="lg" />
+          </div>
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-200">
+            {{ hasActiveFilters ? t('admin.registrationRisk.filterEmptyComplete') : t('admin.registrationRisk.empty') }}
+          </p>
+          <button
+            v-if="hasActiveFilters"
+            type="button"
+            class="btn btn-secondary btn-sm mt-2"
+            @click="resetFilters"
+          >
+            {{ t('admin.registrationRisk.clearFilters') }}
+          </button>
         </div>
-        <div v-else class="space-y-5">
+
+        <!-- Layered Cluster & Singleton Sections -->
+        <div v-else class="space-y-6">
           <section v-if="clusterGroups.length" data-testid="risk-cluster-section" class="space-y-3">
-            <div class="flex flex-wrap items-end justify-between gap-2 px-1">
-              <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-                {{ t('admin.registrationRisk.clusterSectionTitle') }}
-                <span class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ clusterGroups.length }}</span>
-              </h2>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div class="flex items-center gap-2">
+                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">
+                  <Icon name="users" size="sm" />
+                </span>
+                <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+                  {{ t('admin.registrationRisk.clusterSectionTitle') }}
+                </h2>
+                <span class="badge badge-primary tabular-nums">{{ clusterGroups.length }}</span>
+              </div>
+              <p class="text-xs text-gray-500 dark:text-dark-400">
                 {{ t('admin.registrationRisk.clusterSectionDescription') }}
               </p>
             </div>
-            <div class="grid gap-3 xl:grid-cols-2">
+            <div class="grid gap-3.5 xl:grid-cols-2">
               <RiskGroupCard
                 v-for="group in clusterGroups"
                 :key="group.group_id"
@@ -258,16 +382,21 @@
           </section>
 
           <section v-if="singletonGroups.length" data-testid="risk-singleton-section" class="space-y-3">
-            <div class="flex flex-wrap items-end justify-between gap-2 px-1">
-              <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-                {{ t('admin.registrationRisk.singletonSectionTitle') }}
-                <span class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ singletonGroups.length }}</span>
-              </h2>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div class="flex items-center gap-2">
+                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                  <Icon name="user" size="sm" />
+                </span>
+                <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+                  {{ t('admin.registrationRisk.singletonSectionTitle') }}
+                </h2>
+                <span class="badge badge-gray tabular-nums">{{ singletonGroups.length }}</span>
+              </div>
+              <p class="text-xs text-gray-500 dark:text-dark-400">
                 {{ t('admin.registrationRisk.singletonSectionDescription') }}
               </p>
             </div>
-            <div class="grid gap-3 xl:grid-cols-2">
+            <div class="grid gap-3.5 xl:grid-cols-2">
               <RiskGroupCard
                 v-for="group in singletonGroups"
                 :key="group.group_id"
@@ -284,10 +413,19 @@
         </div>
 
         <div v-if="hasMore && !loading" class="flex justify-center pt-1">
-          <button type="button" class="btn btn-secondary" :disabled="loadingMore || saving" @click="load(true)">{{ t('admin.registrationRisk.loadMore') }}</button>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="loadingMore || saving"
+            @click="load(true)"
+          >
+            <Icon v-if="loadingMore" name="refresh" size="sm" class="animate-spin" />
+            {{ t('admin.registrationRisk.loadMore') }}
+          </button>
         </div>
       </section>
 
+      <!-- Account Inspector View -->
       <RiskAccountInspector
         v-if="activeView === 'inspector'"
         :query="inspectorQuery"
@@ -327,6 +465,7 @@
     />
   </AppLayout>
 </template>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -438,6 +577,41 @@ const displaySummary = computed<RegistrationRiskGroupSummary>(() => {
     ),
   }
 })
+
+const summaryCards = computed(() => [
+  {
+    key: 'total',
+    label: t('admin.registrationRisk.groupCount'),
+    value: displaySummary.value.total_groups,
+    icon: 'grid' as const,
+    iconWrapClass: 'bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400',
+    valueClass: 'text-gray-900 dark:text-white',
+  },
+  {
+    key: 'cluster',
+    label: t('admin.registrationRisk.relatedGroups'),
+    value: displaySummary.value.cluster_groups,
+    icon: 'users' as const,
+    iconWrapClass: 'bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400',
+    valueClass: 'text-gray-900 dark:text-white',
+  },
+  {
+    key: 'exact',
+    label: t('admin.registrationRisk.exactGroups'),
+    value: displaySummary.value.exact_groups,
+    icon: 'exclamationTriangle' as const,
+    iconWrapClass: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+    valueClass: displaySummary.value.exact_groups > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white',
+  },
+  {
+    key: 'pending',
+    label: t('admin.registrationRisk.pendingAccountsCount'),
+    value: displaySummary.value.pending_accounts,
+    icon: 'shield' as const,
+    iconWrapClass: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
+    valueClass: displaySummary.value.pending_accounts > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white',
+  },
+])
 
 const visibleGroups = computed(() => {
   if (serverSummary.value) return groups.value
