@@ -1,21 +1,54 @@
 <template>
   <AppLayout>
-    <div class="mx-auto w-full min-w-0 max-w-6xl space-y-4">
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+    <div class="mx-auto w-full min-w-0 max-w-6xl space-y-5 text-gray-900 dark:text-gray-100" data-glass-content>
+      <!-- Loading Skeleton -->
+      <div v-if="loading" class="space-y-4" role="status" :aria-label="t('common.loading')">
+        <div class="card p-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-5 dark:border-dark-700">
+            <div class="space-y-2">
+              <div class="skeleton h-6 w-36"></div>
+              <div class="skeleton h-4 w-72"></div>
+            </div>
+            <div class="flex gap-3">
+              <div class="skeleton h-12 w-32 rounded-xl"></div>
+              <div class="skeleton h-12 w-32 rounded-xl"></div>
+            </div>
+          </div>
+          <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div class="space-y-4">
+              <div class="grid grid-cols-3 gap-3">
+                <div v-for="i in 6" :key="i" class="skeleton h-14 rounded-xl"></div>
+              </div>
+              <div class="skeleton h-12 w-full rounded-xl"></div>
+              <div class="grid grid-cols-2 gap-3">
+                <div class="skeleton h-14 rounded-xl"></div>
+                <div class="skeleton h-14 rounded-xl"></div>
+              </div>
+            </div>
+            <div class="skeleton h-72 rounded-2xl"></div>
+          </div>
+        </div>
       </div>
+
       <template v-else>
         <!-- Tab Switcher (hide during payment and subscription confirm) -->
         <div
           v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan"
           data-testid="payment-tabs"
-          class="flex w-fit gap-8 px-1"
+          class="inline-flex w-fit items-center rounded-xl border border-gray-200/80 bg-gray-100/80 p-1 dark:border-dark-700 dark:bg-dark-900/70"
         >
-          <button v-for="tab in tabs" :key="tab.key"
-            class="relative flex min-h-10 items-center justify-center px-3 py-2 text-sm font-medium transition-colors after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-7 after:-translate-x-1/2 after:transition-colors"
-            :class="activeTab === tab.key ? 'text-primary-700 after:bg-primary-500 dark:text-primary-300' : 'text-gray-500 after:bg-transparent hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            class="min-h-9 rounded-lg px-4 py-1.5 text-sm font-medium transition-all"
+            :class="activeTab === tab.key
+              ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
+              : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'"
+            @click="activeTab = tab.key"
+          >{{ tab.label }}</button>
         </div>
+
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
@@ -35,135 +68,235 @@
             @settled="onPaymentSettled"
           />
         </template>
+
         <!-- Tab content (select phase) -->
         <template v-else>
-          <!-- Neither top-up nor subscriptions available (balance recharge disabled via API while subscriptions are off) -->
-          <div v-if="tabs.length === 0" class="card py-16 text-center">
-            <p class="text-gray-500 dark:text-gray-400">{{ t('payment.billingUnavailable') }}</p>
+          <!-- Neither top-up nor subscriptions available -->
+          <div v-if="tabs.length === 0" class="card flex flex-col items-center justify-center gap-2 py-16 text-center">
+            <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-400 dark:bg-dark-800 dark:text-dark-400">
+              <Icon name="creditCard" size="lg" />
+            </div>
+            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('payment.billingUnavailable') }}</p>
           </div>
+
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
-              <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
+            <div v-if="enabledMethods.length === 0" class="card flex flex-col items-center justify-center gap-2 py-16 text-center">
+              <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-400 dark:bg-dark-800 dark:text-dark-400">
+                <Icon name="creditCard" size="lg" />
+              </div>
+              <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('payment.notAvailable') }}</p>
             </div>
+
             <template v-else>
-            <section class="recharge-panel overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card dark:border-dark-700 dark:bg-dark-800/80">
-              <header class="flex flex-wrap items-end justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-dark-700 sm:px-6 lg:py-5">
-                <div class="min-w-0">
-                  <h2 class="text-xl font-bold text-gray-950 dark:text-white">{{ t('payment.rechargeTitle') }}</h2>
-                  <p class="mt-1 max-w-2xl text-sm leading-5 text-gray-500 dark:text-gray-400">{{ t('payment.rechargeSubtitle') }}</p>
-                </div>
-                <div class="flex w-full min-w-0 items-start justify-between gap-4 text-xs leading-5 text-gray-500 dark:text-gray-400 lg:w-auto lg:gap-6">
-                  <div class="min-w-0">
-                    <p>{{ t('payment.rechargeAccount') }}</p>
-                    <p class="break-words font-medium text-gray-700 dark:text-gray-200">{{ user?.username || '' }}</p>
-                  </div>
-                  <div class="min-w-0 text-right">
-                    <p>{{ t('payment.currentBalance') }}</p>
-                    <p class="break-words font-semibold tabular-nums text-green-600 dark:text-green-400">${{ user?.balance?.toFixed(2) || '0.00' }}</p>
-                  </div>
-                </div>
-              </header>
-
-              <div class="px-4 py-3 sm:px-6 sm:py-4 lg:py-5">
-                <div class="recharge-workspace">
-                  <div class="recharge-fields space-y-3">
-                    <div
-                      v-if="renderedBonusNotice"
-                      class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
-                      data-testid="recharge-bonus-notice"
-                      v-html="renderedBonusNotice"
-                    ></div>
-                    <AmountInput
-                      v-model="amount"
-                      :amounts="quickRechargeAmounts"
-                      :min="globalMinAmount"
-                      :max="globalMaxAmount"
-                      :bonus-tiers="rechargeBonusTiers"
-                      :bonus-mode="rechargeBonusMode"
-                      :multiplier="balanceRechargeMultiplier"
-                      :currency="selectedCurrency"
-                      :error="amountError"
-                    />
-                    <PaymentMethodSelector
-                      compact
-                      :methods="methodOptions"
-                      :selected="selectedMethod"
-                      @select="selectedMethod = $event"
-                    />
+              <section class="recharge-panel overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-card dark:border-dark-700/80 dark:bg-dark-800/80">
+                <!-- Elevated Account & Balance Header -->
+                <header class="recharge-divider flex flex-col gap-4 border-b border-gray-100 px-4 py-4 dark:border-dark-700/80 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-5">
+                  <div class="flex min-w-0 items-start gap-3">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
+                      <Icon name="creditCard" size="md" :stroke-width="1.8" />
+                    </span>
+                    <div class="min-w-0">
+                      <h2 class="text-xl font-bold tracking-tight text-gray-950 dark:text-white">{{ t('payment.rechargeTitle') }}</h2>
+                      <p class="mt-0.5 max-w-2xl text-xs leading-5 text-gray-500 dark:text-dark-400 sm:text-sm">{{ t('payment.rechargeSubtitle') }}</p>
+                    </div>
                   </div>
 
-                  <aside data-testid="recharge-summary" class="recharge-summary border-t border-gray-200 bg-gray-50/80 px-4 py-4 dark:border-dark-700 dark:bg-dark-900/35 lg:border-l lg:border-t-0 lg:px-6">
-                    <div class="flex items-center gap-2">
-                      <Icon name="creditCard" size="sm" class="text-primary-600 dark:text-primary-400" />
-                      <h3 class="text-base font-semibold text-gray-950 dark:text-white">{{ t('payment.orderSummary') }}</h3>
+                  <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                    <div class="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-gray-200/70 bg-gray-50/80 px-3 py-2 dark:border-dark-700 dark:bg-dark-900/50 sm:flex-initial">
+                      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-100 text-xs font-bold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+                        {{ rechargeAccountInitial }}
+                      </span>
+                      <div class="min-w-0">
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-dark-400">{{ t('payment.rechargeAccount') }}</p>
+                        <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
+                      </div>
                     </div>
 
-                    <div class="mt-3 space-y-3 text-sm">
-                      <div class="flex items-center justify-between gap-4">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
-                        <span data-testid="summary-payment-amount" :class="['font-medium tabular-nums', discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white']">{{ formatSelectedPaymentAmount(validAmount) }}</span>
-                      </div>
-                      <div v-if="discountAmount > 0" class="flex items-center justify-between gap-4" data-testid="recharge-discount-row">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                        <span class="font-medium tabular-nums text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
-                      </div>
-                      <div v-if="feeRate > 0" class="flex items-center justify-between gap-4">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
-                        <span data-testid="summary-fee-amount" class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
-                      </div>
-                      <div v-if="showBonusRow" class="flex items-center justify-between gap-4" data-testid="recharge-bonus-row">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                        <span class="font-medium tabular-nums text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
-                      </div>
-                      <div v-if="showCreditedBalance" class="flex items-center justify-between gap-4">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
-                        <span data-testid="summary-credited-amount" class="font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">${{ creditedAmount.toFixed(2) }}</span>
-                      </div>
-                      <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
-                        <div class="flex items-end justify-between gap-4">
-                          <span class="font-semibold text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                          <span data-testid="summary-total-amount" class="text-xl font-bold tabular-nums text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
-                        </div>
+                    <div class="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-3.5 py-2 dark:border-emerald-900/40 dark:bg-emerald-950/30 sm:flex-initial">
+                      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300">
+                        <Icon name="dollar" size="sm" />
+                      </span>
+                      <div class="min-w-0">
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-dark-400">{{ t('payment.currentBalance') }}</p>
+                        <p class="text-base font-bold leading-tight tabular-nums text-emerald-700 dark:text-emerald-300">
+                          ${{ user?.balance?.toFixed(2) || '0.00' }}
+                        </p>
                       </div>
                     </div>
-                  </aside>
 
-                  <div class="recharge-action">
                     <button
-                      data-testid="recharge-submit"
-                      :class="['btn w-full rounded-md px-5 py-2.5 text-sm font-semibold lg:w-auto', paymentButtonClass]"
-                      :disabled="!canSubmit || submitting"
-                      @click="handleSubmitRecharge"
+                      type="button"
+                      class="btn btn-secondary btn-sm hidden shrink-0 sm:inline-flex"
+                      @click="router.push('/orders')"
                     >
-                      <span v-if="submitting" class="flex items-center justify-center gap-2">
-                        <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                        {{ t('common.processing') }}
-                      </span>
-                      <span v-else class="flex items-center justify-center gap-2">
-                        {{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}
-                        <Icon name="arrowRight" size="sm" />
-                      </span>
+                      <Icon name="document" size="xs" />
+                      {{ t('payment.viewOrders') }}
                     </button>
                   </div>
+                </header>
+
+                <!-- 2-Column Checkout Workspace -->
+                <div class="p-4 sm:p-6">
+                  <div class="recharge-workspace">
+                    <!-- Left: Promotion + Amount + Payment Method -->
+                    <div class="recharge-fields space-y-6">
+                      <!-- Promotion Notice Callout -->
+                      <div
+                        v-if="renderedBonusNotice"
+                        class="flex items-start gap-3 rounded-xl border border-amber-200/90 bg-amber-50/90 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"
+                        data-testid="recharge-bonus-notice"
+                      >
+                        <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300">
+                          <Icon name="sparkles" size="sm" />
+                        </span>
+                        <div class="min-w-0 flex-1 [&>p:first-child]:mt-0 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc" v-html="renderedBonusNotice"></div>
+                      </div>
+
+                      <!-- Step 1: Amount Selection -->
+                      <div class="space-y-3">
+                        <div class="flex items-center gap-2">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[11px] font-bold text-white">1</span>
+                          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.selectAmountStep') }}</h3>
+                        </div>
+                        <AmountInput
+                          v-model="amount"
+                          :amounts="quickRechargeAmounts"
+                          :min="globalMinAmount"
+                          :max="globalMaxAmount"
+                          :bonus-tiers="rechargeBonusTiers"
+                          :bonus-mode="rechargeBonusMode"
+                          :multiplier="balanceRechargeMultiplier"
+                          :currency="selectedCurrency"
+                          :error="amountError"
+                        />
+                      </div>
+
+                      <!-- Step 2: Payment Method -->
+                      <div class="space-y-3 border-t border-gray-100 pt-5 dark:border-dark-700/70">
+                        <div class="flex items-center gap-2">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[11px] font-bold text-white">2</span>
+                          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.paymentMethod') }}</h3>
+                        </div>
+                        <PaymentMethodSelector
+                          compact
+                          :show-label="false"
+                          :methods="methodOptions"
+                          :selected="selectedMethod"
+                          @select="selectedMethod = $event"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Right: Sticky Order Summary & Primary Checkout CTA -->
+                    <aside
+                      data-testid="recharge-summary"
+                      class="recharge-summary flex flex-col justify-between rounded-2xl border border-gray-200/80 bg-gray-50/85 p-5 dark:border-dark-700/80 dark:bg-dark-900/45 lg:sticky lg:top-24"
+                    >
+                      <div>
+                        <div class="flex items-center justify-between gap-2 pb-3.5 border-b border-gray-200/70 dark:border-dark-700/80">
+                          <div class="flex items-center gap-2">
+                            <Icon name="dollar" size="sm" class="text-primary-600 dark:text-primary-400" />
+                            <h3 class="text-base font-semibold text-gray-950 dark:text-white">{{ t('payment.orderSummary') }}</h3>
+                          </div>
+                          <span
+                            v-if="selectedMethodLabel"
+                            class="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-gray-600 shadow-sm dark:bg-dark-800 dark:text-dark-200"
+                          >
+                            {{ selectedMethodLabel }}
+                          </span>
+                        </div>
+
+                        <div class="mt-4 space-y-3 text-sm">
+                          <div class="flex items-center justify-between gap-4">
+                            <span class="text-gray-500 dark:text-dark-400">{{ t('payment.paymentAmount') }}</span>
+                            <span
+                              data-testid="summary-payment-amount"
+                              :class="['font-medium tabular-nums', discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white']"
+                            >{{ formatSelectedPaymentAmount(validAmount) }}</span>
+                          </div>
+                          <div v-if="discountAmount > 0" class="flex items-center justify-between gap-4" data-testid="recharge-discount-row">
+                            <span class="text-gray-500 dark:text-dark-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                            <span class="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-red-600 dark:bg-red-900/25 dark:text-red-300">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                          </div>
+                          <div v-if="feeRate > 0" class="flex items-center justify-between gap-4">
+                            <span class="text-gray-500 dark:text-dark-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
+                            <span data-testid="summary-fee-amount" class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
+                          </div>
+                          <div v-if="showBonusRow" class="flex items-center justify-between gap-4" data-testid="recharge-bonus-row">
+                            <span class="text-gray-500 dark:text-dark-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                            <span class="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-red-600 dark:bg-red-900/25 dark:text-red-300">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                          </div>
+                          <div v-if="showCreditedBalance" class="flex items-center justify-between gap-4">
+                            <span class="text-gray-500 dark:text-dark-400">{{ t('payment.creditedBalance') }}</span>
+                            <span data-testid="summary-credited-amount" class="font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">${{ creditedAmount.toFixed(2) }}</span>
+                          </div>
+
+                          <!-- Actual Pay Total -->
+                          <div class="recharge-total border-t border-gray-200/80 pt-4 dark:border-dark-700">
+                            <div class="flex items-baseline justify-between gap-4">
+                              <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('payment.actualPay') }}</span>
+                              <span
+                                data-testid="summary-total-amount"
+                                class="text-2xl font-bold tracking-tight tabular-nums text-primary-600 dark:text-primary-400 sm:text-3xl"
+                              >{{ formatSelectedPaymentAmount(totalAmount) }}</span>
+                            </div>
+                            <div
+                              v-if="validAmount > 0"
+                              class="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50/75 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/35 dark:text-emerald-300"
+                            >
+                              <span>{{ t('payment.projectedBalance') }}</span>
+                              <strong class="font-semibold tabular-nums">${{ projectedBalance.toFixed(2) }}</strong>
+                            </div>
+                            <p v-else class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-400">
+                              {{ t('payment.enterAmountHint') }}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Primary Checkout Button -->
+                      <div class="recharge-action mt-5 space-y-3">
+                        <button
+                          data-testid="recharge-submit"
+                          :class="['btn w-full rounded-xl px-5 py-3 text-sm font-semibold sm:text-base', paymentButtonClass]"
+                          :disabled="!canSubmit || submitting"
+                          @click="handleSubmitRecharge"
+                        >
+                          <span v-if="submitting" class="flex items-center justify-center gap-2">
+                            <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                            {{ t('common.processing') }}
+                          </span>
+                          <span v-else class="flex items-center justify-center gap-2">
+                            {{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}
+                            <Icon name="arrowRight" size="sm" />
+                          </span>
+                        </button>
+                        <div class="flex items-start gap-2 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
+                          <Icon name="shield" size="xs" class="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>{{ t('payment.instantCreditHint') }}</span>
+                        </div>
+                      </div>
+                    </aside>
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
             </template>
           </template>
+
           <!-- Subscribe Tab -->
           <template v-if="isSubscriptionActive()">
             <!-- Subscription confirm (inline, replaces plan list) -->
             <template v-if="selectedPlan">
-              <section class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card dark:border-dark-700 dark:bg-dark-800/80">
-                <header class="border-b border-gray-200 px-5 py-6 dark:border-dark-700 sm:px-7">
-                  <h2 class="text-2xl font-bold text-gray-950 dark:text-white">{{ t('payment.subscriptionCheckoutTitle') }}</h2>
-                  <p class="mt-1.5 text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('payment.subscriptionCheckoutSubtitle') }}</p>
+              <section class="recharge-panel overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-card dark:border-dark-700/80 dark:bg-dark-800/80">
+                <header class="recharge-divider border-b border-gray-100 px-5 py-5 dark:border-dark-700/80 sm:px-7">
+                  <h2 class="text-xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-2xl">{{ t('payment.subscriptionCheckoutTitle') }}</h2>
+                  <p class="mt-1 text-sm leading-6 text-gray-500 dark:text-dark-400">{{ t('payment.subscriptionCheckoutSubtitle') }}</p>
                 </header>
-                <div class="grid lg:grid-cols-[minmax(0,1fr)_360px]">
-                  <div class="px-5 py-6 sm:px-7">
+                <div class="grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_360px]">
+                  <div>
                     <div class="mb-3 flex flex-wrap items-center gap-2">
-                      <span :class="['rounded-md border px-2 py-0.5 text-xs font-medium', planBadgeClass]">
+                      <span :class="['rounded-lg border px-2.5 py-0.5 text-xs font-medium', planBadgeClass]">
                         {{ platformLabel(selectedPlan.group_platform || '') }}
                       </span>
                       <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ selectedPlan.name }}</h3>
@@ -172,35 +305,35 @@
                       <span v-if="selectedPlan.original_price" class="text-sm text-gray-400 line-through dark:text-gray-500">
                         {{ formatSelectedSubscriptionPaymentAmount(selectedPlan.original_price) }}
                       </span>
-                      <span :class="['text-3xl font-bold', planTextClass]">{{ formatSelectedSubscriptionPaymentAmount(selectedPlan.price) }}</span>
-                      <span class="text-sm text-gray-500 dark:text-gray-400">/ {{ planValiditySuffix }}</span>
+                      <span :class="['text-3xl font-bold tabular-nums', planTextClass]">{{ formatSelectedSubscriptionPaymentAmount(selectedPlan.price) }}</span>
+                      <span class="text-sm text-gray-500 dark:text-dark-400">/ {{ planValiditySuffix }}</span>
                     </div>
-                    <p v-if="selectedPlan.description" class="mt-2 text-sm leading-relaxed text-gray-500 dark:text-gray-400">{{ selectedPlan.description }}</p>
+                    <p v-if="selectedPlan.description" class="mt-2 text-sm leading-relaxed text-gray-500 dark:text-dark-400">{{ selectedPlan.description }}</p>
 
-                    <div class="mt-5 grid grid-cols-2 gap-4 border-y border-gray-200 py-4 dark:border-dark-700">
+                    <div class="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-gray-100 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-900/40">
                       <div>
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.rate') }}</span>
-                        <div :class="['text-lg font-bold', planTextClass]">×{{ selectedPlan.rate_multiplier ?? 1 }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.rate') }}</span>
+                        <div :class="['mt-0.5 text-lg font-bold tabular-nums', planTextClass]">×{{ selectedPlan.rate_multiplier ?? 1 }}</div>
                       </div>
                       <div v-if="planHasPeakRate(selectedPlan)">
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.peakRate') }}</span>
-                        <div class="text-sm font-semibold text-amber-700 dark:text-amber-300">{{ planPeakRateLabel(selectedPlan) }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.peakRate') }}</span>
+                        <div class="mt-0.5 text-sm font-semibold text-amber-700 dark:text-amber-300">{{ planPeakRateLabel(selectedPlan) }}</div>
                       </div>
                       <div v-if="selectedPlan.daily_limit_usd != null">
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.dailyLimit') }}</span>
-                        <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.daily_limit_usd }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.dailyLimit') }}</span>
+                        <div class="mt-0.5 text-lg font-semibold tabular-nums text-gray-800 dark:text-gray-200">${{ selectedPlan.daily_limit_usd }}</div>
                       </div>
                       <div v-if="selectedPlan.weekly_limit_usd != null">
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.weeklyLimit') }}</span>
-                        <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.weekly_limit_usd }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.weeklyLimit') }}</span>
+                        <div class="mt-0.5 text-lg font-semibold tabular-nums text-gray-800 dark:text-gray-200">${{ selectedPlan.weekly_limit_usd }}</div>
                       </div>
                       <div v-if="selectedPlan.monthly_limit_usd != null">
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.monthlyLimit') }}</span>
-                        <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.monthly_limit_usd }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.monthlyLimit') }}</span>
+                        <div class="mt-0.5 text-lg font-semibold tabular-nums text-gray-800 dark:text-gray-200">${{ selectedPlan.monthly_limit_usd }}</div>
                       </div>
                       <div v-if="selectedPlan.daily_limit_usd == null && selectedPlan.weekly_limit_usd == null && selectedPlan.monthly_limit_usd == null">
-                        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.quota') }}</span>
-                        <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">{{ t('payment.planCard.unlimited') }}</div>
+                        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.planCard.quota') }}</span>
+                        <div class="mt-0.5 text-lg font-semibold text-gray-800 dark:text-gray-200">{{ t('payment.planCard.unlimited') }}</div>
                       </div>
                     </div>
 
@@ -213,61 +346,69 @@
                     </div>
                   </div>
 
-                  <aside class="border-t border-gray-200 bg-gray-50/80 px-5 py-6 dark:border-dark-700 dark:bg-dark-900/35 sm:px-7 lg:border-l lg:border-t-0">
-                    <h3 class="text-base font-semibold text-gray-950 dark:text-white">{{ t('payment.orderSummary') }}</h3>
-                    <div class="mt-6 space-y-4 text-sm">
-                      <div class="flex justify-between gap-4">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.amountLabel') }}</span>
-                        <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subPaymentAmount) }}</span>
-                      </div>
-                      <div v-if="feeRate > 0 && selectedPlan.price > 0" class="flex justify-between gap-4">
-                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
-                        <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subFeeAmount) }}</span>
-                      </div>
-                      <div class="flex items-end justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-700">
-                        <span class="font-semibold text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                        <span class="text-2xl font-bold tabular-nums text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
+                  <aside class="recharge-summary flex flex-col justify-between rounded-2xl border border-gray-200/80 bg-gray-50/85 p-5 dark:border-dark-700/80 dark:bg-dark-900/45">
+                    <div>
+                      <h3 class="border-b border-gray-200/70 pb-3.5 text-base font-semibold text-gray-950 dark:border-dark-700/80 dark:text-white">{{ t('payment.orderSummary') }}</h3>
+                      <div class="mt-4 space-y-3.5 text-sm">
+                        <div class="flex justify-between gap-4">
+                          <span class="text-gray-500 dark:text-dark-400">{{ t('payment.amountLabel') }}</span>
+                          <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subPaymentAmount) }}</span>
+                        </div>
+                        <div v-if="feeRate > 0 && selectedPlan.price > 0" class="flex justify-between gap-4">
+                          <span class="text-gray-500 dark:text-dark-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
+                          <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subFeeAmount) }}</span>
+                        </div>
+                        <div class="recharge-total flex items-baseline justify-between gap-4 border-t border-gray-200/80 pt-4 dark:border-dark-700">
+                          <span class="font-semibold text-gray-700 dark:text-gray-200">{{ t('payment.actualPay') }}</span>
+                          <span class="text-2xl font-bold tabular-nums text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
+                        </div>
                       </div>
                     </div>
-                    <button :class="['btn mt-8 w-full rounded-md py-3.5 text-base font-semibold', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
-                      <span v-if="submitting" class="flex items-center justify-center gap-2">
-                        <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                        {{ t('common.processing') }}
-                      </span>
-                      <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
-                    </button>
-                    <button class="btn btn-secondary mt-3 w-full rounded-md" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
+                    <div class="mt-6 space-y-2.5">
+                      <button :class="['btn w-full rounded-xl py-3 text-base font-semibold', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
+                        <span v-if="submitting" class="flex items-center justify-center gap-2">
+                          <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                          {{ t('common.processing') }}
+                        </span>
+                        <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
+                      </button>
+                      <button class="btn btn-secondary w-full rounded-xl" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
+                    </div>
                   </aside>
                 </div>
               </section>
             </template>
+
             <!-- Plan list -->
             <template v-else>
-              <section class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-card dark:border-dark-700 dark:bg-dark-800/80">
-                <header class="border-b border-gray-200 px-5 py-6 dark:border-dark-700 sm:px-7">
-                  <h2 class="text-2xl font-bold text-gray-950 dark:text-white">{{ t('payment.subscriptionTitle') }}</h2>
-                  <p class="mt-1.5 text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('payment.subscriptionSubtitle') }}</p>
+              <section class="recharge-panel overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-card dark:border-dark-700/80 dark:bg-dark-800/80">
+                <header class="recharge-divider border-b border-gray-100 px-5 py-5 dark:border-dark-700/80 sm:px-7">
+                  <h2 class="text-xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-2xl">{{ t('payment.subscriptionTitle') }}</h2>
+                  <p class="mt-1 text-sm leading-6 text-gray-500 dark:text-dark-400">{{ t('payment.subscriptionSubtitle') }}</p>
                 </header>
                 <div class="px-5 py-6 sm:px-7">
                   <div v-if="checkout.plans.length === 0" class="py-12 text-center">
                     <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
-                    <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
+                    <p class="text-gray-500 dark:text-dark-400">{{ t('payment.noPlans') }}</p>
                   </div>
                   <div v-else :class="planGridClass">
                     <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
                   </div>
-                  <div v-if="activeSubscriptions.length > 0" class="mt-8 border-t border-gray-200 pt-6 dark:border-dark-700">
+                  <div v-if="activeSubscriptions.length > 0" class="mt-8 border-t border-gray-100 pt-6 dark:border-dark-700">
                     <p class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.activeSubscription') }}</p>
-                    <div class="space-y-2">
-                      <div v-for="sub in activeSubscriptions" :key="sub.id"
-                        class="flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-dark-700 dark:bg-dark-900/40">
-                        <div :class="['h-6 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
+                    <div class="space-y-2.5">
+                      <div
+                        v-for="sub in activeSubscriptions"
+                        :key="sub.id"
+                        class="flex items-center gap-3 rounded-xl border border-gray-200/80 bg-gray-50/75 px-3.5 py-2.5 dark:border-dark-700 dark:bg-dark-900/40"
+                      >
+                        <div :class="['h-7 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
                             <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ sub.group?.name || t('payment.groupFallback', { id: sub.group_id }) }}</span>
-                            <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
+                            <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
                           </div>
-                          <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
+                          <div class="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-gray-500 dark:text-dark-400">
                             <span>{{ t('payment.planCard.rate') }}: ×{{ sub.group?.rate_multiplier ?? 1 }}</span>
                             <span v-if="subscriptionHasPeakRate(sub)">{{ t('payment.planCard.peakRate') }}: {{ subscriptionPeakRateLabel(sub) }}</span>
                             <span v-if="sub.group?.daily_limit_usd == null && sub.group?.weekly_limit_usd == null && sub.group?.monthly_limit_usd == null">{{ t('payment.planCard.quota') }}: {{ t('payment.planCard.unlimited') }}</span>
@@ -284,14 +425,27 @@
             </template>
           </template>
         </template>
-        <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="rounded-lg border border-gray-200 bg-white p-4 shadow-card dark:border-dark-700 dark:bg-dark-800/80">
-          <div class="flex flex-col items-center gap-3">
-            <img v-if="checkout.help_image_url" :src="checkout.help_image_url" alt=""
-              class="h-40 max-w-full cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
-              @click="previewImage = checkout.help_image_url" />
+
+        <!-- Help / Guide Card -->
+        <section
+          v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan"
+          class="card p-4 sm:p-5"
+        >
+          <div class="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
+            <Icon name="infoCircle" size="sm" class="text-primary-600 dark:text-primary-400" />
+            <span>{{ t('payment.helpTitle') }}</span>
+          </div>
+          <div class="flex flex-col items-center gap-4">
+            <img
+              v-if="checkout.help_image_url"
+              :src="checkout.help_image_url"
+              alt=""
+              class="h-44 max-w-full cursor-pointer rounded-xl object-contain transition-opacity hover:opacity-85"
+              @click="previewImage = checkout.help_image_url"
+            />
             <div v-if="checkout.help_text" class="markdown-body w-full overflow-x-auto break-words" v-html="renderedHelpText"></div>
           </div>
-        </div>
+        </section>
       </template>
     </div>
     <!-- Renewal Plan Selection Modal -->
@@ -377,6 +531,10 @@ const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
 
 const user = computed(() => authStore.user)
+const rechargeAccountInitial = computed(() => {
+  const name = user.value?.username || user.value?.email || ''
+  return name ? name.slice(0, 2).toUpperCase() : 'U'
+})
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)
 
 function getDaysRemaining(expiresAt: string): number {
@@ -733,6 +891,16 @@ const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, v
 const payBaseAmount = computed(() => bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => bonusQuote.value.credited)
+const projectedBalance = computed(() => {
+  const current = Number(user.value?.balance ?? 0)
+  return (Number.isFinite(current) ? current : 0) + creditedAmount.value
+})
+const selectedMethodLabel = computed(() => {
+  const type = selectedMethod.value
+  if (!type) return ''
+  const ml = visibleMethods.value[type]
+  return ml?.display_name || t(`payment.methods.${type}`, type)
+})
 const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
 const showCreditedBalance = computed(() => balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
 
@@ -1299,20 +1467,15 @@ onMounted(async () => {
   display: grid;
   min-width: 0;
   align-items: start;
-  grid-template-areas:
-    'fields'
-    'summary'
-    'action';
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
 }
 
 .recharge-fields {
-  grid-area: fields;
   min-width: 0;
 }
 
 .recharge-summary {
-  grid-area: summary;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1321,28 +1484,15 @@ onMounted(async () => {
   text-align: right;
 }
 
-.recharge-action {
-  grid-area: action;
-  min-width: 0;
-}
-
 .recharge-action button {
-  min-height: 2.75rem;
+  min-height: 2.85rem;
   overflow-wrap: anywhere;
-}
-
-.recharge-action {
-  align-self: stretch;
 }
 
 @media (min-width: 1024px) {
   .recharge-workspace {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
-    grid-template-areas:
-      'fields summary'
-      'action summary';
-    column-gap: 1.5rem;
-    row-gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    column-gap: 1.75rem;
   }
 }
 </style>

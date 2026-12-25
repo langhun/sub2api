@@ -1,11 +1,11 @@
 <template>
   <div>
-    <label v-if="showLabel" class="mb-3 block text-sm font-medium text-gray-700 dark:text-gray-300">
+    <label v-if="showLabel" class="mb-2.5 block text-sm font-semibold text-gray-800 dark:text-gray-200">
       {{ t('payment.paymentMethod') }}
     </label>
     <div
       data-testid="payment-method-grid"
-      :class="['payment-method-grid grid gap-3', compact && 'payment-method-grid-compact']"
+      :class="['payment-method-grid grid gap-2.5 sm:gap-3', compact && 'payment-method-grid-compact']"
     >
       <button
         v-for="method in sortedMethods"
@@ -15,17 +15,17 @@
         :disabled="!method.available"
         :aria-pressed="selected === method.type && method.available"
         :class="[
-          'payment-method relative flex min-h-28 min-w-0 items-start justify-start rounded-md border px-3.5 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
+          'payment-method relative flex min-h-28 min-w-0 items-start justify-start rounded-xl border px-3.5 py-3 text-left transition-all duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
           compact && 'payment-method-compact',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
               ? methodSelectedClass(method.type)
-              : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+              : 'border-gray-200/90 bg-white text-gray-700 hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-sm dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <span class="flex w-full min-w-0 items-start gap-2.5 pr-3">
+        <span class="flex w-full min-w-0 items-start gap-2.5 pr-4">
           <img :src="methodIcon(method.type)" :alt="methodLabel(method)" :class="['shrink-0 object-contain', compact ? 'h-6 w-6' : 'h-7 w-7']" />
           <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span data-testid="payment-method-label" class="block w-full whitespace-normal break-words text-sm font-semibold leading-5">
@@ -59,7 +59,8 @@
         </span>
         <span
           v-if="selected === method.type && method.available"
-          class="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-primary-500 text-white"
+          class="absolute right-2.5 top-1/2 flex h-4.5 w-4.5 -translate-y-1/2 items-center justify-center rounded-full bg-primary-500 text-white shadow-sm"
+          :class="!compact && '!top-2.5 !translate-y-0'"
           aria-hidden="true"
         >
           <Icon name="check" size="xs" />
@@ -139,13 +140,13 @@ function formatPaymentAmount(value: number, currency?: string): string {
 }
 
 function methodSelectedClass(type: string): string {
-  if (isBuiltInAlipayMethod(type)) return 'border-brand-alipay bg-blue-50 text-gray-900 shadow-sm dark:bg-blue-950 dark:text-gray-100'
-  if (isBuiltInWxpayMethod(type)) return 'border-brand-wxpay bg-green-50 text-gray-900 shadow-sm dark:bg-green-950 dark:text-gray-100'
-  if (type === 'stripe') return 'border-brand-stripe bg-indigo-50 text-gray-900 shadow-sm dark:bg-indigo-950 dark:text-gray-100'
-  if (type === 'airwallex') return 'border-brand-airwallex bg-orange-50 text-gray-900 shadow-sm dark:border-brand-airwallex dark:bg-orange-950 dark:text-gray-100'
+  if (isBuiltInAlipayMethod(type)) return 'border-brand-alipay bg-blue-50/90 text-gray-900 shadow-sm ring-2 ring-[#00AEEF]/20 dark:bg-blue-950/60 dark:text-gray-100'
+  if (isBuiltInWxpayMethod(type)) return 'border-brand-wxpay bg-green-50/90 text-gray-900 shadow-sm ring-2 ring-[#2BB741]/20 dark:bg-green-950/60 dark:text-gray-100'
+  if (type === 'stripe') return 'border-brand-stripe bg-indigo-50/90 text-gray-900 shadow-sm ring-2 ring-[#635bff]/20 dark:bg-indigo-950/60 dark:text-gray-100'
+  if (type === 'airwallex') return 'border-brand-airwallex bg-orange-50/90 text-gray-900 shadow-sm ring-2 ring-orange-400/20 dark:border-brand-airwallex dark:bg-orange-950/60 dark:text-gray-100'
   const customClass = customPaymentTypeDefinition(type)?.selectedClass
   if (customClass) return customClass
-  return 'border-primary-500 bg-primary-50 text-gray-900 shadow-sm dark:bg-primary-950 dark:text-gray-100'
+  return 'border-primary-500 bg-primary-50/90 text-gray-900 shadow-sm ring-2 ring-primary-500/20 dark:bg-primary-950/60 dark:text-gray-100'
 }
 </script>
 
@@ -159,7 +160,7 @@ function methodSelectedClass(type: string): string {
 }
 
 .payment-method-grid-compact {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
 }
 
 @media (max-width: 1023px) {
@@ -179,8 +180,8 @@ function methodSelectedClass(type: string): string {
 }
 
 .payment-method-compact {
-  min-height: 3rem;
-  padding: 0.5rem 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.625rem 0.875rem;
   align-items: center;
 }
 
