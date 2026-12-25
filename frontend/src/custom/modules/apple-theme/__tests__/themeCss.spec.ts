@@ -364,59 +364,66 @@ describe('glass layer readability and modal stacking', () => {
     expect(declarationsForSelector(selector, '--ui-table-sticky', media).at(-1)).toMatch(/^#[a-f0-9]{6}$/)
   })
 
-  it('declares opaque sticky surfaces and semantic hover/selection tints on matching cells', () => {
+  it.each(['apple', 'default'])('uses a shared body and sticky surface only in the glass theme (%s)', (theme) => {
     for (const selector of ['html[data-theme="apple"]:not(.dark)', 'html[data-theme="apple"].dark']) {
       expect(declarationsForSelector(selector, '--ui-sticky-filter')).toContain('none')
       expect(declarationsForSelector(selector, '--ui-table-sticky').at(-1)).toMatch(/color-mix\(in srgb, rgb\(var\(--ui-material-rgb\)\) \d+%, #[a-f0-9]{6}\)/)
     }
-    document.documentElement.dataset.theme = 'apple'
+    document.documentElement.dataset.theme = theme
     document.body.innerHTML = `
-      <div class="table-wrapper">
-        <div class="table-header"><div class="sticky-header-cell"></div></div>
-        <table><tbody>
-          <tr class="force-hover"><th class="sticky-col"></th><td class="sticky-col"></td></tr>
-          <tr aria-selected="true"><td class="sticky-col"></td></tr>
-          <tr class="is-selected"><td class="sticky-col"></td></tr>
-          <tr data-selected="true"><td class="sticky-col"></td></tr>
-        </tbody></table>
+      <div class="usage-dashboard-shell">
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead class="table-header"><tr><th class="sticky-header-cell"></th></tr></thead>
+            <tbody class="table-body">
+              <tr data-row-id="1" aria-selected="true">
+                <td class="sticky-col"></td><td class="regular-cell"></td><td class="sticky-col"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     `
-    const cells = document.querySelectorAll('.sticky-col')
-    for (const cell of cells) {
-      const baseRules = matchingRules(cell, selector => selector.endsWith('.table-wrapper :is(.sticky-col, .sticky-header-cell)'))
-      expect(baseRules).toHaveLength(1)
-      expect(declaration(baseRules[0]!.rule, 'background')?.value).toBe('var(--ui-sticky-fill, var(--ui-table-sticky))')
-      expect(declaration(baseRules[0]!.rule, 'background')?.important).toBe(true)
-      expect(declaration(baseRules[0]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
+    const tableRules = (element: Element) => matchingRules(element, selector => selector.includes('.data-table'))
+    const body = document.querySelector('.table-body')!
+    const bodyRules = matchingRules(body, selector => selector.includes('.table-body'))
+    if (theme === 'default') {
+      expect(bodyRules).toHaveLength(0)
+      for (const element of document.querySelectorAll('.table-header, .sticky-header-cell, [data-row-id], td')) {
+        expect(tableRules(element)).toHaveLength(0)
+      }
+      return
     }
 
-    const tableHeader = document.querySelector('.table-header')!
-    const headerRule = matchingRules(tableHeader, selector => selector.endsWith('.table-wrapper .table-header'))
-    expect(headerRule).toHaveLength(1)
-    expect(declaration(headerRule[0]!.rule, 'background')?.value).toBe('transparent')
-    expect(declaration(headerRule[0]!.rule, 'background')?.important).toBe(true)
-    expect(declaration(headerRule[0]!.rule, 'backdrop-filter')?.value).toBe('none')
-    const stickyHeaderCell = document.querySelector('.sticky-header-cell')!
-    const stickyHeaderRule = matchingRules(stickyHeaderCell, selector => selector.endsWith('.table-wrapper :is(.sticky-col, .sticky-header-cell)'))
-    expect(stickyHeaderRule).toHaveLength(1)
-    expect(declaration(stickyHeaderRule[0]!.rule, 'background')?.value).toBe('var(--ui-sticky-fill, var(--ui-table-sticky))')
-    expect(declaration(stickyHeaderRule[0]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
+    expect(bodyRules).toHaveLength(1)
+    const bodyRule = bodyRules[0]!.rule
+    expect(declaration(bodyRule, 'background')).toMatchObject({ value: 'var(--table-body-fill)', important: true })
+    expect(declaration(bodyRule, '--table-body-fill')?.value).toBe('var(--ui-table-sticky)')
+    expect(declaration(bodyRule, '--table-hover-fill')?.value)
+      .toBe('color-mix(in srgb, var(--ui-primary) 5%, var(--table-body-fill))')
+    expect(declaration(bodyRule, '--table-selected-fill')?.value)
+      .toBe('color-mix(in srgb, var(--ui-primary) 14%, var(--table-body-fill))')
 
-    const hoverRule = matchingRules(
-      cells[1]!,
-      selector => selector.includes('tr:hover') && selector.includes('.sticky-col'),
-      selector => selector.replace('tr:hover', 'tr.force-hover'),
-    )
-    expect(hoverRule).toHaveLength(1)
-    expect(declaration(hoverRule[0]!.rule, '--ui-sticky-fill')?.value)
-      .toBe('color-mix(in srgb, var(--ui-primary) 5%, var(--ui-table-sticky))')
-
-    for (const cell of [cells[2]!, cells[3]!, cells[4]!]) {
-      const selectedRule = matchingRules(cell, selector => selector.includes(':is([aria-selected="true"]'))
-      expect(selectedRule).toHaveLength(1)
-      expect(declaration(selectedRule[0]!.rule, '--ui-sticky-fill')?.value)
-        .toBe('color-mix(in srgb, var(--ui-primary) 14%, var(--ui-table-sticky))')
+    for (const element of document.querySelectorAll('[data-row-id], .sticky-col')) {
+      const fills = tableRules(element).map(({ rule }) => declaration(rule, 'background')).filter(Boolean)
+      expect(fills).toHaveLength(1)
+      expect(fills[0]).toMatchObject({
+        value: 'var(--table-row-fill, var(--table-body-fill))',
+        important: true,
+      })
     }
+    expect(tableRules(document.querySelector('.regular-cell')!)).toHaveLength(0)
+
+    const headerRule = tableRules(document.querySelector('.table-header')!)[0]!.rule
+    expect(declaration(headerRule, 'background')).toMatchObject({ value: 'transparent', important: true })
+    expect(declaration(headerRule, 'backdrop-filter')?.value).toBe('none')
+    const headerCellRules = tableRules(document.querySelector('.sticky-header-cell')!)
+    expect(headerCellRules.map(({ rule }) => declaration(rule, 'background')).filter(Boolean)).toHaveLength(1)
+    expect(declaration(headerCellRules[0]!.rule, 'background')).toMatchObject({
+      value: 'color-mix(in srgb, var(--ui-text) 4%, var(--ui-table-sticky))',
+      important: true,
+    })
+    expect(declaration(headerCellRules[1]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
   })
 
   it('keeps the Apple modal overlay z-index declaration overridable by inline stacking', () => {

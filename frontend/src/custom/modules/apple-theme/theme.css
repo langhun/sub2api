@@ -539,25 +539,32 @@ html[data-glass].dark tbody tr[data-selected="true"] {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Use a solid fill over scrolling data instead of a filter on every cell. */
-:is(html[data-theme="apple"], html[data-glass]) .table-wrapper .table-header {
+/* Share one solid material across the table body and the columns above it. */
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body {
+  --table-body-fill: var(--ui-table-sticky);
+  --table-hover-fill: color-mix(in srgb, var(--ui-primary) 5%, var(--table-body-fill));
+  --table-selected-fill: color-mix(in srgb, var(--ui-primary) 14%, var(--table-body-fill));
+  background: var(--table-body-fill) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id],
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id] > .sticky-col {
+  background: var(--table-row-fill, var(--table-body-fill)) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-header {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) .table-wrapper :is(.sticky-col, .sticky-header-cell) {
-  background: var(--ui-sticky-fill, var(--ui-table-sticky)) !important;
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-header > tr > .sticky-header-cell {
+  background: color-mix(in srgb, var(--ui-text) 4%, var(--ui-table-sticky)) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table :is(.sticky-col, .sticky-header-cell) {
   backdrop-filter: var(--ui-sticky-filter) !important;
   -webkit-backdrop-filter: var(--ui-sticky-filter) !important;
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .table-wrapper tbody tr:hover .sticky-col {
-  --ui-sticky-fill: color-mix(in srgb, var(--ui-primary) 5%, var(--ui-table-sticky));
-}
-
-:is(html[data-theme="apple"], html[data-glass]) .table-wrapper tbody tr:is([aria-selected="true"], .is-selected, [data-selected="true"]) .sticky-col {
-  --ui-sticky-fill: color-mix(in srgb, var(--ui-primary) 14%, var(--ui-table-sticky));
 }
 
 /* ==========================================================================
@@ -1462,15 +1469,8 @@ html[data-glass] .usage-dashboard-shell .table-wrapper {
   background: rgb(255 255 255 / 10%) !important;
 }
 
-html[data-theme="apple"] .usage-dashboard-shell .table-wrapper .table-body,
-html[data-glass] .usage-dashboard-shell .table-wrapper .table-body {
-  background: rgb(255 255 255 / 8%) !important;
-}
-
 html[data-theme="apple"].dark .usage-dashboard-shell .table-wrapper,
-html[data-theme="apple"].dark .usage-dashboard-shell .table-wrapper .table-body,
-html[data-glass].dark .usage-dashboard-shell .table-wrapper,
-html[data-glass].dark .usage-dashboard-shell .table-wrapper .table-body {
+html[data-glass].dark .usage-dashboard-shell .table-wrapper {
   background: var(--ui-surface) !important;
 }
 
