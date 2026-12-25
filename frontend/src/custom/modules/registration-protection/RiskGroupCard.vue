@@ -19,7 +19,7 @@
           </span>
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
-              <h3 class="truncate text-sm font-semibold text-gray-900 dark:text-white">
+              <h3 class="min-w-0 max-w-full break-all text-sm font-semibold text-gray-900 dark:text-white sm:truncate">
                 <template v-if="isCluster">
                   {{ t('admin.registrationRisk.groupHeading') }} · {{ group.member_count }} {{ t('admin.registrationRisk.accounts') }}
                 </template>
@@ -94,7 +94,7 @@
             />
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
-                <p class="min-w-0 truncate text-sm font-semibold text-gray-900 dark:text-white">
+                <p class="min-w-0 max-w-full break-all text-sm font-semibold text-gray-900 dark:text-white sm:truncate">
                   #{{ member.user_id }}
                   <span class="font-normal text-gray-600 dark:text-gray-300">{{ member.email || '-' }}</span>
                 </p>

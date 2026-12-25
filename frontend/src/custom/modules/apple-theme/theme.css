@@ -641,7 +641,8 @@ html[data-glass] :is(.input, select, textarea):disabled,
 html[data-glass] .select-trigger-disabled {
   color: var(--ui-control-muted) !important;
   background: var(--ui-surface-subtle) !important;
-  opacity: 0.68 !important;
+  border-style: dashed !important;
+  opacity: 0.9 !important;
   cursor: not-allowed;
 }
 

@@ -19,12 +19,15 @@ const LIGHT = {
   contentMuted: '#465565',
   primary: '#0071e3',
   primaryStrong: '#0066cc',
+  primaryText: '#0050ab',
+  onPrimary: '#ffffff',
   danger: '#c93434',
   dangerText: '#b91c1c',
   success: '#10755d',
   warning: '#9a610f',
   fluid1: '#7aa8a4', // 环境流体色 (已降饱和)
   surface: { rgb: [255, 255, 255], alpha: 0.55 }, // --ui-surface
+  disabledOpacity: 0.9,
 }
 
 const DARK = {
@@ -32,9 +35,14 @@ const DARK = {
   text: '#f5f5f7',
   muted: '#b8b8c0',
   primary: '#2997ff',
+  primaryStrong: '#3aa1ff',
+  primaryText: '#76bdff',
+  onPrimary: '#0c121b',
   danger: '#ff6b63',
   success: '#63c7ad',
+  warning: '#f0b35a',
   surface: { rgb: [34, 38, 47], alpha: 0.58 }, // --ui-surface
+  disabledOpacity: 0.9,
 }
 
 /* glass-breathe 动画下限 0.93 — 流体在表面上的有效强度按此衰减 */
@@ -60,11 +68,15 @@ function relativeLuminance(rgb) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-function contrastRatio(fgHex, bgRgb) {
-  const l1 = relativeLuminance(hexToRgb(fgHex))
+function contrastRatioRgb(fgRgb, bgRgb) {
+  const l1 = relativeLuminance(fgRgb)
   const l2 = relativeLuminance(bgRgb)
   const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1]
   return (hi + 0.05) / (lo + 0.05)
+}
+
+function contrastRatio(fgHex, bgRgb) {
+  return contrastRatioRgb(hexToRgb(fgHex), bgRgb)
 }
 
 /* ------------------------------------------------- Composite backgrounds */
@@ -92,22 +104,13 @@ const LARGE_TEXT_AA = 3.0 // >=18.66px 粗体或 >=24px 常规
 const rows = []
 let failed = 0
 
-/**
- * @param {string} label       组合名称
- * @param {string} fgHex       前景色
- * @param {number[]} bgRgb     合成背景 RGB
- * @param {number}  standard   判定阈值 (默认 AA 4.5)
- * @param {string}  [note]     豁免标注: 'known-deviation' | 'low-risk'
- *                             known-deviation — 平台级权衡, 不计失败
- *                             low-risk        — 保守情景边界, 不计失败
- */
-function check(label, fgHex, bgRgb, standard = AA, note) {
-  const ratio = contrastRatio(fgHex, bgRgb)
-  const exempt = note === 'known-deviation' || note === 'low-risk'
-  const pass = ratio >= standard || exempt
+function check(label, fgHex, bgRgb, standard = AA, fgAlpha = 1) {
+  const fgRgb = fgAlpha < 1 ? mix(bgRgb, hexToRgb(fgHex), fgAlpha) : hexToRgb(fgHex)
+  const ratio = contrastRatioRgb(fgRgb, bgRgb)
+  const pass = ratio >= standard
   const grade = ratio >= AAA ? 'AAA' : ratio >= AA ? 'AA' : ratio >= LARGE_TEXT_AA ? 'LARGE' : 'FAIL'
   if (!pass) failed += 1
-  rows.push({ label, fg: fgHex, ratio, grade, pass, standard, note })
+  rows.push({ label, fg: fgHex, ratio, grade, pass, standard })
 }
 
 function run() {
@@ -123,12 +126,12 @@ function run() {
   check('次要 muted / 玻璃表面 (常规)', L.muted, surfaceTypical)
   check('次要 muted / 玻璃表面 (流体最坏)', L.muted, surfaceWorst)
   check('表头 muted 12px / 玻璃表面 (常规)', L.muted, surfaceTypical)
+  check('禁用控件 muted@0.9 / 玻璃表面 (最坏)', L.muted, surfaceWorst, AA, L.disabledOpacity)
   check('内容次要 content-muted / 玻璃表面', L.contentMuted, surfaceTypical)
-  check('链接 primary / 玻璃表面 (常规)', L.primary, surfaceTypical)
-  check('链接 primary / 玻璃表面 (流体最坏)', L.primary, surfaceWorst, AA,
-    'low-risk')
-  check('主按钮 白字 / primary', '#ffffff', hexToRgb(L.primary))
-  check('主按钮 hover 白字 / primary-strong', '#ffffff', hexToRgb(L.primaryStrong))
+  check('链接 primary-text / 玻璃表面 (常规)', L.primaryText, surfaceTypical)
+  check('链接 primary-text / 玻璃表面 (流体最坏)', L.primaryText, surfaceWorst)
+  check('主按钮 on-primary / primary', L.onPrimary, hexToRgb(L.primary))
+  check('主按钮 hover on-primary / strong', L.onPrimary, hexToRgb(L.primaryStrong))
   check('错误 danger / 玻璃表面 (常规)', L.danger, surfaceTypical)
   check('错误文本 danger-text / 玻璃表面 (常规)', L.dangerText, surfaceTypical)
   check('成功 success / 玻璃表面 (常规)', L.success, surfaceTypical)
@@ -137,19 +140,22 @@ function run() {
   const D = DARK
   const darkBg = hexToRgb(D.bg)
   const darkSurface = overSurface(D.surface, darkBg)
+  const darkStartIndex = rows.length
 
   /* 暗色模式关键组合 */
   check('正文 text / 页面底色', D.text, darkBg)
   check('正文 text / 玻璃表面', D.text, darkSurface)
   check('次要 muted / 玻璃表面', D.muted, darkSurface)
-  check('链接 primary / 玻璃表面', D.primary, darkSurface)
-  check('主按钮 白字 / primary (暗色)', '#ffffff', hexToRgb(D.primary), AA,
-    'known-deviation')
+  check('禁用控件 muted@0.9 / 玻璃表面', D.muted, darkSurface, AA, D.disabledOpacity)
+  check('链接 primary-text / 玻璃表面', D.primaryText, darkSurface)
+  check('主按钮 on-primary / primary (暗色)', D.onPrimary, hexToRgb(D.primary))
+  check('主按钮 hover on-primary / strong', D.onPrimary, hexToRgb(D.primaryStrong))
   check('错误 danger / 玻璃表面 (暗色)', D.danger, darkSurface)
   check('成功 success / 玻璃表面 (暗色)', D.success, darkSurface)
+  check('警告 warning / 玻璃表面 (暗色)', D.warning, darkSurface)
 
   /* 输出 */
-  const modeLabel = (i) => (i === 15 ? '\n—— 暗色模式 ——' : i === 0 ? '—— 浅色模式 ——' : '')
+  const modeLabel = (i) => (i === darkStartIndex ? '\n—— 暗色模式 ——' : i === 0 ? '—— 浅色模式 ——' : '')
   console.log('WCAG 对比度审计报告 (Apple Liquid Glass 主题)\n')
   console.log('组合                                   前景色      比值     判定')
   console.log('─'.repeat(72))
@@ -157,16 +163,14 @@ function run() {
     const prefix = modeLabel(i)
     if (prefix) console.log(prefix)
     const flag = r.pass ? ' ✓' : ' ✗ FAIL'
-    const note = r.note ? `  [${r.note === 'known-deviation' ? '已知偏差·平台权衡' : '低风险·保守情景'}]` : ''
     console.log(
       r.label.padEnd(38) + r.fg.padEnd(12) +
       r.ratio.toFixed(2).padStart(5) + ':1' +
-      '   ' + r.grade.padEnd(5) + flag + note
+      '   ' + r.grade.padEnd(5) + flag
     )
   })
   console.log('─'.repeat(72))
-  console.log(`\n标准: 正文/表头小字 ≥4.5:1 (AA), ≥7:1 (AAA); LARGE = 仅满足大字号 3:1。`)
-  console.log('已知偏差: 暗色主按钮白字 3.0:1 与 Apple HIG 官方暗色蓝 (#0A84FF) 同级, 属平台级权衡。')
+  console.log(`\n标准: 正文/表头/链接/按钮/禁用控件 ≥4.5:1 (AA), ≥7:1 (AAA); 零豁免严格校验。`)
   console.log(`\n结果: ${rows.length - failed}/${rows.length} 项通过 AA。`)
 
   if (failed > 0) {

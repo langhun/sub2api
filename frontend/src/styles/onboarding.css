@@ -198,7 +198,7 @@
 
 .theme-tour-popover .driver-popover-next-btn {
   background-color: var(--ui-primary) !important;
-  color: #ffffff !important;
+  color: var(--ui-on-primary, #ffffff) !important;
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
 }
 .theme-tour-popover .driver-popover-next-btn:hover { background-color: var(--ui-primary-strong) !important; }
