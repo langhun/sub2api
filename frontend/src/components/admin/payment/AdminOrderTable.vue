@@ -42,7 +42,8 @@
       </div>
     </div>
 
-    <DataTable :columns="columns" :data="orders" :loading="loading">
+    <div class="card overflow-hidden">
+      <DataTable :columns="columns" :data="orders" :loading="loading">
       <template #cell-id="{ value }">
         <span class="font-mono text-sm">#{{ value }}</span>
       </template>
@@ -123,7 +124,8 @@
           </button>
         </div>
       </template>
-    </DataTable>
+      </DataTable>
+    </div>
 
     <Pagination
       v-if="total > 0"

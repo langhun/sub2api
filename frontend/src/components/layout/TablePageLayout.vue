@@ -6,7 +6,7 @@
     </div>
 
     <!-- 固定区域：搜索和过滤器 -->
-    <div v-if="$slots.filters" class="layout-section-fixed">
+    <div v-if="$slots.filters" class="layout-section-fixed table-toolbar-surface">
       <slot name="filters" />
     </div>
 
@@ -46,12 +46,17 @@ onUnmounted(() => {
 <style scoped>
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
-  @apply flex min-w-0 max-w-full flex-col gap-6;
+  @apply flex min-w-0 max-w-full flex-col gap-4;
   height: calc(100vh - 64px - 4rem); /* 减去 header + lg:p-8 的上下padding */
 }
 
 .layout-section-fixed {
   @apply min-w-0 max-w-full flex-shrink-0;
+}
+
+/* 统一筛选与操作工具栏表面：与其他页面（我的订单、用量明细、赠送统计）的卡片容器层级保持一致 */
+.table-toolbar-surface {
+  @apply relative z-20 rounded-2xl border border-gray-200/80 bg-white/95 p-3.5 shadow-sm dark:border-dark-700/80 dark:bg-dark-800/85 sm:p-4;
 }
 
 .layout-section-scrollable {

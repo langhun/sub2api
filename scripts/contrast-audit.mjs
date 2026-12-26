@@ -26,7 +26,9 @@ const LIGHT = {
   success: '#10755d',
   warning: '#9a610f',
   fluid1: '#7aa8a4', // 环境流体色 (已降饱和)
-  surface: { rgb: [255, 255, 255], alpha: 0.55 }, // --ui-surface
+  surface: { rgb: [255, 255, 255], alpha: 0.68 }, // --ui-surface (统一中性白玻璃表面)
+  tableBody: '#f8fafc', // --ui-table-sticky (94% white + 6% #e8eef4)
+  tableHeader: '#eff2f5', // --ui-table-header (3.5% text + 96.5% tableBody)
   disabledOpacity: 0.9,
 }
 
@@ -41,7 +43,9 @@ const DARK = {
   danger: '#ff6b63',
   success: '#63c7ad',
   warning: '#f0b35a',
-  surface: { rgb: [34, 38, 47], alpha: 0.58 }, // --ui-surface
+  surface: { rgb: [34, 38, 47], alpha: 0.72 }, // --ui-surface (统一暗色中性玻璃表面)
+  tableBody: '#212630', // --ui-table-sticky (88% rgb(34,38,47) + 12% #1a2433)
+  tableHeader: '#2c303a', // --ui-table-header (5% text + 95% tableBody)
   disabledOpacity: 0.9,
 }
 
@@ -126,6 +130,8 @@ function run() {
   check('次要 muted / 玻璃表面 (常规)', L.muted, surfaceTypical)
   check('次要 muted / 玻璃表面 (流体最坏)', L.muted, surfaceWorst)
   check('表头 muted 12px / 玻璃表面 (常规)', L.muted, surfaceTypical)
+  check('表头 muted 12px / 统一表头表面', L.muted, hexToRgb(L.tableHeader))
+  check('表身正文 text / 统一表身表面', L.text, hexToRgb(L.tableBody))
   check('禁用控件 muted@0.9 / 玻璃表面 (最坏)', L.muted, surfaceWorst, AA, L.disabledOpacity)
   check('内容次要 content-muted / 玻璃表面', L.contentMuted, surfaceTypical)
   check('链接 primary-text / 玻璃表面 (常规)', L.primaryText, surfaceTypical)
@@ -146,6 +152,8 @@ function run() {
   check('正文 text / 页面底色', D.text, darkBg)
   check('正文 text / 玻璃表面', D.text, darkSurface)
   check('次要 muted / 玻璃表面', D.muted, darkSurface)
+  check('表头 muted 12px / 统一表头表面 (暗色)', D.muted, hexToRgb(D.tableHeader))
+  check('表身正文 text / 统一表身表面 (暗色)', D.text, hexToRgb(D.tableBody))
   check('禁用控件 muted@0.9 / 玻璃表面', D.muted, darkSurface, AA, D.disabledOpacity)
   check('链接 primary-text / 玻璃表面', D.primaryText, darkSurface)
   check('主按钮 on-primary / primary (暗色)', D.onPrimary, hexToRgb(D.primary))

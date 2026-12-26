@@ -396,6 +396,32 @@ describe('DataTable', () => {
     viewport.remove()
   })
 
+  it('pins the selectable checkbox column together with the first data column without overlap', () => {
+    const wrapper = mount(DataTable, {
+      props: {
+        columns: [
+          { key: 'email', label: 'User' },
+          { key: 'id', label: 'ID' },
+          { key: 'actions', label: 'Actions' }
+        ],
+        data: [{ id: 1, email: 'alice@example.com' }],
+        rowKey: 'id',
+        selectable: true,
+        selectedKeys: []
+      }
+    })
+
+    const headerCells = wrapper.findAll('thead th')
+    expect(headerCells[0].classes()).toEqual(expect.arrayContaining(['sticky-header-cell', 'sticky-col', 'sticky-col-left-first']))
+    expect(headerCells[1].classes()).toEqual(expect.arrayContaining(['sticky-header-cell', 'sticky-col', 'sticky-col-left-second']))
+    expect(headerCells[3].classes()).toEqual(expect.arrayContaining(['sticky-header-cell', 'sticky-col', 'sticky-col-right']))
+
+    const rowCells = wrapper.findAll('tbody tr[data-row-id="1"] td')
+    expect(rowCells[0].classes()).toEqual(expect.arrayContaining(['sticky-col', 'sticky-col-left-first']))
+    expect(rowCells[1].classes()).toEqual(expect.arrayContaining(['sticky-col', 'sticky-col-left-second']))
+    expect(rowCells[3].classes()).toEqual(expect.arrayContaining(['sticky-col', 'sticky-col-right']))
+  })
+
   it('offers current-page select all in the mobile card layout', async () => {
     stubMobileMatchMedia()
     const wrapper = mount(DataTable, {

@@ -34,37 +34,39 @@
       </div>
 
       <!-- Table -->
-      <OrderTable
-        :orders="orders"
-        :loading="loading"
-        :show-order-id="false"
-        :selectable="true"
-        :selected-keys="selectedInvoiceOrderIds"
-        :selection-disabled="isInvoiceSelectionDisabled"
-        :selection-label="t('invoices.selectOrder')"
-        @update:selected-keys="updateSelectedInvoiceOrderIds"
-      >
-        <template #actions="{ row }">
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <button v-if="canSelectInvoiceOrder(row)" type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-900/20" @click="toggleInvoiceOrder(row)">
-              <Icon name="document" size="sm" />
-              <span>{{ selectedInvoiceOrderIds.includes(row.id) ? t('invoices.selected') : t('invoices.selectForInvoice') }}</span>
-            </button>
-            <button @click="openOrderDetail(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600">
-              <Icon name="eye" size="sm" />
-              <span>{{ t('common.view') }}</span>
-            </button>
-            <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
-              <Icon name="x" size="sm" />
-              <span>{{ t('payment.orders.cancel') }}</span>
-            </button>
-            <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
-              <Icon name="dollar" size="sm" />
-              <span>{{ t('payment.orders.requestRefund') }}</span>
-            </button>
-          </div>
-        </template>
-      </OrderTable>
+      <div class="card overflow-hidden">
+        <OrderTable
+          :orders="orders"
+          :loading="loading"
+          :show-order-id="false"
+          :selectable="true"
+          :selected-keys="selectedInvoiceOrderIds"
+          :selection-disabled="isInvoiceSelectionDisabled"
+          :selection-label="t('invoices.selectOrder')"
+          @update:selected-keys="updateSelectedInvoiceOrderIds"
+        >
+          <template #actions="{ row }">
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button v-if="canSelectInvoiceOrder(row)" type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-900/20" @click="toggleInvoiceOrder(row)">
+                <Icon name="document" size="sm" />
+                <span>{{ selectedInvoiceOrderIds.includes(row.id) ? t('invoices.selected') : t('invoices.selectForInvoice') }}</span>
+              </button>
+              <button @click="openOrderDetail(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600">
+                <Icon name="eye" size="sm" />
+                <span>{{ t('common.view') }}</span>
+              </button>
+              <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
+                <Icon name="x" size="sm" />
+                <span>{{ t('payment.orders.cancel') }}</span>
+              </button>
+              <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+                <Icon name="dollar" size="sm" />
+                <span>{{ t('payment.orders.requestRefund') }}</span>
+              </button>
+            </div>
+          </template>
+        </OrderTable>
+      </div>
 
       <!-- Pagination -->
       <Pagination

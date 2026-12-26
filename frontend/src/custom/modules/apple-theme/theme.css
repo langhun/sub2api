@@ -63,26 +63,33 @@ html[data-glass]:not(.dark) {
   --ui-info: #0071e3;
 
   --ui-material-rgb: 255 255 255;
-  /* 55% opacity: the minimum white content surface that keeps #5d5d63 muted
-     text above 4.5:1 against the fluid ambient backdrop. */
-  --ui-surface: rgb(var(--ui-material-rgb) / 55%);
-  --ui-surface-strong: rgb(232 241 244 / 96%);
-  --ui-surface-subtle: rgb(248 250 252 / 25%);
-  --ui-nav-surface: rgb(var(--ui-material-rgb) / 58%);
+  /* 统一 6 层表面语义（Apple HIG 材质阶梯）：
+     Canvas → Card/Panel → Table(Header/Body/Sticky) → Sub-surface → Nav → Overlay */
+  /* 68% 中性白玻璃表面，保持流体环境微光同时消除页面内各区块深浅断层 */
+  --ui-surface: rgb(var(--ui-material-rgb) / 68%);
+  /* 浮层（弹窗/下拉菜单/Popover）使用中性高不透明磨砂白，去除偏青色差 */
+  --ui-surface-strong: rgb(250 252 254 / 96%);
+  --ui-surface-subtle: rgb(248 250 252 / 52%);
+  /* 导航与主卡片共享同一中性材质基色，仅略提通透度并保留模糊 */
+  --ui-nav-surface: rgb(var(--ui-material-rgb) / 72%);
   --ui-nav-filter: blur(24px);
-  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 72%, #bfcfdb);
+  /* 表格统一实色表面（基于中性白 + 极克制微灰调，避免蓝灰发青与卡片割裂） */
+  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 94%, #e8eef4);
+  --ui-table-header: color-mix(in srgb, var(--ui-text) 3.5%, var(--ui-table-sticky));
+  --ui-table-hover: color-mix(in srgb, var(--ui-primary) 5%, var(--ui-table-sticky));
+  --ui-table-selected: color-mix(in srgb, var(--ui-primary) 12%, var(--ui-table-sticky));
   --ui-sticky-filter: none;
 
-  --ui-subglass: rgb(255 255 255 / 45%);
-  --ui-subglass-hover: rgb(255 255 255 / 70%);
+  --ui-subglass: rgb(255 255 255 / 58%);
+  --ui-subglass-hover: rgb(255 255 255 / 80%);
   --ui-control-text: #1d1d1f;
   --ui-control-muted: #5d5d63;
 
-  --ui-border: rgb(29 29 31 / 12%);
-  --ui-border-soft: rgb(29 29 31 / 8%);
-  --ui-border-render: rgb(29 29 31 / 12%);
+  --ui-border: rgb(29 29 31 / 10%);
+  --ui-border-soft: rgb(29 29 31 / 7%);
+  --ui-border-render: rgb(29 29 31 / 10%);
 
-  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 10px 30px rgb(19 45 83 / 10%);
+  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 55%), 0 8px 28px rgb(15 23 42 / 7%);
   --ui-content-filter: blur(14px);
   --ui-modal-filter: blur(28px);
   /* Explicit nav header height; kept as a token so light/dark modes and the
@@ -118,24 +125,27 @@ html[data-glass].dark {
   --ui-info: #2997ff;
 
   --ui-material-rgb: 34 38 47;
-  --ui-surface: rgb(var(--ui-material-rgb) / 58%);
-  --ui-surface-strong: rgb(26 36 47 / 96%);
-  --ui-surface-subtle: rgb(34 43 57 / 22%);
-  --ui-nav-surface: rgb(var(--ui-material-rgb) / 74%);
+  --ui-surface: rgb(var(--ui-material-rgb) / 72%);
+  --ui-surface-strong: rgb(26 32 42 / 96%);
+  --ui-surface-subtle: rgb(34 43 57 / 38%);
+  --ui-nav-surface: rgb(var(--ui-material-rgb) / 76%);
   --ui-nav-filter: blur(24px);
-  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 76%, #263f4f);
+  --ui-table-sticky: color-mix(in srgb, rgb(var(--ui-material-rgb)) 88%, #1a2433);
+  --ui-table-header: color-mix(in srgb, var(--ui-text) 5%, var(--ui-table-sticky));
+  --ui-table-hover: color-mix(in srgb, var(--ui-primary) 9%, var(--ui-table-sticky));
+  --ui-table-selected: color-mix(in srgb, var(--ui-primary) 18%, var(--ui-table-sticky));
   --ui-sticky-filter: none;
 
-  --ui-subglass: rgb(255 255 255 / 8%);
+  --ui-subglass: rgb(255 255 255 / 9%);
   --ui-subglass-hover: rgb(255 255 255 / 16%);
   --ui-control-text: #f5f5f7;
   --ui-control-muted: #b8b8c0;
 
-  --ui-border: rgb(245 245 247 / 16%);
-  --ui-border-soft: rgb(245 245 247 / 10%);
-  --ui-border-render: rgb(245 245 247 / 16%);
+  --ui-border: rgb(245 245 247 / 14%);
+  --ui-border-soft: rgb(245 245 247 / 9%);
+  --ui-border-render: rgb(245 245 247 / 14%);
 
-  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 10px 36px rgb(2 6 14 / 50%);
+  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 10px 36px rgb(2 6 14 / 46%);
   --ui-content-filter: blur(14px);
   --ui-modal-filter: blur(28px);
   /* Explicit nav header height; kept as a token so light/dark modes and the
@@ -218,18 +228,51 @@ html[data-theme="apple"] .card,
 html[data-theme="apple"] .card-glass,
 html[data-theme="apple"] .glass-card,
 html[data-theme="apple"] .stat-card,
+html[data-theme="apple"] .table-toolbar-surface,
 html[data-theme="apple"] .table-scroll-container,
 html[data-glass] .card,
 html[data-glass] .card-glass,
 html[data-glass] .glass-card,
 html[data-glass] .stat-card,
+html[data-glass] .table-toolbar-surface,
 html[data-glass] .table-scroll-container {
-  border: none !important;
-  border-radius: 14px !important;
+  border: 1px solid var(--ui-border-soft) !important;
+  border-radius: 16px !important;
   background: var(--ui-surface) !important;
   box-shadow: var(--ui-shadow) !important;
   backdrop-filter: var(--ui-content-filter) !important;
   -webkit-backdrop-filter: var(--ui-content-filter) !important;
+}
+
+/* 含表格的滚动外框与表身共用同一份实色表面，消除短列表底部与固定列色差 */
+:is(html[data-theme="apple"], html[data-glass]) .table-scroll-container:has(.data-table),
+:is(html[data-theme="apple"], html[data-glass]) .card:has(> .overflow-auto > .table-wrapper > .data-table),
+:is(html[data-theme="apple"], html[data-glass]) .card:has(> .table-wrapper > .data-table) {
+  background: var(--ui-table-sticky) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 独立挂载的 DataTable（未包裹在 .card 或 .table-scroll-container 内，例如订单页、套餐页）
+   自动拥有统一圆角外框、实色底板和阴影，杜绝裸表贴画布或列间色差。 */
+:is(html[data-theme="apple"], html[data-glass]) .table-wrapper:has(> .data-table) {
+  background: var(--ui-table-sticky) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-content] .table-wrapper:has(> .data-table) {
+  border-radius: 16px;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) :is(.table-scroll-container, .card) .table-wrapper:has(> .data-table) {
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-content] > .table-wrapper:has(> .data-table),
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-content] > div > .table-wrapper:has(> .data-table) {
+  border: 1px solid var(--ui-border-soft);
+  box-shadow: var(--ui-shadow);
 }
 
 html[data-theme="apple"] .card-header,
@@ -539,17 +582,33 @@ html[data-glass].dark tbody tr[data-selected="true"] {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Share one solid material across the table body and the columns above it. */
-:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body {
-  --table-body-fill: var(--ui-table-sticky);
-  --table-hover-fill: color-mix(in srgb, var(--ui-primary) 5%, var(--table-body-fill));
-  --table-selected-fill: color-mix(in srgb, var(--ui-primary) 14%, var(--table-body-fill));
-  background: var(--table-body-fill) !important;
+/* Share one solid material across the entire DataTable (table, body, rows,
+   regular cells, sticky columns, loading skeleton, and empty state). */
+:is(html[data-theme="apple"], html[data-glass]) .data-table {
+  background: var(--ui-table-sticky) !important;
+  background-color: var(--ui-table-sticky) !important;
 }
 
-:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id],
-:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id] > .sticky-col {
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body {
+  --table-body-fill: var(--ui-table-sticky);
+  --table-hover-fill: var(--ui-table-hover);
+  --table-selected-fill: var(--ui-table-selected);
+  background: var(--table-body-fill) !important;
+  background-color: var(--table-body-fill) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr,
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr > td {
   background: var(--table-row-fill, var(--table-body-fill)) !important;
+  background-color: var(--table-row-fill, var(--table-body-fill)) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id]:hover {
+  --table-row-fill: var(--table-hover-fill);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .data-table > .table-body > tr[data-row-id]:is([aria-selected="true"], .is-selected, [data-selected="true"]) {
+  --table-row-fill: var(--table-selected-fill);
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .data-table > .table-header {
@@ -559,12 +618,24 @@ html[data-glass].dark tbody tr[data-selected="true"] {
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .data-table > .table-header > tr > .sticky-header-cell {
-  background: color-mix(in srgb, var(--ui-text) 4%, var(--ui-table-sticky)) !important;
+  background: var(--ui-table-header) !important;
+  background-color: var(--ui-table-header) !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .data-table :is(.sticky-col, .sticky-header-cell) {
   backdrop-filter: var(--ui-sticky-filter) !important;
   -webkit-backdrop-filter: var(--ui-sticky-filter) !important;
+}
+
+/* 非 DataTable 的普通表格（模型广场、渠道监控、赠送统计、系统日志、弹窗明细表等）
+   同样遵循统一的表头微灰底 + 表身协调表面，避免表头与表身零区分或局部发白。 */
+:is(html[data-theme="apple"], html[data-glass]) table:not(.data-table) > thead > tr > th {
+  background: color-mix(in srgb, var(--ui-text) 3.5%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ui-text) 3.5%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) table:not(.data-table) > tbody > tr:hover {
+  background: color-mix(in srgb, var(--ui-primary) 5%, transparent) !important;
 }
 
 /* ==========================================================================
@@ -726,7 +797,19 @@ html[data-glass] .select-trigger:focus {
 }
 
 :is(html[data-theme="apple"], html[data-glass]):not(.dark) :is(.bg-gray-50, .bg-gray-100) {
-  background-color: transparent !important;
+  background-color: var(--ui-surface-subtle) !important;
+}
+
+/* 独立分段控件槽与标签组在浅色/深色模式下保持克制一致的次表面 */
+:is(html[data-theme="apple"], html[data-glass]) .tabs {
+  background: var(--ui-surface-subtle) !important;
+  border: 1px solid var(--ui-border-soft) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .tab-active {
+  background: var(--ui-subglass-hover) !important;
+  color: var(--ui-text) !important;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%) !important;
 }
 
 /* 监控矩阵中的维度和数值只承载文字，不应被全局白底清洗成色块。 */
@@ -736,9 +819,19 @@ html[data-glass] .select-trigger:focus {
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .pagination-bar {
-  border: 0 !important;
-  border-radius: 14px;
+  border: 1px solid var(--ui-border-soft) !important;
+  border-radius: 16px;
   background: var(--ui-surface) !important;
+  box-shadow: var(--ui-shadow);
+}
+
+/* 表格卡片内部附带的分页栏不重复叠外框与阴影 */
+:is(html[data-theme="apple"], html[data-glass]) .card .pagination-bar {
+  border: 0 !important;
+  border-top: 1px solid var(--ui-border-soft) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 :is(html[data-theme="apple"], html[data-glass]) .support-tickets-page > section {
@@ -921,9 +1014,15 @@ html[data-glass] .dialog-container {
 
 /* Hand-built floating panels share the dialog material, never the clear
    content surface. Set the local token too so nested utility backgrounds agree. */
-:is(html[data-theme="apple"], html[data-glass]) [data-glass-popover] {
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-popover],
+:is(html[data-theme="apple"], html[data-glass]) .action-menu-content,
+:is(html[data-theme="apple"], html[data-glass]) .z-50.shadow-lg:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) .z-50.shadow-xl:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) [class*="z-[9999]"].shadow-lg:is(.bg-white, [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) [class*="z-[9999]"].shadow-xl:is(.bg-white, [class*="dark:bg-dark-"]) {
   --ui-surface: var(--ui-surface-strong);
   background: var(--ui-surface-strong) !important;
+  border-color: var(--ui-border-soft) !important;
   color: var(--ui-text);
   box-shadow: var(--ui-shadow) !important;
   backdrop-filter: blur(20px) !important;
@@ -1177,10 +1276,10 @@ html[data-glass].dark code:not(pre code) {
 }
 
 :is(html[data-theme="apple"], html[data-glass]):not(.dark) [data-glass-content] {
-  --ui-surface: rgb(var(--ui-material-rgb) / 70%);
-  --ui-subglass: rgb(255 255 255 / 52%);
-  --ui-subglass-hover: rgb(255 255 255 / 64%);
-  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 10px 30px rgb(19 45 83 / 9%);
+  --ui-surface: rgb(var(--ui-material-rgb) / 72%);
+  --ui-subglass: rgb(255 255 255 / 62%);
+  --ui-subglass-hover: rgb(255 255 255 / 84%);
+  --ui-shadow: inset 0 1px 0 rgb(255 255 255 / 50%), 0 8px 28px rgb(15 23 42 / 7%);
   --ui-content-muted: #465565;
 }
 
@@ -1454,7 +1553,7 @@ html[data-theme="apple"] .usage-dashboard-shell .usage-tabs,
 html[data-theme="apple"] .usage-dashboard-shell .usage-filters,
 html[data-glass] .usage-dashboard-shell .usage-tabs,
 html[data-glass] .usage-dashboard-shell .usage-filters {
-  border-bottom-color: transparent !important;
+  border-bottom-color: var(--ui-border-soft) !important;
 }
 
 /* Override material tokens, not focus/hover/disabled rules. */
@@ -1466,12 +1565,12 @@ html[data-glass] .usage-dashboard-shell .usage-filters {
 html[data-theme="apple"] .usage-dashboard-shell .table-wrapper,
 html[data-glass] .usage-dashboard-shell .table-wrapper {
   border-color: transparent !important;
-  background: rgb(255 255 255 / 10%) !important;
+  background: var(--ui-table-sticky) !important;
 }
 
 html[data-theme="apple"].dark .usage-dashboard-shell .table-wrapper,
 html[data-glass].dark .usage-dashboard-shell .table-wrapper {
-  background: var(--ui-surface) !important;
+  background: var(--ui-table-sticky) !important;
 }
 
 @media (min-width: 768px) {
@@ -1642,13 +1741,16 @@ html[data-glass] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .r
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root:is([data-theme="apple"], [data-glass]):not(.dark),
   :root:is([data-theme="apple"], [data-glass]):not(.dark) [data-glass-content] {
-    --ui-surface: #e8f1f4;
-    --ui-surface-strong: #e8f1f4;
-    --ui-surface-subtle: #f4f8fd;
+    --ui-surface: #f8fafc;
+    --ui-surface-strong: #ffffff;
+    --ui-surface-subtle: #eef3f8;
     --ui-nav-surface: #f4f8fd;
     --ui-nav-filter: none;
     --ui-content-filter: none;
-    --ui-table-sticky: #f4f8fd;
+    --ui-table-sticky: #f8fafc;
+    --ui-table-header: #eef3f8;
+    --ui-table-hover: #edf4fc;
+    --ui-table-selected: #ddebfa;
     --ui-sticky-filter: none;
     --ui-subglass: #f4f8fd;
     --ui-subglass-hover: #fff;
@@ -1664,6 +1766,9 @@ html[data-glass] :is(.ring-primary-100, .ring-primary-200, .ring-primary-500, .r
     --ui-nav-filter: none;
     --ui-content-filter: none;
     --ui-table-sticky: #22262f;
+    --ui-table-header: #29303c;
+    --ui-table-hover: #283344;
+    --ui-table-selected: #243b55;
     --ui-sticky-filter: none;
     --ui-subglass: #2a3546;
     --ui-subglass-hover: #354254;

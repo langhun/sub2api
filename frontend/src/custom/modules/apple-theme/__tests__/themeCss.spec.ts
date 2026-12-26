@@ -161,7 +161,7 @@ describe('dense glass content', () => {
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
     const innerCard = document.querySelector('.card .card')!
     const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
-    expect(surface).toBe('rgb(var(--ui-material-rgb) / 70%)')
+    expect(surface).toBe('rgb(var(--ui-material-rgb) / 72%)')
     expect(matchingDeclarations(content, '--ui-content-filter').at(-1)).toBe('none')
     expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
@@ -399,12 +399,10 @@ describe('glass layer readability and modal stacking', () => {
     const bodyRule = bodyRules[0]!.rule
     expect(declaration(bodyRule, 'background')).toMatchObject({ value: 'var(--table-body-fill)', important: true })
     expect(declaration(bodyRule, '--table-body-fill')?.value).toBe('var(--ui-table-sticky)')
-    expect(declaration(bodyRule, '--table-hover-fill')?.value)
-      .toBe('color-mix(in srgb, var(--ui-primary) 5%, var(--table-body-fill))')
-    expect(declaration(bodyRule, '--table-selected-fill')?.value)
-      .toBe('color-mix(in srgb, var(--ui-primary) 14%, var(--table-body-fill))')
+    expect(declaration(bodyRule, '--table-hover-fill')?.value).toBe('var(--ui-table-hover)')
+    expect(declaration(bodyRule, '--table-selected-fill')?.value).toBe('var(--ui-table-selected)')
 
-    for (const element of document.querySelectorAll('[data-row-id], .sticky-col')) {
+    for (const element of document.querySelectorAll('[data-row-id], .sticky-col, .regular-cell')) {
       const fills = tableRules(element).map(({ rule }) => declaration(rule, 'background')).filter(Boolean)
       expect(fills).toHaveLength(1)
       expect(fills[0]).toMatchObject({
@@ -412,7 +410,6 @@ describe('glass layer readability and modal stacking', () => {
         important: true,
       })
     }
-    expect(tableRules(document.querySelector('.regular-cell')!)).toHaveLength(0)
 
     const headerRule = tableRules(document.querySelector('.table-header')!)[0]!.rule
     expect(declaration(headerRule, 'background')).toMatchObject({ value: 'transparent', important: true })
@@ -420,7 +417,7 @@ describe('glass layer readability and modal stacking', () => {
     const headerCellRules = tableRules(document.querySelector('.sticky-header-cell')!)
     expect(headerCellRules.map(({ rule }) => declaration(rule, 'background')).filter(Boolean)).toHaveLength(1)
     expect(declaration(headerCellRules[0]!.rule, 'background')).toMatchObject({
-      value: 'color-mix(in srgb, var(--ui-text) 4%, var(--ui-table-sticky))',
+      value: 'var(--ui-table-header)',
       important: true,
     })
     expect(declaration(headerCellRules[1]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
