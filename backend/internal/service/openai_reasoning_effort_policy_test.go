@@ -598,6 +598,69 @@ func TestApplyOpenAIReasoningEffortPolicy(t *testing.T) {
 	}
 }
 
+func TestApplyOpenAIReasoningEffortPolicyMapsDisabledThinking(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		effortPath string
+		mappings   []ReasoningEffortMapping
+	}{
+		{
+			name:       "chat completions with a matching model prefix",
+			body:       `{"model":"gpt-6.1-sol","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"disabled"}}`,
+			effortPath: "reasoning_effort",
+			mappings:   []ReasoningEffortMapping{{From: "none", To: "high", MatchType: domain.ReasoningEffortMatchPrefix, Model: "gpt"}},
+		},
+		{
+			name:       "responses",
+			body:       `{"model":"gpt-6.1-sol","input":"hi","thinking":{"type":"disabled"}}`,
+			effortPath: "reasoning.effort",
+			mappings:   []ReasoningEffortMapping{{From: "none", To: "high"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, changed, err := ApplyOpenAIReasoningEffortPolicy(
+				[]byte(tt.body),
+				"",
+				tt.mappings,
+				ReasoningEffortOverLimitDowngrade,
+			)
+			require.NoError(t, err)
+			require.True(t, changed)
+			require.Equal(t, "high", gjson.GetBytes(got, tt.effortPath).String())
+			require.False(t, gjson.GetBytes(got, "thinking").Exists())
+			require.NoError(t, validateGPT61CompatRequest(got, "gpt-6.1-sol"))
+		})
+	}
+}
+
+func TestApplyOpenAIReasoningEffortPolicyLeavesDisabledThinkingUnmapped(t *testing.T) {
+	body := []byte(`{"model":"gpt-6.1-sol","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"disabled"}}`)
+	got, changed, err := ApplyOpenAIReasoningEffortPolicy(body, "", nil, ReasoningEffortOverLimitDowngrade)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, body, got)
+	require.ErrorContains(t, validateGPT61CompatRequest(got, "gpt-6.1-sol"), `does not support reasoning effort "none"`)
+}
+
+func TestApplyOpenAIReasoningEffortPolicyCanDenyDisabledThinking(t *testing.T) {
+	body := []byte(`{"model":"gpt-6.1-sol","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"disabled"}}`)
+	got, changed, err := ApplyOpenAIReasoningEffortPolicy(
+		body,
+		"",
+		[]ReasoningEffortMapping{{From: "none", To: ReasoningEffortMappingDeny}},
+		ReasoningEffortOverLimitDowngrade,
+	)
+	var mappingDenied *ReasoningEffortMappingDeniedError
+	require.ErrorAs(t, err, &mappingDenied)
+	require.True(t, IsReasoningEffortPolicyDenied(err))
+	require.Equal(t, "none", mappingDenied.Requested)
+	require.False(t, changed)
+	require.Equal(t, body, got)
+}
+
 func TestReasoningEffortMappingDeniedError(t *testing.T) {
 	t.Parallel()
 
