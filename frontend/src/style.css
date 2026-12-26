@@ -138,23 +138,54 @@
   }
 
   .btn-danger {
-    @apply bg-gradient-to-r from-red-500 to-red-600;
-    @apply text-white shadow-md shadow-red-500/25;
-    @apply hover:from-red-600 hover:to-red-700 hover:shadow-lg hover:shadow-red-500/30;
+    color: var(--btn-danger-text, #fff);
+    background: var(--btn-danger-bg, linear-gradient(90deg, #ef4444, #dc2626));
+    box-shadow: var(--btn-danger-shadow, 0 4px 6px -1px rgb(239 68 68 / 0.25));
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--btn-danger-bg-hover, linear-gradient(90deg, #dc2626, #b91c1c));
+    box-shadow: var(--btn-danger-shadow-hover, 0 10px 15px -3px rgb(239 68 68 / 0.3));
+  }
+
+  .btn-outline-danger {
+    background: var(--btn-outline-danger-bg, transparent);
+    color: var(--btn-outline-danger-text, #dc2626);
+    border: 1px solid var(--btn-outline-danger-border, rgb(220 38 38 / 0.35));
+  }
+
+  .btn-outline-danger:hover:not(:disabled) {
+    background: var(--btn-outline-danger-bg-hover, rgb(254 242 242));
+    border-color: var(--btn-outline-danger-border-hover, rgb(220 38 38 / 0.55));
+  }
+
+  .dark:not([data-theme='apple']):not([data-glass]) .btn-outline-danger {
+    --btn-outline-danger-text: #f87171;
+    --btn-outline-danger-border: rgb(248 113 113 / 0.4);
+    --btn-outline-danger-bg-hover: rgb(127 29 29 / 0.25);
+    --btn-outline-danger-border-hover: rgb(248 113 113 / 0.65);
   }
 
   .btn-success {
-    @apply bg-gradient-to-r from-emerald-500 to-emerald-600;
-    @apply text-white shadow-md shadow-emerald-500/25;
-    @apply hover:from-emerald-600 hover:to-emerald-700 hover:shadow-lg hover:shadow-emerald-500/30;
-    @apply dark:shadow-emerald-500/20;
+    color: var(--btn-success-text, #fff);
+    background: var(--btn-success-bg, linear-gradient(90deg, #10b981, #059669));
+    box-shadow: var(--btn-success-shadow, 0 4px 6px -1px rgb(16 185 129 / 0.25));
+  }
+
+  .btn-success:hover:not(:disabled) {
+    background: var(--btn-success-bg-hover, linear-gradient(90deg, #059669, #047857));
+    box-shadow: var(--btn-success-shadow-hover, 0 10px 15px -3px rgb(16 185 129 / 0.3));
   }
 
   .btn-warning {
-    @apply bg-gradient-to-r from-amber-500 to-amber-600;
-    @apply text-white shadow-md shadow-amber-500/25;
-    @apply hover:from-amber-600 hover:to-amber-700 hover:shadow-lg hover:shadow-amber-500/30;
-    @apply dark:shadow-amber-500/20;
+    color: var(--btn-warning-text, #fff);
+    background: var(--btn-warning-bg, linear-gradient(90deg, #f59e0b, #d97706));
+    box-shadow: var(--btn-warning-shadow, 0 4px 6px -1px rgb(245 158 11 / 0.25));
+  }
+
+  .btn-warning:hover:not(:disabled) {
+    background: var(--btn-warning-bg-hover, linear-gradient(90deg, #d97706, #b45309));
+    box-shadow: var(--btn-warning-shadow-hover, 0 10px 15px -3px rgb(245 158 11 / 0.3));
   }
 
   .btn-stripe {
@@ -183,6 +214,10 @@
     @apply hover:bg-[#24a038] hover:shadow-lg hover:shadow-[#2BB741]/30;
     @apply active:bg-[#1d8a2f];
     @apply dark:shadow-[#2BB741]/20;
+  }
+
+  .btn-xs {
+    @apply rounded-lg px-2 py-1 text-xs;
   }
 
   .btn-sm {

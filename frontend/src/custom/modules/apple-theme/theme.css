@@ -492,6 +492,185 @@ html[data-glass].dark .sidebar-link-active {
   --btn-ghost-text: var(--ui-control-muted);
   --btn-ghost-bg-hover: var(--ui-subglass);
   --btn-ghost-text-hover: var(--ui-control-text);
+  /* 语义按钮统一为 Apple HIG 实色材质（无廉价渐变），与主按钮保持一致的层次和柔和阴影 */
+  --btn-danger-bg: var(--ui-danger);
+  --btn-danger-bg-hover: var(--ui-danger-strong);
+  --btn-danger-text: #ffffff;
+  --btn-danger-shadow: 0 6px 16px color-mix(in srgb, var(--ui-danger) 24%, transparent);
+  --btn-danger-shadow-hover: 0 8px 20px color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  --btn-outline-danger-bg: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-subglass));
+  --btn-outline-danger-bg-hover: color-mix(in srgb, var(--ui-danger) 15%, var(--ui-subglass-hover));
+  --btn-outline-danger-text: var(--ui-danger-text);
+  --btn-outline-danger-border: color-mix(in srgb, var(--ui-danger) 32%, transparent);
+  --btn-outline-danger-border-hover: color-mix(in srgb, var(--ui-danger) 48%, transparent);
+  --btn-success-bg: var(--ui-success);
+  --btn-success-bg-hover: color-mix(in srgb, var(--ui-success) 88%, #000);
+  --btn-success-text: #ffffff;
+  --btn-success-shadow: 0 6px 16px color-mix(in srgb, var(--ui-success) 24%, transparent);
+  --btn-success-shadow-hover: 0 8px 20px color-mix(in srgb, var(--ui-success) 30%, transparent);
+  --btn-warning-bg: var(--ui-warning);
+  --btn-warning-bg-hover: color-mix(in srgb, var(--ui-warning) 88%, #000);
+  --btn-warning-text: #ffffff;
+  --btn-warning-shadow: 0 6px 16px color-mix(in srgb, var(--ui-warning) 24%, transparent);
+  --btn-warning-shadow-hover: 0 8px 20px color-mix(in srgb, var(--ui-warning) 30%, transparent);
+}
+
+:is(html[data-theme="apple"], html[data-glass]).dark {
+  --btn-danger-text: #0c121b;
+  --btn-success-text: #0c121b;
+  --btn-success-bg-hover: color-mix(in srgb, var(--ui-success) 88%, #fff);
+  --btn-warning-text: #0c121b;
+  --btn-warning-bg-hover: color-mix(in srgb, var(--ui-warning) 88%, #fff);
+  --btn-outline-danger-text: var(--ui-danger-text);
+}
+
+/* 苹果液态玻璃下原生复选框/单选框/滑块统一使用 Apple 蓝语义主色并去除硬直角 */
+:is(html[data-theme="apple"], html[data-glass]) :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--ui-primary);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) input[type="checkbox"] {
+  border-radius: 5px;
+}
+
+/* 进度条、开关与徽章统一液态玻璃语义材质 */
+:is(html[data-theme="apple"], html[data-glass]) .progress {
+  background: color-mix(in srgb, var(--ui-text) 10%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .progress-bar {
+  background: var(--ui-primary) !important;
+  background-image: none !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .switch {
+  background: color-mix(in srgb, var(--ui-text) 24%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .switch-active {
+  background: var(--ui-primary) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .switch-thumb {
+  background: #ffffff !important;
+}
+
+/* 徽章与状态药丸统一克制通透底色 + 细腻内描边，杜绝浅色实块过重或深色融底 */
+:is(html[data-theme="apple"], html[data-glass]) .badge-gray {
+  background: color-mix(in srgb, var(--ui-text) 8%, transparent) !important;
+  color: var(--ui-control-text) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-text) 8%, transparent);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .badge-primary {
+  background: color-mix(in srgb, var(--ui-primary) 13%, transparent) !important;
+  color: var(--ui-primary-text) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-primary) 18%, transparent);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .badge-success {
+  background: color-mix(in srgb, var(--ui-success) 13%, transparent) !important;
+  color: var(--ui-success) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-success) 20%, transparent);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .badge-warning {
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent) !important;
+  color: var(--ui-warning) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-warning) 22%, transparent);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .badge-danger {
+  background: color-mix(in srgb, var(--ui-danger) 13%, transparent) !important;
+  color: var(--ui-danger-text) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-danger) 20%, transparent);
+}
+
+/* 通用下拉项悬停态与禁用按钮清晰度 */
+:is(html[data-theme="apple"], html[data-glass]) .dropdown-item {
+  border-radius: 9px;
+  margin: 0 4px;
+  width: calc(100% - 8px);
+  color: var(--ui-control-text);
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .dropdown-item:hover {
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent) !important;
+}
+
+/* 对话框页脚不再套一层独立灰底，避免与弹窗磨砂白表面割裂 */
+:is(html[data-theme="apple"], html[data-glass]) .dialog-header,
+:is(html[data-theme="apple"], html[data-glass]) .dialog-footer {
+  background: transparent !important;
+  border-color: var(--ui-border-soft) !important;
+}
+
+/* 支付方式、充值页 Tab 槽统一对齐 .tabs / .tab-active 分段控件材质 */
+:is(html[data-theme="apple"], html[data-glass]) [data-testid="payment-tabs"] {
+  background: var(--ui-surface-subtle) !important;
+  border-color: var(--ui-border-soft) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) [data-testid="payment-tabs"] > button.bg-white,
+:is(html[data-theme="apple"], html[data-glass]) [data-testid="payment-tabs"] > button[class*="dark:bg-dark-700"] {
+  background: var(--ui-subglass-hover) !important;
+  color: var(--ui-text) !important;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 10%) !important;
+}
+
+/* DateRangePicker 下拉面板内部预设按钮、输入框与应用按钮统一 Apple 材质 */
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-divider {
+  border-color: var(--ui-border-soft) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-preset {
+  border-radius: 8px;
+  color: var(--ui-control-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-preset:hover {
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-preset-active {
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
+  color: var(--ui-primary-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-input {
+  background: var(--ui-subglass) !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 11%, transparent) !important;
+  border-radius: 8px !important;
+  color: var(--ui-control-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-apply {
+  background: var(--ui-primary) !important;
+  color: var(--ui-on-primary) !important;
+  border-radius: 10px !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .date-picker-dropdown .date-picker-apply:hover {
+  background: var(--ui-primary-strong) !important;
+}
+
+/* ProxySelector 内嵌下拉同样共享浮层材质 */
+:is(html[data-theme="apple"], html[data-glass]) .select-dropdown .select-header {
+  border-color: var(--ui-border-soft) !important;
+  background: var(--ui-surface-subtle) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .select-dropdown .select-option {
+  color: var(--ui-control-text) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .select-dropdown .select-option:hover {
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent) !important;
+}
+
+:is(html[data-theme="apple"], html[data-glass]) .select-dropdown .select-option-selected {
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
+  color: var(--ui-primary-text) !important;
 }
 
 /* .btn-secondary / .btn-ghost theme overrides removed: both now consume
@@ -1060,6 +1239,10 @@ html[data-glass] .dialog-container {
    content surface. Set the local token too so nested utility backgrounds agree. */
 :is(html[data-theme="apple"], html[data-glass]) [data-glass-popover],
 :is(html[data-theme="apple"], html[data-glass]) .action-menu-content,
+:is(html[data-theme="apple"], html[data-glass]) .absolute.shadow-lg:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) .absolute.shadow-xl:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) .fixed.shadow-lg:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
+:is(html[data-theme="apple"], html[data-glass]) .fixed.shadow-xl:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
 :is(html[data-theme="apple"], html[data-glass]) .z-50.shadow-lg:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
 :is(html[data-theme="apple"], html[data-glass]) .z-50.shadow-xl:is(.bg-white, [class*="bg-white/"], [class*="dark:bg-dark-"]),
 :is(html[data-theme="apple"], html[data-glass]) [class*="z-[9999]"].shadow-lg:is(.bg-white, [class*="dark:bg-dark-"]),
@@ -1071,6 +1254,12 @@ html[data-glass] .dialog-container {
   box-shadow: var(--ui-shadow) !important;
   backdrop-filter: blur(20px) !important;
   -webkit-backdrop-filter: blur(20px) !important;
+}
+
+/* 自建浮层内的搜索下拉、顶部菜单与公告弹窗去除多余蓝紫/暖橙渐变贴片，回归统一玻璃表面 */
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-popover] .bg-white,
+:is(html[data-theme="apple"], html[data-glass]) [data-glass-popover] [class*="dark:bg-dark-800"] {
+  background-color: transparent !important;
 }
 
 /* Help tooltips retain their inverted text scheme in both modes. */
@@ -1107,29 +1296,46 @@ html[data-glass] .pagination-bar {
   color: var(--ui-control-text) !important;
 }
 
+html[data-theme="apple"] .pagination-bar nav,
+html[data-glass] .pagination-bar nav {
+  display: inline-flex;
+  gap: 4px;
+  box-shadow: none !important;
+}
+
+html[data-theme="apple"] .pagination-bar nav > button,
+html[data-glass] .pagination-bar nav > button {
+  margin-left: 0 !important;
+  border-radius: 10px !important;
+}
+
 html[data-theme="apple"] .pagination-bar button,
 html[data-glass] .pagination-bar button {
-  border: none !important;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 9%, transparent) !important;
+  border-radius: 10px !important;
   background: var(--ui-subglass) !important;
   color: var(--ui-control-text) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%) !important;
 }
 
 html[data-theme="apple"] .pagination-bar button:hover:not(:disabled),
 html[data-glass] .pagination-bar button:hover:not(:disabled) {
   background: var(--ui-subglass-hover) !important;
+  border-color: color-mix(in srgb, var(--ui-text) 15%, transparent) !important;
 }
 
 html[data-theme="apple"] .pagination-bar button:disabled,
 html[data-glass] .pagination-bar button:disabled {
   color: var(--ui-control-muted) !important;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 html[data-theme="apple"] .pagination-bar button.bg-primary-50,
 html[data-glass] .pagination-bar button.bg-primary-50 {
   background: color-mix(in srgb, var(--ui-primary) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ui-primary) 34%, transparent) !important;
   color: var(--ui-primary-text) !important;
+  font-weight: 600 !important;
 }
 
 /* Touch ergonomics: 44x44 minimum hit area on phones (HIG / WCAG 2.5.5). */

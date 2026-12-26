@@ -559,6 +559,31 @@ describe('shared glass controls', () => {
     expect(hoveredColor).toBe(true)
   })
 
+  it('defines semantic button, checkbox, badge, dialog footer, and popover surface contracts', () => {
+    expect(themeCss).toContain('--btn-danger-bg: var(--ui-danger);')
+    expect(themeCss).toContain('--btn-outline-danger-text: var(--ui-danger-text);')
+    expect(themeCss).toContain('--btn-success-bg: var(--ui-success);')
+    expect(themeCss).toContain('--btn-warning-bg: var(--ui-warning);')
+    expect(themeCss).toContain('accent-color: var(--ui-primary);')
+    expect(themeCss).toContain('.badge-gray')
+    expect(themeCss).toContain('.dialog-footer')
+    expect(themeCss).toContain('.date-picker-dropdown .date-picker-apply')
+
+    // Hand-built floating popovers at any z-index share --ui-surface-strong
+    document.documentElement.dataset.theme = 'apple'
+    document.body.innerHTML = `
+      <div id="p1" class="absolute shadow-lg bg-white"></div>
+      <div id="p2" class="fixed shadow-xl dark:bg-dark-800"></div>
+      <footer id="df" class="dialog-footer"></footer>
+    `
+    for (const id of ['p1', 'p2']) {
+      const rules = matchingRules(document.getElementById(id)!, selector => selector.includes('shadow-'))
+      expect(rules.some(({ rule }) => declaration(rule, 'background')?.value === 'var(--ui-surface-strong)')).toBe(true)
+    }
+    const footerRules = matchingRules(document.getElementById('df')!, selector => selector.includes('.dialog-footer'))
+    expect(footerRules.some(({ rule }) => declaration(rule, 'background')?.value === 'transparent')).toBe(true)
+  })
+
   it('normalizes legacy Tailwind primary background and border utilities', () => {
     expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
     expect(themeCss).toContain('.border-primary-200, .border-primary-300')

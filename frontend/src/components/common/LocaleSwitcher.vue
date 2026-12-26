@@ -22,6 +22,7 @@
     <transition name="dropdown">
       <div
         v-if="isOpen"
+        data-glass-popover
         class="absolute right-0 z-50 mt-1 w-32 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
       >
         <button
