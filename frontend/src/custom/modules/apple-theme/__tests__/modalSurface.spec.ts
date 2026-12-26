@@ -89,9 +89,9 @@ describe('Apple overlay surface contracts', () => {
   })
 
   it.each([
-    ['light', false, 'rgb(250 252 254 / 96%)'],
-    ['dark', true, 'rgb(26 32 42 / 96%)'],
-  ])('uses the 96%% semantic overlay surface for modal and menu elements in %s mode', (_mode, dark, expected) => {
+    ['light', false, 'rgb(250 252 254 / 94%)'],
+    ['dark', true, 'rgb(26 32 42 / 94%)'],
+  ])('uses the 94%% semantic overlay surface for modal and menu elements in %s mode', (_mode, dark, expected) => {
     document.documentElement.dataset.theme = 'apple'
     document.documentElement.classList.toggle('dark', dark)
     document.body.innerHTML = `

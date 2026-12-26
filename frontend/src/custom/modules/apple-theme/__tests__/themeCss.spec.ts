@@ -161,14 +161,14 @@ describe('dense glass content', () => {
     const surface = matchingDeclarations(content, '--ui-surface').at(-1)!
     const innerCard = document.querySelector('.card .card')!
     const innerSurface = matchingDeclarations(innerCard, 'background').at(-1)!
-    expect(surface).toBe('rgb(var(--ui-material-rgb) / 72%)')
+    expect(surface).toBe('rgb(var(--ui-material-rgb) / 68%)')
     expect(matchingDeclarations(content, '--ui-content-filter').at(-1)).toBe('none')
     expect(innerSurface).toBe('transparent')
     for (const outside of document.querySelectorAll('header, [role="listbox"]')) {
       expect(matchingDeclarations(outside, '--ui-surface')).toEqual([])
     }
     document.documentElement.classList.add('dark')
-    expect(matchingDeclarations(content, '--ui-surface').at(-1)).toBe('rgb(var(--ui-material-rgb) / 76%)')
+    expect(matchingDeclarations(content, '--ui-surface').at(-1)).toBe('rgb(var(--ui-material-rgb) / 72%)')
   })
 
   it.each([false, true])('uses theme text for labels and solid switch thumbs in dark=%s', (dark) => {
@@ -364,20 +364,20 @@ describe('glass layer readability and modal stacking', () => {
     expect(declarationsForSelector(selector, '--ui-table-sticky', media).at(-1)).toMatch(/^#[a-f0-9]{6}$/)
   })
 
-  it.each(['apple', 'default'])('uses a shared body and sticky surface only in the glass theme (%s)', (theme) => {
+  it.each(['apple', 'default'])('keeps table cells transparent at rest and enables frosted sticky glass only on scrolled sides (%s)', (theme) => {
     for (const selector of ['html[data-theme="apple"]:not(.dark)', 'html[data-theme="apple"].dark']) {
-      expect(declarationsForSelector(selector, '--ui-sticky-filter')).toContain('none')
-      expect(declarationsForSelector(selector, '--ui-table-sticky').at(-1)).toMatch(/color-mix\(in srgb, rgb\(var\(--ui-material-rgb\)\) \d+%, #[a-f0-9]{6}\)/)
+      expect(declarationsForSelector(selector, '--ui-sticky-filter').at(-1)).toContain('blur(')
+      expect(declarationsForSelector(selector, '--ui-table-sticky').at(-1)).toMatch(/^rgb\(var\(--ui-material-rgb\) \/ \d+%\)$/)
     }
     document.documentElement.dataset.theme = theme
     document.body.innerHTML = `
       <div class="usage-dashboard-shell">
         <div class="table-wrapper">
           <table class="data-table">
-            <thead class="table-header"><tr><th class="sticky-header-cell"></th></tr></thead>
+            <thead class="table-header"><tr><th class="sticky-header-cell sticky-col sticky-col-left"></th><th class="sticky-header-cell"></th></tr></thead>
             <tbody class="table-body">
               <tr data-row-id="1" aria-selected="true">
-                <td class="sticky-col"></td><td class="regular-cell"></td><td class="sticky-col"></td>
+                <td class="sticky-col sticky-col-left"></td><td class="regular-cell"></td><td class="sticky-col sticky-col-right"></td>
               </tr>
             </tbody>
           </table>
@@ -385,6 +385,7 @@ describe('glass layer readability and modal stacking', () => {
       </div>
     `
     const tableRules = (element: Element) => matchingRules(element, selector => selector.includes('.data-table'))
+    const wrapper = document.querySelector('.table-wrapper')!
     const body = document.querySelector('.table-body')!
     const bodyRules = matchingRules(body, selector => selector.includes('.table-body'))
     if (theme === 'default') {
@@ -398,29 +399,40 @@ describe('glass layer readability and modal stacking', () => {
     expect(bodyRules).toHaveLength(1)
     const bodyRule = bodyRules[0]!.rule
     expect(declaration(bodyRule, 'background')).toMatchObject({ value: 'var(--table-body-fill)', important: true })
-    expect(declaration(bodyRule, '--table-body-fill')?.value).toBe('var(--ui-table-sticky)')
+    expect(declaration(bodyRule, '--table-body-fill')?.value).toBe('transparent')
     expect(declaration(bodyRule, '--table-hover-fill')?.value).toBe('var(--ui-table-hover)')
     expect(declaration(bodyRule, '--table-selected-fill')?.value).toBe('var(--ui-table-selected)')
 
-    for (const element of document.querySelectorAll('[data-row-id], .sticky-col, .regular-cell')) {
-      const fills = tableRules(element).map(({ rule }) => declaration(rule, 'background')).filter(Boolean)
-      expect(fills).toHaveLength(1)
-      expect(fills[0]).toMatchObject({
-        value: 'var(--table-row-fill, var(--table-body-fill))',
-        important: true,
-      })
+    // 静止态：表身所有单元格（含固定列）保持透明，直接承接外层统一液态玻璃表面
+    for (const cell of document.querySelectorAll('tbody .sticky-col-left, tbody .regular-cell, tbody .sticky-col-right')) {
+      const fills = tableRules(cell).map(({ rule }) => declaration(rule, 'background')).filter(Boolean)
+      expect(fills.at(-1)).toMatchObject({ value: 'transparent', important: true })
+      const filters = tableRules(cell).map(({ rule }) => declaration(rule, 'backdrop-filter')).filter(Boolean)
+      expect(filters).toHaveLength(0)
     }
+
+    // 横向滚动后：仅对应侧固定列激活磨砂底与模糊
+    wrapper.classList.add('is-scrolled-left', 'is-scrolled-right')
+    const leftCell = document.querySelector('tbody .sticky-col-left')!
+    const rightCell = document.querySelector('tbody .sticky-col-right')!
+    const regularCell = document.querySelector('tbody .regular-cell')!
+    for (const pinned of [leftCell, rightCell]) {
+      const filters = tableRules(pinned).map(({ rule }) => declaration(rule, 'backdrop-filter')).filter(Boolean)
+      expect(filters.at(-1)?.value).toBe('var(--ui-sticky-filter)')
+      const fills = tableRules(pinned).map(({ rule }) => declaration(rule, 'background')).filter(Boolean)
+      expect(fills.at(-1)?.value).toBe('var(--ui-table-sticky-selected)')
+    }
+    expect(tableRules(regularCell).map(({ rule }) => declaration(rule, 'backdrop-filter')).filter(Boolean)).toHaveLength(0)
 
     const headerRule = tableRules(document.querySelector('.table-header')!)[0]!.rule
     expect(declaration(headerRule, 'background')).toMatchObject({ value: 'transparent', important: true })
     expect(declaration(headerRule, 'backdrop-filter')?.value).toBe('none')
-    const headerCellRules = tableRules(document.querySelector('.sticky-header-cell')!)
-    expect(headerCellRules.map(({ rule }) => declaration(rule, 'background')).filter(Boolean)).toHaveLength(1)
-    expect(declaration(headerCellRules[0]!.rule, 'background')).toMatchObject({
-      value: 'var(--ui-table-header)',
+    const headerCellRules = tableRules(document.querySelector('.sticky-header-cell.sticky-col-left')!)
+    expect(headerCellRules.map(({ rule }) => declaration(rule, 'background')).filter(Boolean).at(-1)).toMatchObject({
+      value: 'var(--ui-table-header-scrolled)',
       important: true,
     })
-    expect(declaration(headerCellRules[1]!.rule, 'backdrop-filter')?.value).toBe('var(--ui-sticky-filter)')
+    expect(headerCellRules.map(({ rule }) => declaration(rule, 'backdrop-filter')).filter(Boolean).at(-1)?.value).toBe('var(--ui-sticky-filter)')
   })
 
   it('keeps the Apple modal overlay z-index declaration overridable by inline stacking', () => {

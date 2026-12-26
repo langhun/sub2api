@@ -100,7 +100,10 @@
     :style="{ '--select-col-width': `${selectColumnWidth}px` }"
     :class="{
       'actions-expanded': actionsExpanded,
-      'is-scrollable': isScrollable
+      'is-scrollable': isScrollable,
+      'is-scrolled-left': isScrolledLeft,
+      'is-scrolled-right': isScrolledRight,
+      'is-scrolled-top': isScrolledTop
     }"
   >
     <table class="data-table w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
@@ -298,6 +301,9 @@ const emit = defineEmits<{
 // 表格容器引用
 const tableWrapperRef = ref<HTMLElement | null>(null)
 const isScrollable = ref(false)
+const isScrolledLeft = ref(false)
+const isScrolledRight = ref(false)
+const isScrolledTop = ref(false)
 const actionsColumnNeedsExpanding = ref(false)
 const selectColumnWidth = ref(44)
 
@@ -332,11 +338,21 @@ const observeElementRectNonZero = (
   if (rect.height > 0) cb(rect)
 })
 
-// 检查是否可滚动
-const checkScrollable = () => {
-  if (tableWrapperRef.value) {
-    isScrollable.value = tableWrapperRef.value.scrollWidth > tableWrapperRef.value.clientWidth
+// 检查滚动边界状态（控制固定列磨砂玻璃层与阴影仅在有内容滑入下方时激活，静止态零色差）
+const updateScrollState = () => {
+  const el = tableWrapperRef.value
+  if (!el) {
+    isScrollable.value = false
+    isScrolledLeft.value = false
+    isScrolledRight.value = false
+    isScrolledTop.value = false
+    return
   }
+  const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+  isScrollable.value = maxScrollLeft > 1
+  isScrolledLeft.value = el.scrollLeft > 1
+  isScrolledRight.value = maxScrollLeft > 1 && el.scrollLeft < maxScrollLeft - 1
+  isScrolledTop.value = el.scrollTop > 1
 }
 
 // 检查操作列是否需要展开
@@ -390,15 +406,22 @@ const checkActionsColumnWidth = () => {
   })
 }
 
-// 监听尺寸变化
+// 监听尺寸与滚动变化
 let resizeObserver: ResizeObserver | null = null
 let resizeHandler: (() => void) | null = null
+let scrollTrackedEl: HTMLElement | null = null
+let scrollHandler: (() => void) | null = null
 let desktopViewportMediaQuery: MediaQueryList | null = null
 let desktopViewportListener: ((event: MediaQueryListEvent) => void) | null = null
 
 const detachDesktopTableTracking = () => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  if (scrollTrackedEl && scrollHandler) {
+    scrollTrackedEl.removeEventListener('scroll', scrollHandler)
+  }
+  scrollTrackedEl = null
+  scrollHandler = null
   if (resizeHandler) {
     window.removeEventListener('resize', resizeHandler)
     resizeHandler = null
@@ -406,12 +429,19 @@ const detachDesktopTableTracking = () => {
 }
 
 const attachDesktopTableTracking = () => {
-  checkScrollable()
+  updateScrollState()
   checkActionsColumnWidth()
   updateSelectColumnWidth()
+  if (tableWrapperRef.value) {
+    scrollTrackedEl = tableWrapperRef.value
+    scrollHandler = () => {
+      updateScrollState()
+    }
+    scrollTrackedEl.addEventListener('scroll', scrollHandler, { passive: true })
+  }
   if (tableWrapperRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
-      checkScrollable()
+      updateScrollState()
       checkActionsColumnWidth()
       updateSelectColumnWidth()
     })
@@ -419,7 +449,7 @@ const attachDesktopTableTracking = () => {
   } else {
     // 降级方案：不支持 ResizeObserver 时使用 window resize
     resizeHandler = () => {
-      checkScrollable()
+      updateScrollState()
       checkActionsColumnWidth()
       updateSelectColumnWidth()
     }
@@ -690,7 +720,7 @@ watch(
   [() => props.data.length, columnsSignature],
   async () => {
     await nextTick()
-    checkScrollable()
+    updateScrollState()
     checkActionsColumnWidth()
     updateSelectColumnWidth()
   },
@@ -700,7 +730,7 @@ watch(
 // 单独监听展开状态变化，只更新滚动状态
 watch(actionsExpanded, async () => {
   await nextTick()
-  checkScrollable()
+  updateScrollState()
 })
 
 const handleSort = (key: string) => {
@@ -1108,9 +1138,9 @@ defineExpose({
   z-index: 220; /* 高于普通表头单元格和表体固定列 */
 }
 
-/* 阴影只在可滚动时显示 */
+/* 阴影只在对应方向仍有滚动内容滑入下方时显示 */
 /* 单列固定右侧阴影 */
-.is-scrollable .sticky-col-left::after {
+.is-scrolled-left .sticky-col-left::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1123,7 +1153,7 @@ defineExpose({
 }
 
 /* 双列固定：只在第二列显示阴影 */
-.is-scrollable .sticky-col-left-second::after {
+.is-scrolled-left .sticky-col-left-second::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1136,7 +1166,7 @@ defineExpose({
 }
 
 /* 操作列左侧阴影 */
-.is-scrollable .sticky-col-right::before {
+.is-scrolled-right .sticky-col-right::before {
   content: '';
   position: absolute;
   top: 0;
@@ -1149,12 +1179,12 @@ defineExpose({
 }
 
 /* 暗色模式阴影 */
-.dark .is-scrollable .sticky-col-left::after,
-.dark .is-scrollable .sticky-col-left-second::after {
+.dark .is-scrolled-left .sticky-col-left::after,
+.dark .is-scrolled-left .sticky-col-left-second::after {
   background: linear-gradient(to right, rgba(0, 0, 0, 0.2), transparent);
 }
 
-.dark .is-scrollable .sticky-col-right::before {
+.dark .is-scrolled-right .sticky-col-right::before {
   background: linear-gradient(to left, rgba(0, 0, 0, 0.2), transparent);
 }
 </style>

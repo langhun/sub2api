@@ -422,6 +422,50 @@ describe('DataTable', () => {
     expect(rowCells[3].classes()).toEqual(expect.arrayContaining(['sticky-col', 'sticky-col-right']))
   })
 
+  it('tracks horizontal and vertical scroll edges on the table wrapper for sticky glass transitions', async () => {
+    const wrapper = mount(DataTable, {
+      props: {
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'status', label: 'Status' },
+          { key: 'actions', label: 'Actions' }
+        ],
+        data: [{ id: 1, name: 'Group A', status: 'active' }],
+        rowKey: 'id'
+      }
+    })
+
+    await wrapper.vm.$nextTick()
+    const scrollEl = wrapper.get('.table-wrapper').element as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(scrollEl, 'scrollWidth', { configurable: true, value: 800 })
+    scrollEl.scrollLeft = 0
+    scrollEl.scrollTop = 0
+    scrollEl.dispatchEvent(new Event('scroll'))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrollable')
+    expect(wrapper.get('.table-wrapper').classes()).not.toContain('is-scrolled-left')
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrolled-right')
+    expect(wrapper.get('.table-wrapper').classes()).not.toContain('is-scrolled-top')
+
+    scrollEl.scrollLeft = 120
+    scrollEl.scrollTop = 48
+    scrollEl.dispatchEvent(new Event('scroll'))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrolled-left')
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrolled-right')
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrolled-top')
+
+    scrollEl.scrollLeft = 400
+    scrollEl.dispatchEvent(new Event('scroll'))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('.table-wrapper').classes()).toContain('is-scrolled-left')
+    expect(wrapper.get('.table-wrapper').classes()).not.toContain('is-scrolled-right')
+  })
+
   it('offers current-page select all in the mobile card layout', async () => {
     stubMobileMatchMedia()
     const wrapper = mount(DataTable, {
