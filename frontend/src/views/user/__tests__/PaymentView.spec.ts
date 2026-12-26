@@ -295,6 +295,33 @@ async function mountSubscriptionPlanList(planCount: number) {
   return wrapper
 }
 
+async function mountRechargeAmountPicker(channelMax = 0) {
+  vi.useRealTimers()
+  routeState.path = '/purchase'
+  routeState.query = {}
+  getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+    methods: {
+      wxpay: {
+        ...checkoutInfoFixture().data.methods.wxpay,
+        single_max: channelMax,
+      },
+    },
+  }))
+
+  const wrapper = shallowMount(PaymentView, {
+    global: {
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+        AmountInput: false,
+        Teleport: true,
+        Transition: false,
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
 describe('PaymentView help text', () => {
   beforeEach(() => {
     vi.useRealTimers()
@@ -435,6 +462,36 @@ describe('PaymentView recharge bonus settings', () => {
     expect(amountInput.props('bonusTiers')).toEqual(tiers)
     expect(amountInput.props('bonusMode')).toBe('bonus')
     expect(wrapper.getComponent(PaymentMethodSelector).props('compact')).toBe(true)
+  })
+})
+
+describe('PaymentView quick recharge amounts', () => {
+  it.each([
+    [500, [10, 20, 50, 100, 200, 500]],
+    [1000, [10, 20, 50, 100, 200, 500, 1000]],
+    [2500, [10, 20, 50, 100, 200, 500, 1000, 2000]],
+    [5000, [10, 20, 50, 100, 200, 500, 1000, 2000, 5000]],
+    [0, [10, 20, 50, 100, 200, 500, 1000, 2000, 5000]],
+  ] as const)('passes configured amount presets for max %i', async (configuredMax, expectedAmounts) => {
+    appStoreState.setPublicSettings({ payment_quick_amount_max: configuredMax })
+    const wrapper = await mountRechargeAmountPicker()
+    const visibleAmounts = wrapper
+      .findAll('[data-testid^="quick-amount-"]')
+      .map(button => Number(button.attributes('data-testid')?.replace('quick-amount-', '')))
+
+    expect(visibleAmounts).toEqual(expectedAmounts)
+    wrapper.unmount()
+  })
+
+  it('keeps payment channel limits applied to the displayed presets', async () => {
+    appStoreState.setPublicSettings({ payment_quick_amount_max: 5000 })
+    const wrapper = await mountRechargeAmountPicker(2000)
+    const amountInput = wrapper.getComponent(AmountInput)
+
+    expect(amountInput.props('max')).toBe(2000)
+    expect(wrapper.find('[data-testid="quick-amount-2000"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="quick-amount-5000"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })
 
