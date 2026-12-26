@@ -172,7 +172,7 @@ onMounted(async () => {
     v-if="themeStyle === 'apple' && !route.meta.ownsThemeBackground"
     data-glass-ambient
     aria-hidden="true"
-    style="position: fixed; inset: 0; z-index: 0; pointer-events: none;"
+    style="position: fixed; inset: 0; z-index: -1; pointer-events: none;"
   >
     <FluidCanvas />
   </div>

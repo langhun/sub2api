@@ -97,9 +97,13 @@
     v-else
     ref="tableWrapperRef"
     class="table-wrapper"
+    :style="{ '--select-col-width': `${selectColumnWidth}px` }"
     :class="{
       'actions-expanded': actionsExpanded,
-      'is-scrollable': isScrollable
+      'is-scrollable': isScrollable,
+      'is-scrolled-left': isScrolledLeft,
+      'is-scrolled-right': isScrolledRight,
+      'is-scrolled-top': isScrolledTop
     }"
   >
     <table class="data-table w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
@@ -108,7 +112,7 @@
           <th
             v-if="selectable"
             scope="col"
-            :class="['sticky-header-cell w-11 min-w-11 px-3 text-center', headerPaddingClass]"
+            :class="['sticky-header-cell sticky-col sticky-col-left-first w-11 min-w-11 px-3 text-center', headerPaddingClass]"
           >
             <input
               type="checkbox"
@@ -173,11 +177,11 @@
       </thead>
       <tbody class="table-body divide-y divide-gray-200 dark:divide-dark-700">
         <!-- Loading skeleton -->
-        <tr v-if="loading" v-for="i in 5" :key="i">
-          <td v-if="selectable" :class="['w-11 min-w-11 px-3', rowPaddingClass]">
+        <tr v-if="loading" v-for="i in 5" :key="i" class="table-skeleton-row">
+          <td v-if="selectable" :class="['sticky-col sticky-col-left-first w-11 min-w-11 px-3', rowPaddingClass]">
             <div class="mx-auto h-4 w-4 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
           </td>
-          <td v-for="column in columns" :key="column.key" :class="['whitespace-nowrap', rowPaddingClass, getAdaptivePaddingClass()]">
+          <td v-for="(column, colIndex) in columns" :key="column.key" :class="['whitespace-nowrap', rowPaddingClass, getAdaptivePaddingClass(), getStickyColumnClass(column, colIndex)]">
             <div class="animate-pulse">
               <div class="h-4 w-3/4 rounded bg-gray-200 dark:bg-dark-700"></div>
             </div>
@@ -185,7 +189,7 @@
         </tr>
 
         <!-- Empty state -->
-        <tr v-else-if="!data || data.length === 0">
+        <tr v-else-if="!data || data.length === 0" class="table-empty-row">
           <td
             :colspan="tableColumnCount"
             :class="['py-12 text-center text-gray-500 dark:text-dark-400', getAdaptivePaddingClass()]"
@@ -222,7 +226,13 @@
             :class="{ 'cursor-pointer': clickableRows }"
             @click="clickableRows && emit('rowClick', item.row)"
           >
-            <td v-if="selectable" :class="['w-11 min-w-11 px-3 text-center', rowPaddingClass]">
+            <td
+              v-if="selectable"
+              :class="[
+                'sticky-col sticky-col-left-first w-11 min-w-11 px-3 text-center',
+                rowPaddingClass
+              ]"
+            >
               <input
                 type="checkbox"
                 class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
@@ -291,7 +301,21 @@ const emit = defineEmits<{
 // 表格容器引用
 const tableWrapperRef = ref<HTMLElement | null>(null)
 const isScrollable = ref(false)
+const isScrolledLeft = ref(false)
+const isScrolledRight = ref(false)
+const isScrolledTop = ref(false)
 const actionsColumnNeedsExpanding = ref(false)
+const selectColumnWidth = ref(44)
+
+// 动态测量首列复选框宽度，确保第二固定列 (sticky-col-left-second) 在横向滚动时零重叠、无缝隙
+const updateSelectColumnWidth = () => {
+  if (!tableWrapperRef.value) return
+  const firstStickyHeader = tableWrapperRef.value.querySelector('thead th.sticky-col-left-first') as HTMLElement | null
+  if (firstStickyHeader) {
+    const measured = Math.round(firstStickyHeader.getBoundingClientRect().width)
+    if (measured > 0) selectColumnWidth.value = measured
+  }
+}
 
 // --- 虚拟滚动「整表空白」根治 ---
 // 根因:本组件根 .table-wrapper 为 flex:1 / min-h-0,高度由父级 flex 链决定。@tanstack 虚拟化器
@@ -314,11 +338,21 @@ const observeElementRectNonZero = (
   if (rect.height > 0) cb(rect)
 })
 
-// 检查是否可滚动
-const checkScrollable = () => {
-  if (tableWrapperRef.value) {
-    isScrollable.value = tableWrapperRef.value.scrollWidth > tableWrapperRef.value.clientWidth
+// 检查滚动边界状态（控制固定列磨砂玻璃层与阴影仅在有内容滑入下方时激活，静止态零色差）
+const updateScrollState = () => {
+  const el = tableWrapperRef.value
+  if (!el) {
+    isScrollable.value = false
+    isScrolledLeft.value = false
+    isScrolledRight.value = false
+    isScrolledTop.value = false
+    return
   }
+  const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+  isScrollable.value = maxScrollLeft > 1
+  isScrolledLeft.value = el.scrollLeft > 1
+  isScrolledRight.value = maxScrollLeft > 1 && el.scrollLeft < maxScrollLeft - 1
+  isScrolledTop.value = el.scrollTop > 1
 }
 
 // 检查操作列是否需要展开
@@ -372,15 +406,22 @@ const checkActionsColumnWidth = () => {
   })
 }
 
-// 监听尺寸变化
+// 监听尺寸与滚动变化
 let resizeObserver: ResizeObserver | null = null
 let resizeHandler: (() => void) | null = null
+let scrollTrackedEl: HTMLElement | null = null
+let scrollHandler: (() => void) | null = null
 let desktopViewportMediaQuery: MediaQueryList | null = null
 let desktopViewportListener: ((event: MediaQueryListEvent) => void) | null = null
 
 const detachDesktopTableTracking = () => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  if (scrollTrackedEl && scrollHandler) {
+    scrollTrackedEl.removeEventListener('scroll', scrollHandler)
+  }
+  scrollTrackedEl = null
+  scrollHandler = null
   if (resizeHandler) {
     window.removeEventListener('resize', resizeHandler)
     resizeHandler = null
@@ -388,19 +429,29 @@ const detachDesktopTableTracking = () => {
 }
 
 const attachDesktopTableTracking = () => {
-  checkScrollable()
+  updateScrollState()
   checkActionsColumnWidth()
+  updateSelectColumnWidth()
+  if (tableWrapperRef.value) {
+    scrollTrackedEl = tableWrapperRef.value
+    scrollHandler = () => {
+      updateScrollState()
+    }
+    scrollTrackedEl.addEventListener('scroll', scrollHandler, { passive: true })
+  }
   if (tableWrapperRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
-      checkScrollable()
+      updateScrollState()
       checkActionsColumnWidth()
+      updateSelectColumnWidth()
     })
     resizeObserver.observe(tableWrapperRef.value)
   } else {
     // 降级方案：不支持 ResizeObserver 时使用 window resize
     resizeHandler = () => {
-      checkScrollable()
+      updateScrollState()
       checkActionsColumnWidth()
+      updateSelectColumnWidth()
     }
     window.addEventListener('resize', resizeHandler)
   }
@@ -669,8 +720,9 @@ watch(
   [() => props.data.length, columnsSignature],
   async () => {
     await nextTick()
-    checkScrollable()
+    updateScrollState()
     checkActionsColumnWidth()
+    updateSelectColumnWidth()
   },
   { flush: 'post' }
 )
@@ -678,7 +730,7 @@ watch(
 // 单独监听展开状态变化，只更新滚动状态
 watch(actionsExpanded, async () => {
   await nextTick()
-  checkScrollable()
+  updateScrollState()
 })
 
 const handleSort = (key: string) => {
@@ -869,7 +921,7 @@ const hasActionsColumn = computed(() => {
 })
 
 const hasSelectColumn = computed(() => {
-  return props.columns.length > 0 && props.columns[0].key === 'select'
+  return props.selectable || (props.columns.length > 0 && props.columns[0].key === 'select')
 })
 
 // 生成固定列的 CSS 类
@@ -877,8 +929,13 @@ const getStickyColumnClass = (column: Column, index: number) => {
   const classes: string[] = []
 
   if (props.stickyFirstColumn) {
-    // 如果第一列是勾选列，固定前两列（勾选+名称）
-    if (hasSelectColumn.value) {
+    // 勾选列来自 selectable prop 时，勾选列本身占 sticky-col-left-first，第一业务列占 sticky-col-left-second
+    if (props.selectable) {
+      if (index === 0) {
+        classes.push('sticky-col sticky-col-left-second')
+      }
+    } else if (hasSelectColumn.value) {
+      // 勾选列以显式 select column 传入时，固定前两列（勾选 + 名称）
       if (index === 0) {
         classes.push('sticky-col sticky-col-left-first')
       } else if (index === 1) {
@@ -973,7 +1030,7 @@ defineExpose({
 <style scoped>
 /* 表格横向滚动 */
 .table-wrapper {
-  --select-col-width: 52px; /* 勾选列宽度：px-6 (24px*2) + checkbox (16px) */
+  --select-col-width: 44px; /* 默认值，挂载后由首列实测宽度同步覆写，杜绝横向滚动重叠或缝隙 */
   position: relative;
   overflow-x: auto;
   overflow-y: auto;
@@ -1027,7 +1084,9 @@ defineExpose({
   --table-row-fill: var(--table-selected-fill);
 }
 
-/* 普通单元格透出行底色，固定列使用同色实底遮挡滚动内容。 */
+/* 所有行和单元格共享同一份表身表面变量；固定列实底绘制以在横向滚动时遮挡下方内容。 */
+.table-body > tr,
+.table-body > tr > td,
 .table-body > tr[data-row-id],
 .table-body > tr[data-row-id] > .sticky-col {
   background-color: var(--table-row-fill, var(--table-body-fill));
@@ -1079,9 +1138,9 @@ defineExpose({
   z-index: 220; /* 高于普通表头单元格和表体固定列 */
 }
 
-/* 阴影只在可滚动时显示 */
+/* 阴影只在对应方向仍有滚动内容滑入下方时显示 */
 /* 单列固定右侧阴影 */
-.is-scrollable .sticky-col-left::after {
+.is-scrolled-left .sticky-col-left::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1094,7 +1153,7 @@ defineExpose({
 }
 
 /* 双列固定：只在第二列显示阴影 */
-.is-scrollable .sticky-col-left-second::after {
+.is-scrolled-left .sticky-col-left-second::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1107,7 +1166,7 @@ defineExpose({
 }
 
 /* 操作列左侧阴影 */
-.is-scrollable .sticky-col-right::before {
+.is-scrolled-right .sticky-col-right::before {
   content: '';
   position: absolute;
   top: 0;
@@ -1120,12 +1179,12 @@ defineExpose({
 }
 
 /* 暗色模式阴影 */
-.dark .is-scrollable .sticky-col-left::after,
-.dark .is-scrollable .sticky-col-left-second::after {
+.dark .is-scrolled-left .sticky-col-left::after,
+.dark .is-scrolled-left .sticky-col-left-second::after {
   background: linear-gradient(to right, rgba(0, 0, 0, 0.2), transparent);
 }
 
-.dark .is-scrollable .sticky-col-right::before {
+.dark .is-scrolled-right .sticky-col-right::before {
   background: linear-gradient(to left, rgba(0, 0, 0, 0.2), transparent);
 }
 </style>

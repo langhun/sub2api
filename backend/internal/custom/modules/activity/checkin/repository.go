@@ -154,7 +154,10 @@ func accountFromEnt(item *dbent.User) contract.Account {
 	if item == nil {
 		return contract.Account{}
 	}
-	return contract.Account{ID: item.ID, Role: item.Role, Status: item.Status, Balance: item.Balance}
+	return contract.Account{
+		ID: item.ID, Role: item.Role, Status: item.Status, Balance: item.Balance,
+		TotalRecharged: item.TotalRecharged,
+	}
 }
 
 // NewEntBalanceWriter adapts the spendable users.balance column to the narrow

@@ -22,6 +22,11 @@ var (
 	ErrInvalidBetAmount    = infraerrors.BadRequest("INVALID_BET_AMOUNT", "bet amount must be greater than 0 and not exceed your balance")
 )
 
+const (
+	unpaidCheckinStreakThreshold  = 7
+	unpaidCheckinRewardMultiplier = 0.5
+)
+
 // Service owns the activity check-in transaction. It deliberately depends only
 // on narrow Activity and platform ports, never on the shared CheckinService or
 // BlindBoxService implementations.
@@ -99,10 +104,10 @@ func (s *Service) Checkin(ctx context.Context, userID int64) (*contract.CheckinR
 		return nil, fmt.Errorf("generate checkin reward: invalid random value")
 	}
 	reward := roundToCents(settings.Checkin.MinimumReward + fraction*(settings.Checkin.MaximumReward-settings.Checkin.MinimumReward))
-	streak := s.calculateStreak(ctx, userID, today)
 
 	var prepared *PreparedBlindbox
 	var record *Record
+	var streak int
 	created := false
 	if err := s.transactions.RunInTransaction(ctx, func(txCtx context.Context) error {
 		if err := s.repository.LockAccount(txCtx, userID); err != nil {
@@ -113,6 +118,14 @@ func (s *Service) Checkin(ctx context.Context, userID int64) (*contract.CheckinR
 		} else if existing != nil {
 			record = existing
 			return nil
+		}
+		lockedAccount, err := s.repository.GetLockedAccount(txCtx, userID)
+		if err != nil {
+			return fmt.Errorf("get locked user: %w", err)
+		}
+		streak = s.calculateStreak(txCtx, userID, today)
+		if shouldReduceCheckinReward(streak, lockedAccount.TotalRecharged) {
+			reward = roundToCents(reward * unpaidCheckinRewardMultiplier)
 		}
 
 		record = &Record{
@@ -318,16 +331,20 @@ func (s *Service) GetStatus(ctx context.Context, userID int64) (*contract.Checki
 	}
 	if record == nil {
 		status.StreakDays = s.calculateStreak(ctx, userID, today)
-		return status, nil
+	} else {
+		status.CanCheckin = false
+		status.StreakDays = record.StreakDays
+		reward := record.RewardAmount
+		status.TodayReward = &reward
+		status.TodayCheckinType = record.CheckinType
+		if record.CheckinType == checkinTypeLuck {
+			multiplier := record.Multiplier
+			status.TodayMultiplier = &multiplier
+		}
 	}
-	status.CanCheckin = false
-	status.StreakDays = record.StreakDays
-	reward := record.RewardAmount
-	status.TodayReward = &reward
-	status.TodayCheckinType = record.CheckinType
-	if record.CheckinType == checkinTypeLuck {
-		multiplier := record.Multiplier
-		status.TodayMultiplier = &multiplier
+	if settings.Checkin.Enabled && shouldReduceCheckinReward(status.StreakDays, account.TotalRecharged) {
+		status.MinReward = roundToCents(status.MinReward * unpaidCheckinRewardMultiplier)
+		status.MaxReward = roundToCents(status.MaxReward * unpaidCheckinRewardMultiplier)
 	}
 	return status, nil
 }
@@ -459,6 +476,10 @@ func validRandomFraction(value float64) bool {
 
 func roundToCents(value float64) float64 {
 	return math.Round(value*100) / 100
+}
+
+func shouldReduceCheckinReward(streakDays int, totalRecharged float64) bool {
+	return streakDays >= unpaidCheckinStreakThreshold && totalRecharged <= 0
 }
 
 func checkinIdempotencyKey(userID int64, today time.Time) string {

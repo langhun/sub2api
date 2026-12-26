@@ -80,8 +80,8 @@ describe('Apple overlay surface contracts', () => {
   })
 
   it.each([
-    ['light', false, 'html[data-theme="apple"]:not(.dark)', 'rgb(var(--ui-material-rgb) / 55%)'],
-    ['dark', true, 'html[data-theme="apple"].dark', 'rgb(var(--ui-material-rgb) / 58%)'],
+    ['light', false, 'html[data-theme="apple"]:not(.dark)', 'rgb(var(--ui-material-rgb) / 68%)'],
+    ['dark', true, 'html[data-theme="apple"].dark', 'rgb(var(--ui-material-rgb) / 72%)'],
   ])('keeps ordinary surfaces translucent in %s mode', (_mode, dark, selector, expected) => {
     document.documentElement.dataset.theme = 'apple'
     document.documentElement.classList.toggle('dark', dark)
@@ -89,9 +89,9 @@ describe('Apple overlay surface contracts', () => {
   })
 
   it.each([
-    ['light', false, 'rgb(232 241 244 / 96%)'],
-    ['dark', true, 'rgb(26 36 47 / 96%)'],
-  ])('uses the 96%% semantic overlay surface for modal and menu elements in %s mode', (_mode, dark, expected) => {
+    ['light', false, 'rgb(250 252 254 / 94%)'],
+    ['dark', true, 'rgb(26 32 42 / 94%)'],
+  ])('uses the 94%% semantic overlay surface for modal and menu elements in %s mode', (_mode, dark, expected) => {
     document.documentElement.dataset.theme = 'apple'
     document.documentElement.classList.toggle('dark', dark)
     document.body.innerHTML = `

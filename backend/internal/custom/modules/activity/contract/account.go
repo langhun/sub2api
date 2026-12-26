@@ -5,10 +5,11 @@ import "context"
 
 // Account is the minimum user state required by activity operations.
 type Account struct {
-	ID      int64
-	Role    string
-	Status  string
-	Balance float64
+	ID             int64
+	Role           string
+	Status         string
+	Balance        float64
+	TotalRecharged float64
 }
 
 // AccountReader resolves the current account before an activity operation.

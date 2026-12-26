@@ -26,7 +26,9 @@ const LIGHT = {
   success: '#10755d',
   warning: '#9a610f',
   fluid1: '#7aa8a4', // 环境流体色 (已降饱和)
-  surface: { rgb: [255, 255, 255], alpha: 0.55 }, // --ui-surface
+  surface: { rgb: [255, 255, 255], alpha: 0.68 }, // --ui-surface (卡片/表格共享 68% 液态玻璃)
+  tableSticky: { rgb: [255, 255, 255], alpha: 0.30 }, // --ui-table-sticky (滚动固定列柔和磨砂层)
+  tableHeaderTint: { rgb: [29, 29, 31], alpha: 0.035 }, // --ui-table-header (表头轻压暗层)
   disabledOpacity: 0.9,
 }
 
@@ -41,7 +43,9 @@ const DARK = {
   danger: '#ff6b63',
   success: '#63c7ad',
   warning: '#f0b35a',
-  surface: { rgb: [34, 38, 47], alpha: 0.58 }, // --ui-surface
+  surface: { rgb: [34, 38, 47], alpha: 0.72 }, // --ui-surface (卡片/表格共享 72% 暗色玻璃)
+  tableSticky: { rgb: [34, 38, 47], alpha: 0.38 }, // --ui-table-sticky (滚动固定列柔和磨砂层)
+  tableHeaderTint: { rgb: [245, 245, 247], alpha: 0.045 }, // --ui-table-header (暗色表头轻提亮层)
   disabledOpacity: 0.9,
 }
 
@@ -118,6 +122,8 @@ function run() {
   const pageBg = hexToRgb(L.bg)
   const surfaceTypical = overSurface(L.surface, pageBg)
   const surfaceWorst = overSurface(L.surface, fluidDarkened(L.bg, L.fluid1))
+  const tableHeaderWorst = overSurface(L.tableHeaderTint, surfaceWorst)
+  const tableStickyWorst = overSurface(L.tableSticky, surfaceWorst)
 
   /* 浅色模式关键组合 */
   check('正文 text / 页面底色', L.text, pageBg)
@@ -126,6 +132,9 @@ function run() {
   check('次要 muted / 玻璃表面 (常规)', L.muted, surfaceTypical)
   check('次要 muted / 玻璃表面 (流体最坏)', L.muted, surfaceWorst)
   check('表头 muted 12px / 玻璃表面 (常规)', L.muted, surfaceTypical)
+  check('表头 muted 12px / 玻璃表头 (流体最坏)', L.muted, tableHeaderWorst)
+  check('表身正文 text / 玻璃表身 (流体最坏)', L.text, surfaceWorst)
+  check('固定列正文 text / 滚动磨砂层 (最坏)', L.text, tableStickyWorst)
   check('禁用控件 muted@0.9 / 玻璃表面 (最坏)', L.muted, surfaceWorst, AA, L.disabledOpacity)
   check('内容次要 content-muted / 玻璃表面', L.contentMuted, surfaceTypical)
   check('链接 primary-text / 玻璃表面 (常规)', L.primaryText, surfaceTypical)
@@ -140,12 +149,17 @@ function run() {
   const D = DARK
   const darkBg = hexToRgb(D.bg)
   const darkSurface = overSurface(D.surface, darkBg)
+  const darkTableHeader = overSurface(D.tableHeaderTint, darkSurface)
+  const darkTableSticky = overSurface(D.tableSticky, darkSurface)
   const darkStartIndex = rows.length
 
   /* 暗色模式关键组合 */
   check('正文 text / 页面底色', D.text, darkBg)
   check('正文 text / 玻璃表面', D.text, darkSurface)
   check('次要 muted / 玻璃表面', D.muted, darkSurface)
+  check('表头 muted 12px / 玻璃表头 (暗色)', D.muted, darkTableHeader)
+  check('表身正文 text / 玻璃表身 (暗色)', D.text, darkSurface)
+  check('固定列正文 text / 滚动磨砂层 (暗色)', D.text, darkTableSticky)
   check('禁用控件 muted@0.9 / 玻璃表面', D.muted, darkSurface, AA, D.disabledOpacity)
   check('链接 primary-text / 玻璃表面', D.primaryText, darkSurface)
   check('主按钮 on-primary / primary (暗色)', D.onPrimary, hexToRgb(D.primary))

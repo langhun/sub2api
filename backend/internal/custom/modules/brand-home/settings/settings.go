@@ -12,10 +12,26 @@ import (
 const KeyDefaultHomepage = "default_homepage"
 
 const (
-	HomepageDefault = "default"
-	HomepageDino    = "dino"
-	HomepagePixel   = "pixel"
+	HomepageDefault   = "default"
+	HomepageDino      = "dino"
+	HomepagePixel     = "pixel"
+	HomepageEditorial = "editorial"
+	HomepagePortal    = "portal"
+	HomepageGateway   = "gateway"
+	HomepageShowcase  = "showcase"
+	HomepageRandom    = "random"
 )
+
+var supportedHomepages = []string{
+	HomepageDefault,
+	HomepageDino,
+	HomepagePixel,
+	HomepageEditorial,
+	HomepagePortal,
+	HomepageGateway,
+	HomepageShowcase,
+	HomepageRandom,
+}
 
 type Config struct {
 	DefaultHomepage string
@@ -67,10 +83,12 @@ func Values(config Config) (map[string]string, error) {
 }
 
 func Validate(config Config) error {
-	if config.DefaultHomepage != HomepageDefault && config.DefaultHomepage != HomepageDino && config.DefaultHomepage != HomepagePixel {
-		return fmt.Errorf("default_homepage must be %q, %q, or %q", HomepageDefault, HomepageDino, HomepagePixel)
+	for _, allowed := range supportedHomepages {
+		if config.DefaultHomepage == allowed {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("default_homepage must be one of %v", supportedHomepages)
 }
 
 func Public(config Config) map[string]any {
@@ -78,11 +96,11 @@ func Public(config Config) map[string]any {
 }
 
 func normalize(value string) string {
-	if strings.EqualFold(strings.TrimSpace(value), HomepageDino) {
-		return HomepageDino
-	}
-	if strings.EqualFold(strings.TrimSpace(value), HomepagePixel) {
-		return HomepagePixel
+	trimmed := strings.TrimSpace(value)
+	for _, allowed := range supportedHomepages {
+		if strings.EqualFold(trimmed, allowed) {
+			return allowed
+		}
 	}
 	return HomepageDefault
 }
