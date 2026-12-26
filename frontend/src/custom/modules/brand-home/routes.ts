@@ -18,7 +18,42 @@ export const brandHomeRoutes: readonly RouteRecordRaw[] = [
     meta: {
       requiresAuth: false,
       title: 'DaiGua',
-      ownsThemeBackground: true,
+    },
+  },
+  {
+    path: '/Editorial',
+    name: 'EditorialHome',
+    component: () => import('@/custom/modules/brand-home/EditorialHomeView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Home',
+    },
+  },
+  {
+    path: '/Portal',
+    name: 'PortalHome',
+    component: () => import('@/custom/modules/brand-home/PortalHomeView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Home',
+    },
+  },
+  {
+    path: '/Gateway',
+    name: 'GatewayHome',
+    component: () => import('@/custom/modules/brand-home/GatewayHomeView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Home',
+    },
+  },
+  {
+    path: '/Showcase',
+    name: 'ShowcaseHome',
+    component: () => import('@/custom/modules/brand-home/ShowcaseHomeView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Home',
     },
   },
   {

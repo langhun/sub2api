@@ -1,1723 +1,267 @@
-<style>
-  html,
-  body {
-    margin: 0;
-    padding: 0;
-  }
-
-  .pixel-home {
-    --av-ink: #172033;
-    --av-inverse-surface: #172033;
-    --av-ink-soft: #566074;
-    --av-paper: #fffaf4;
-    --av-paper-strong: #ffffff;
-    --av-teal: #2fb9aa;
-    --av-teal-dark: #087c74;
-    --av-teal-soft: #dff8f1;
-    --av-coral: #ff8a5c;
-    --av-coral-dark: #c94f2b;
-    --av-coral-soft: #fff0e8;
-    --av-pink: #ef6f91;
-    --av-yellow: #f7c95c;
-    --av-blue: #5a7ee8;
-    --av-line: #eadfd4;
-    --av-shadow: #26334a;
-    --av-radius: 22px;
-    min-height: 100vh;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 8% 10%, rgba(255, 138, 92, 0.16), transparent 25rem),
-      radial-gradient(circle at 92% 8%, rgba(47, 185, 170, 0.16), transparent 27rem),
-      var(--av-paper);
-    color: var(--av-ink);
-    font-family: "Avenir Next", "Trebuchet MS", "PingFang SC", "Microsoft YaHei", sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  .dark .pixel-home {
-    --av-ink: #f5f4f8;
-    --av-ink-soft: #bac6d8;
-    --av-paper: #141b29;
-    --av-paper-strong: #222c3e;
-    --av-teal-dark: #8be3d1;
-    --av-teal-soft: #1d403e;
-    --av-coral-dark: #ffb494;
-    --av-coral-soft: #492d32;
-    --av-line: #435069;
-  }
-
-  .dark .pixel-home :is(.av-eyebrow, .av-skip-link, .av-terminal-frame, .av-float-card, .av-value-strip, .av-section-soft, .av-model-card) {
-    background: var(--av-paper-strong);
-  }
-
-  .dark .pixel-home .av-title-accent {
-    color: var(--av-coral-dark);
-  }
-
-  .dark .pixel-home .av-proof:nth-child(3) strong {
-    color: #f5a8c4;
-  }
-
-  .dark .pixel-home :is(.av-value:nth-child(3) .av-value-icon, .av-feature-card:nth-child(2) .av-feature-icon) {
-    background: #4b3c24;
-  }
-
-  .dark .pixel-home .av-value:nth-child(4) .av-value-icon {
-    background: #323a5b;
-  }
-
-  .pixel-home,
-  .pixel-home * {
-    box-sizing: border-box;
-  }
-
-  .pixel-home a {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .pixel-home svg {
-    display: block;
-  }
-
-  .av-skip-link {
-    position: fixed;
-    top: 12px;
-    left: 12px;
-    z-index: 100;
-    padding: 10px 14px;
-    border: 2px solid var(--av-ink);
-    background: #fff;
-    transform: translateY(-160%);
-  }
-
-  .av-skip-link:focus {
-    transform: translateY(0);
-  }
-
-  .av-shell {
-    width: min(1180px, calc(100% - 40px));
-    margin: 0 auto;
-  }
-
-  .av-header {
-    position: relative;
-    z-index: 10;
-    padding: 22px 0 10px;
-  }
-
-  .av-nav {
-    display: flex;
-    min-height: 64px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 28px;
-  }
-
-  .av-brand {
-    display: inline-flex;
-    min-height: 48px;
-    align-items: center;
-    gap: 12px;
-    font-size: 21px;
-    font-weight: 900;
-    letter-spacing: 0.08em;
-  }
-
-  .av-brand-mark {
-    display: block;
-    flex-shrink: 0;
-    width: 42px;
-    height: 42px;
-    object-fit: contain;
-    border: 2px solid var(--av-ink);
-    border-radius: 13px;
-    box-shadow: 4px 4px 0 rgba(255, 138, 92, 0.45);
-  }
-
-  .av-nav-links,
-  .av-nav-actions {
-    display: flex;
-    align-items: center;
-  }
-
-  .av-nav-links {
-    gap: 34px;
-    margin-left: auto;
-  }
-
-  .av-nav-link {
-    position: relative;
-    min-height: 44px;
-    padding: 10px 2px;
-    color: var(--av-ink-soft);
-    font-size: 15px;
-    font-weight: 700;
-  }
-
-  .av-nav-link::after {
-    position: absolute;
-    right: 0;
-    bottom: 5px;
-    left: 0;
-    height: 3px;
-    background: var(--av-teal);
-    content: "";
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 180ms ease;
-  }
-
-  .av-nav-link:hover::after,
-  .av-nav-link:focus-visible::after {
-    transform: scaleX(1);
-  }
-
-  .av-nav-actions {
-    gap: 10px;
-  }
-
-  .av-button {
-    display: inline-flex;
-    min-height: 48px;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 11px 19px;
-    border: 2px solid var(--av-ink);
-    border-radius: 14px;
-    font-size: 15px;
-    font-weight: 900;
-    line-height: 1.2;
-    cursor: pointer;
-    touch-action: manipulation;
-    transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
-  }
-
-  .av-button svg {
-    width: 19px;
-    height: 19px;
-    flex: 0 0 auto;
-    stroke-width: 2.25;
-  }
-
-  .av-button-primary {
-    background: var(--av-coral);
-    box-shadow: 5px 5px 0 rgba(23, 32, 51, 0.28);
-    color: #27170f;
-  }
-
-  .av-button-primary:hover {
-    background: #ff9b73;
-    box-shadow: 3px 3px 0 rgba(23, 32, 51, 0.28);
-    transform: translate(2px, 2px);
-  }
-
-  .av-button-secondary {
-    background: var(--av-paper-strong);
-    box-shadow: 5px 5px 0 rgba(47, 185, 170, 0.26);
-    color: var(--av-teal-dark);
-  }
-
-  .av-button-secondary:hover {
-    background: var(--av-teal-soft);
-    box-shadow: 3px 3px 0 rgba(47, 185, 170, 0.26);
-    transform: translate(2px, 2px);
-  }
-
-  .pixel-home a:focus-visible,
-  .pixel-home summary:focus-visible {
-    outline: 4px solid var(--av-yellow);
-    outline-offset: 3px;
-  }
-
-  .av-hero {
-    position: relative;
-    display: grid;
-    min-height: 590px;
-    grid-template-columns: minmax(0, 0.94fr) minmax(420px, 1.06fr);
-    align-items: center;
-    gap: clamp(42px, 6vw, 76px);
-    padding: 48px 0 72px;
-  }
-
-  .av-hero::before,
-  .av-hero::after {
-    position: absolute;
-    z-index: 0;
-    width: 10px;
-    height: 10px;
-    background: var(--av-yellow);
-    box-shadow:
-      14px 0 var(--av-yellow),
-      28px 0 var(--av-coral),
-      0 14px var(--av-teal),
-      28px 14px var(--av-teal),
-      14px 28px var(--av-pink);
-    content: "";
-    opacity: 0.7;
-  }
-
-  .av-hero::before {
-    top: 38px;
-    left: -54px;
-  }
-
-  .av-hero::after {
-    right: -34px;
-    bottom: 74px;
-    transform: rotate(90deg);
-  }
-
-  .av-hero-copy,
-  .av-hero-visual {
-    position: relative;
-    z-index: 1;
-  }
-
-  .av-eyebrow {
-    display: inline-flex;
-    min-height: 40px;
-    align-items: center;
-    gap: 10px;
-    padding: 7px 13px;
-    border: 2px solid #f0d3c2;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.76);
-    color: var(--av-coral-dark);
-    font-size: 13px;
-    font-weight: 900;
-    letter-spacing: 0.04em;
-  }
-
-  .av-status-dot {
-    width: 10px;
-    height: 10px;
-    background: var(--av-teal);
-    box-shadow: 0 0 0 4px rgba(47, 185, 170, 0.16);
-  }
-
-  .av-title {
-    max-width: 610px;
-    margin: 24px 0 19px;
-    color: var(--av-ink);
-    font-size: clamp(36px, 3.8vw, 50px);
-    font-weight: 900;
-    letter-spacing: -0.04em;
-    line-height: 1.18;
-    text-wrap: balance;
-  }
-
-  .av-title-accent {
-    color: #df693f;
-    text-shadow: 2px 2px 0 rgba(239, 111, 145, 0.16);
-  }
-
-  .av-lede {
-    max-width: 610px;
-    margin: 0;
-    color: var(--av-ink-soft);
-    font-size: clamp(16px, 1.35vw, 18px);
-    line-height: 1.75;
-  }
-
-  .av-hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    margin-top: 34px;
-  }
-
-  .av-proof-row {
-    display: grid;
-    max-width: 560px;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0;
-    margin-top: 48px;
-  }
-
-  .av-proof {
-    padding: 0 18px;
-    border-right: 1px solid var(--av-line);
-  }
-
-  .av-proof:first-child {
-    padding-left: 0;
-  }
-
-  .av-proof:last-child {
-    border-right: 0;
-  }
-
-  .av-proof strong {
-    display: block;
-    color: var(--av-teal-dark);
-    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    font-size: 23px;
-    font-weight: 900;
-    letter-spacing: -0.04em;
-    line-height: 1.25;
-  }
-
-  .av-proof:nth-child(2) strong {
-    color: var(--av-coral-dark);
-  }
-
-  .av-proof:nth-child(3) strong {
-    color: #a95072;
-  }
-
-  .av-proof span {
-    display: block;
-    margin-top: 4px;
-    color: var(--av-ink-soft);
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  .av-visual-backdrop {
-    position: absolute;
-    inset: -40px -44px -50px -38px;
-    z-index: -1;
-    border-radius: 45% 55% 46% 54%;
-    background: linear-gradient(145deg, rgba(47, 185, 170, 0.18), rgba(255, 138, 92, 0.17));
-    filter: blur(1px);
-    transform: rotate(-3deg);
-  }
-
-  .av-terminal-frame {
-    position: relative;
-    padding: 17px;
-    border: 3px solid var(--av-ink);
-    border-radius: 28px;
-    background: #fff;
-    box-shadow: 10px 10px 0 rgba(23, 32, 51, 0.14);
-  }
-
-  .av-terminal {
-    min-height: 396px;
-    overflow: hidden;
-    border: 3px solid var(--av-ink);
-    border-radius: 18px;
-    background: #172033;
-    color: #ecfff9;
-    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06);
-  }
-
-  .av-terminal-topbar {
-    display: flex;
-    height: 53px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 17px;
-    border-bottom: 2px solid #33415c;
-    background: #202b41;
-  }
-
-  .av-window-dots {
-    display: flex;
-    gap: 9px;
-  }
-
-  .av-window-dots i {
-    width: 11px;
-    height: 11px;
-    background: var(--av-coral);
-  }
-
-  .av-window-dots i:nth-child(2) {
-    background: var(--av-yellow);
-  }
-
-  .av-window-dots i:nth-child(3) {
-    background: var(--av-teal);
-  }
-
-  .av-terminal-title {
-    color: #aab7cb;
-    font-size: 12px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-
-  .av-terminal-body {
-    padding: 30px 29px;
-    font-size: clamp(12px, 1.25vw, 15px);
-    line-height: 1.85;
-  }
-
-  .av-terminal-line {
-    display: flex;
-    min-width: 0;
-    gap: 11px;
-    margin: 0 0 9px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .av-terminal-line.muted {
-    color: #90a0b8;
-  }
-
-  .av-terminal-line.success {
-    color: #71e1bc;
-  }
-
-  .av-terminal-line.response {
-    margin-top: 23px;
-    padding: 14px 16px;
-    border-left: 4px solid var(--av-teal);
-    background: #202d43;
-    color: #f8f1cf;
-  }
-
-  .av-prompt {
-    flex: 0 0 auto;
-    color: var(--av-coral);
-    font-weight: 900;
-  }
-
-  .av-cursor {
-    display: inline-block;
-    width: 9px;
-    height: 17px;
-    margin-left: 4px;
-    background: var(--av-teal);
-    vertical-align: -3px;
-    animation: av-blink 1.05s steps(2, end) infinite;
-  }
-
-  .av-float-card {
-    position: absolute;
-    z-index: 3;
-    display: flex;
-    min-width: 152px;
-    align-items: center;
-    gap: 11px;
-    padding: 12px 14px;
-    border: 2px solid var(--av-ink);
-    border-radius: 16px;
-    background: #fff;
-    box-shadow: 6px 6px 0 rgba(23, 32, 51, 0.15);
-    animation: av-float 4.8s ease-in-out infinite;
-  }
-
-  .av-float-card-route {
-    top: -20px;
-    left: -28px;
-  }
-
-  .av-float-card-response {
-    right: -33px;
-    bottom: -24px;
-    animation-delay: -2.4s;
-  }
-
-  .av-float-icon {
-    display: grid;
-    width: 42px;
-    height: 42px;
-    flex: 0 0 auto;
-    place-items: center;
-    border-radius: 11px;
-    background: var(--av-teal-soft);
-    color: var(--av-teal-dark);
-  }
-
-  .av-float-card-response .av-float-icon {
-    background: var(--av-coral-soft);
-    color: var(--av-coral-dark);
-  }
-
-  .av-float-icon svg {
-    width: 23px;
-    height: 23px;
-    stroke-width: 2;
-  }
-
-  .av-float-copy strong,
-  .av-float-copy span {
-    display: block;
-  }
-
-  .av-float-copy strong {
-    font-size: 13px;
-    line-height: 1.3;
-  }
-
-  .av-float-copy span {
-    margin-top: 2px;
-    color: var(--av-ink-soft);
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 11px;
-  }
-
-  .av-value-strip {
-    position: relative;
-    z-index: 3;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    overflow: hidden;
-    margin-top: -2px;
-    border: 3px solid var(--av-ink);
-    border-radius: 20px;
-    background: #fff;
-    box-shadow: 8px 8px 0 rgba(47, 185, 170, 0.2);
-  }
-
-  .av-value {
-    display: flex;
-    min-height: 96px;
-    align-items: center;
-    gap: 13px;
-    padding: 20px 22px;
-    border-right: 2px dashed var(--av-line);
-  }
-
-  .av-value:last-child {
-    border-right: 0;
-  }
-
-  .av-value-icon {
-    display: grid;
-    width: 40px;
-    height: 40px;
-    flex: 0 0 auto;
-    place-items: center;
-    border: 2px solid var(--av-ink);
-    background: var(--av-teal-soft);
-  }
-
-  .av-value:nth-child(2) .av-value-icon {
-    background: var(--av-coral-soft);
-  }
-
-  .av-value:nth-child(3) .av-value-icon {
-    background: #fff7d8;
-  }
-
-  .av-value:nth-child(4) .av-value-icon {
-    background: #eceeff;
-  }
-
-  .av-value-icon svg {
-    width: 21px;
-    height: 21px;
-    stroke-width: 2;
-  }
-
-  .av-value strong,
-  .av-value span {
-    display: block;
-  }
-
-  .av-value strong {
-    font-size: 14px;
-  }
-
-  .av-value span {
-    margin-top: 2px;
-    color: var(--av-ink-soft);
-    font-size: 12px;
-  }
-
-  .av-section {
-    padding: 92px 0;
-  }
-
-  .av-section-soft {
-    position: relative;
-    background: #fff;
-  }
-
-  .av-section-soft::before,
-  .av-section-soft::after {
-    position: absolute;
-    right: 0;
-    left: 0;
-    height: 14px;
-    background: linear-gradient(90deg, var(--av-teal) 0 12.5%, transparent 12.5% 25%, var(--av-coral) 25% 37.5%, transparent 37.5% 50%, var(--av-yellow) 50% 62.5%, transparent 62.5% 75%, var(--av-pink) 75% 87.5%, transparent 87.5%);
-    background-size: 112px 14px;
-    content: "";
-    opacity: 0.18;
-  }
-
-  .av-section-soft::before {
-    top: 0;
-  }
-
-  .av-section-soft::after {
-    bottom: 0;
-  }
-
-  .av-section-heading {
-    max-width: 680px;
-    margin: 0 auto 46px;
-    text-align: center;
-  }
-
-  .av-kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 13px;
-    color: var(--av-teal-dark);
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 13px;
-    font-weight: 900;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-
-  .av-kicker::before {
-    width: 9px;
-    height: 9px;
-    background: var(--av-coral);
-    box-shadow: 12px 0 var(--av-teal);
-    content: "";
-  }
-
-  .av-section-title {
-    margin: 0;
-    color: var(--av-ink);
-    font-size: clamp(29px, 3.2vw, 40px);
-    font-weight: 900;
-    letter-spacing: -0.035em;
-    line-height: 1.24;
-    text-wrap: balance;
-  }
-
-  .av-section-desc {
-    max-width: 660px;
-    margin: 17px auto 0;
-    color: var(--av-ink-soft);
-    font-size: 17px;
-  }
-
-  .av-feature-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 24px;
-  }
-
-  .av-feature-card {
-    position: relative;
-    min-height: 310px;
-    padding: 30px 28px 27px;
-    border: 3px solid var(--av-ink);
-    border-radius: var(--av-radius);
-    background: var(--av-paper-strong);
-    box-shadow: 8px 8px 0 rgba(23, 32, 51, 0.12);
-    transition: transform 180ms ease, box-shadow 180ms ease;
-  }
-
-  .av-feature-card:nth-child(2) {
-    box-shadow: 8px 8px 0 rgba(47, 185, 170, 0.25);
-  }
-
-  .av-feature-card:nth-child(3) {
-    box-shadow: 8px 8px 0 rgba(255, 138, 92, 0.25);
-  }
-
-  .av-feature-card:hover {
-    box-shadow: 4px 4px 0 rgba(23, 32, 51, 0.18);
-    transform: translate(4px, 4px);
-  }
-
-  .av-feature-index {
-    position: absolute;
-    top: 23px;
-    right: 23px;
-    color: #bcc1cb;
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 12px;
-    font-weight: 900;
-  }
-
-  .av-feature-icon {
-    display: grid;
-    width: 58px;
-    height: 58px;
-    margin-bottom: 26px;
-    place-items: center;
-    border: 3px solid var(--av-ink);
-    border-radius: 14px;
-    background: var(--av-teal-soft);
-    box-shadow: 4px 4px 0 var(--av-teal);
-  }
-
-  .av-feature-card:nth-child(2) .av-feature-icon {
-    background: #fff7d8;
-    box-shadow: 4px 4px 0 var(--av-yellow);
-  }
-
-  .av-feature-card:nth-child(3) .av-feature-icon {
-    background: var(--av-coral-soft);
-    box-shadow: 4px 4px 0 var(--av-coral);
-  }
-
-  .av-feature-icon svg {
-    width: 29px;
-    height: 29px;
-    stroke-width: 2;
-  }
-
-  .av-feature-card h3 {
-    margin: 0;
-    font-size: 23px;
-    font-weight: 950;
-    letter-spacing: -0.025em;
-  }
-
-  .av-feature-card p {
-    margin: 13px 0 0;
-    color: var(--av-ink-soft);
-    font-size: 15px;
-    line-height: 1.75;
-  }
-
-  .av-models-layout {
-    display: grid;
-    grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.28fr);
-    align-items: center;
-    gap: clamp(50px, 8vw, 105px);
-  }
-
-  .av-models-copy .av-section-title {
-    max-width: 470px;
-  }
-
-  .av-models-copy p {
-    max-width: 500px;
-    margin: 20px 0 0;
-    color: var(--av-ink-soft);
-    font-size: 17px;
-  }
-
-  .av-models-copy .av-button {
-    margin-top: 31px;
-  }
-
-  .av-model-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 18px;
-  }
-
-  .av-model-card {
-    display: flex;
-    min-height: 118px;
-    align-items: center;
-    gap: 16px;
-    padding: 21px;
-    border: 3px solid var(--av-ink);
-    border-radius: 18px;
-    background: #fff;
-    box-shadow: 6px 6px 0 rgba(23, 32, 51, 0.11);
-  }
-
-  .av-model-card:nth-child(2) {
-    transform: translateY(20px);
-  }
-
-  .av-model-card:nth-child(3) {
-    transform: translateY(-4px);
-  }
-
-  .av-model-card:nth-child(4) {
-    transform: translateY(16px);
-  }
-
-  .av-model-card:nth-child(5) {
-    grid-column: 1 / -1;
-    width: calc(50% - 9px);
-    margin: 0 auto;
-    transform: translateY(4px);
-  }
-
-  .av-model-pixel {
-    display: grid;
-    width: 54px;
-    height: 54px;
-    flex: 0 0 auto;
-    place-items: center;
-    border: 3px solid var(--av-ink);
-    background: var(--av-coral-soft);
-    color: var(--av-coral-dark);
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 22px;
-    font-weight: 900;
-    box-shadow: inset 5px 5px 0 rgba(255,255,255,0.55);
-  }
-
-  .av-model-card:nth-child(2) .av-model-pixel {
-    background: var(--av-teal-soft);
-    color: var(--av-teal-dark);
-  }
-
-  .av-model-card:nth-child(3) .av-model-pixel {
-    background: #eceeff;
-    color: #4057ad;
-  }
-
-  .av-model-card:nth-child(4) .av-model-pixel {
-    background: #fff7d8;
-    color: #8d6913;
-  }
-
-  .av-model-card:nth-child(5) .av-model-pixel {
-    background: #f1f2f5;
-    color: #646d7d;
-  }
-
-  .av-model-copy {
-    min-width: 0;
-  }
-
-  .av-model-copy strong,
-  .av-model-copy span {
-    display: block;
-  }
-
-  .av-model-copy strong {
-    font-size: 17px;
-    font-weight: 900;
-  }
-
-  .av-model-copy span {
-    margin-top: 4px;
-    color: var(--av-teal-dark);
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-  }
-
-  .av-steps {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 22px;
-    counter-reset: av-step;
-  }
-
-  .av-step {
-    position: relative;
-    padding: 31px 27px 29px;
-    border: 3px solid var(--av-ink);
-    border-radius: 18px;
-    background: var(--av-paper);
-    counter-increment: av-step;
-  }
-
-  .av-step::before {
-    display: grid;
-    width: 43px;
-    height: 43px;
-    margin-bottom: 25px;
-    place-items: center;
-    border: 2px solid var(--av-ink);
-    background: var(--av-coral);
-    box-shadow: 4px 4px 0 rgba(23,32,51,0.2);
-    content: "0" counter(av-step);
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .av-step:not(:last-child)::after {
-    position: absolute;
-    top: 50px;
-    right: -24px;
-    z-index: 2;
-    width: 23px;
-    height: 4px;
-    background: var(--av-ink);
-    box-shadow: 9px -7px 0 -1px var(--av-ink), 9px 7px 0 -1px var(--av-ink);
-    content: "";
-  }
-
-  .av-step h3 {
-    margin: 0;
-    font-size: 21px;
-    font-weight: 950;
-  }
-
-  .av-step p {
-    margin: 11px 0 0;
-    color: var(--av-ink-soft);
-    font-size: 15px;
-  }
-
-  .av-code-panel {
-    display: grid;
-    grid-template-columns: 0.85fr 1.15fr;
-    gap: 48px;
-    margin-top: 70px;
-    padding: 42px;
-    border: 3px solid var(--av-ink);
-    border-radius: 24px;
-    background: var(--av-teal-soft);
-    box-shadow: 9px 9px 0 rgba(23,32,51,0.13);
-  }
-
-  .av-code-copy {
-    align-self: center;
-  }
-
-  .av-code-copy strong {
-    display: block;
-    font-size: 27px;
-    font-weight: 950;
-    line-height: 1.25;
-  }
-
-  .av-code-copy p {
-    margin: 14px 0 0;
-    color: var(--av-ink-soft);
-  }
-
-  .av-code {
-    min-width: 0;
-    overflow-x: auto;
-    padding: 22px;
-    border: 3px solid var(--av-ink);
-    border-radius: 15px;
-    background: var(--av-inverse-surface);
-    color: #eefef8;
-    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    font-size: 13px;
-    line-height: 1.8;
-    white-space: pre;
-  }
-
-  .av-code .key {
-    color: #78e2bd;
-  }
-
-  .av-code .value {
-    color: #ffb491;
-  }
-
-  .av-code .muted {
-    color: #8c9bb1;
-  }
-
-  .av-cta-wrap {
-    padding: 84px 0;
-  }
-
-  .av-cta {
-    position: relative;
-    overflow: hidden;
-    padding: 58px 36px;
-    border: 3px solid var(--av-ink);
-    border-radius: 30px;
-    background: var(--av-coral);
-    box-shadow: 11px 11px 0 rgba(23,32,51,0.18);
-    text-align: center;
-  }
-
-  .av-cta::before,
-  .av-cta::after {
-    position: absolute;
-    width: 88px;
-    height: 88px;
-    background:
-      linear-gradient(90deg, var(--av-ink) 25%, transparent 25% 75%, var(--av-ink) 75%) 0 0 / 32px 32px,
-      linear-gradient(var(--av-ink) 25%, transparent 25% 75%, var(--av-ink) 75%) 0 0 / 32px 32px;
-    content: "";
-    opacity: 0.12;
-  }
-
-  .av-cta::before {
-    top: 20px;
-    left: 28px;
-  }
-
-  .av-cta::after {
-    right: 28px;
-    bottom: 20px;
-  }
-
-  .av-cta h2 {
-    position: relative;
-    z-index: 1;
-    max-width: 620px;
-    margin: 0 auto;
-    color: #21150f;
-    font-size: clamp(29px, 3.4vw, 40px);
-    font-weight: 900;
-    letter-spacing: -0.035em;
-    line-height: 1.22;
-    text-wrap: balance;
-  }
-
-  .av-cta p {
-    position: relative;
-    z-index: 1;
-    max-width: 620px;
-    margin: 18px auto 0;
-    color: #533022;
-    font-size: 17px;
-  }
-
-  .av-cta .av-button {
-    position: relative;
-    z-index: 1;
-    margin-top: 30px;
-    background: var(--av-inverse-surface);
-    box-shadow: 6px 6px 0 rgba(255,255,255,0.5);
-    color: #fff;
-  }
-
-  .av-cta .av-button:hover {
-    box-shadow: 3px 3px 0 rgba(255,255,255,0.5);
-    transform: translate(3px, 3px);
-  }
-
-  .av-footer {
-    padding: 0 0 36px;
-  }
-
-  .av-footer-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding-top: 30px;
-    border-top: 2px solid var(--av-line);
-    color: var(--av-ink-soft);
-    font-size: 13px;
-  }
-
-  .av-footer-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 22px;
-  }
-
-  .av-footer a {
-    min-height: 40px;
-    padding: 8px 0;
-    font-weight: 800;
-  }
-
-  .av-footer a:hover {
-    color: var(--av-teal-dark);
-  }
-
-  .av-reveal {
-    animation: av-reveal 560ms cubic-bezier(.2,.8,.2,1) both;
-  }
-
-  .av-hero-visual.av-reveal {
-    animation-delay: 100ms;
-  }
-
-  .av-value-strip.av-reveal {
-    animation-delay: 180ms;
-  }
-
-  @keyframes av-reveal {
-    from { opacity: 0; transform: translateY(18px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @keyframes av-float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-8px); }
-  }
-
-  @keyframes av-blink {
-    0%, 46% { opacity: 1; }
-    47%, 100% { opacity: 0; }
-  }
-
-  @media (max-width: 1020px) {
-    .av-nav-links {
-      gap: 20px;
-    }
-
-    .av-hero {
-      grid-template-columns: 1fr;
-      gap: 62px;
-      padding-top: 46px;
-    }
-
-    .av-hero-copy {
-      max-width: 760px;
-    }
-
-    .av-hero-visual {
-      width: min(700px, 92%);
-      margin: 0 auto;
-    }
-
-    .av-value-strip {
-      grid-template-columns: repeat(2, 1fr);
-    }
-
-    .av-value:nth-child(2) {
-      border-right: 0;
-    }
-
-    .av-value:nth-child(-n+2) {
-      border-bottom: 2px dashed var(--av-line);
-    }
-
-    .av-feature-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .av-feature-card {
-      min-height: 0;
-    }
-
-    .av-models-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .av-models-copy {
-      text-align: center;
-    }
-
-    .av-models-copy .av-section-title,
-    .av-models-copy p {
-      margin-right: auto;
-      margin-left: auto;
-    }
-
-    .av-code-panel {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  @media (max-width: 760px) {
-    .av-shell {
-      width: min(100% - 28px, 1180px);
-    }
-
-    .av-header {
-      padding-top: 14px;
-    }
-
-    .av-nav {
-      min-height: 58px;
-      gap: 12px;
-    }
-
-    .av-brand {
-      font-size: 17px;
-    }
-
-    .av-brand-mark {
-      width: 38px;
-      height: 38px;
-    }
-
-    .av-nav-links {
-      display: none;
-    }
-
-    .av-nav-actions .av-button {
-      min-height: 44px;
-      padding: 10px 13px;
-      font-size: 13px;
-    }
-
-    .av-nav-actions .av-button svg {
-      display: none;
-    }
-
-    .av-hero {
-      min-height: auto;
-      gap: 58px;
-      padding: 46px 0 66px;
-    }
-
-    .av-title {
-      font-size: clamp(32px, 9.6vw, 39px);
-      line-height: 1.22;
-    }
-
-    .av-lede {
-      font-size: 17px;
-    }
-
-    .av-hero-actions {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-
-    .av-button {
-      width: 100%;
-      min-height: 52px;
-    }
-
-    .av-proof-row {
-      grid-template-columns: 1fr;
-      gap: 17px;
-      margin-top: 38px;
-    }
-
-    .av-proof {
-      padding: 0 0 16px;
-      border-right: 0;
-      border-bottom: 1px solid var(--av-line);
-    }
-
-    .av-proof:last-child {
-      padding-bottom: 0;
-      border-bottom: 0;
-    }
-
-    .av-terminal-frame {
-      padding: 10px;
-      border-radius: 20px;
-      box-shadow: 7px 7px 0 rgba(23,32,51,0.14);
-    }
-
-    .av-terminal {
-      min-height: 330px;
-      border-radius: 13px;
-    }
-
-    .av-terminal-body {
-      padding: 24px 17px;
-      font-size: 11px;
-    }
-
-    .av-float-card {
-      min-width: 136px;
-      padding: 9px 10px;
-    }
-
-    .av-float-card-route {
-      top: -29px;
-      left: -4px;
-    }
-
-    .av-float-card-response {
-      right: -4px;
-      bottom: -28px;
-    }
-
-    .av-float-icon {
-      width: 34px;
-      height: 34px;
-    }
-
-    .av-value-strip {
-      grid-template-columns: 1fr;
-    }
-
-    .av-value,
-    .av-value:nth-child(2) {
-      min-height: 84px;
-      border-right: 0;
-      border-bottom: 2px dashed var(--av-line);
-    }
-
-    .av-value:last-child {
-      border-bottom: 0;
-    }
-
-    .av-section {
-      padding: 72px 0;
-    }
-
-    .av-section-heading {
-      margin-bottom: 40px;
-    }
-
-    .av-feature-card {
-      padding: 26px 23px;
-    }
-
-    .av-model-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .av-model-card,
-    .av-model-card:nth-child(2),
-    .av-model-card:nth-child(3),
-    .av-model-card:nth-child(4),
-    .av-model-card:nth-child(5) {
-      width: 100%;
-      margin: 0;
-      transform: none;
-    }
-
-    .av-model-card:nth-child(5) {
-      grid-column: auto;
-    }
-
-    .av-steps {
-      grid-template-columns: 1fr;
-    }
-
-    .av-step:not(:last-child)::after {
-      top: auto;
-      right: 50%;
-      bottom: -23px;
-      width: 4px;
-      height: 22px;
-      box-shadow: -7px 9px 0 -1px var(--av-ink), 7px 9px 0 -1px var(--av-ink);
-    }
-
-    .av-code-panel {
-      gap: 28px;
-      margin-top: 48px;
-      padding: 24px;
-    }
-
-    .av-code {
-      font-size: 11px;
-    }
-
-    .av-cta-wrap {
-      padding: 70px 0;
-    }
-
-    .av-cta {
-      padding: 48px 22px;
-      border-radius: 22px;
-    }
-
-    .av-footer-inner {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pixel-home *,
-    .pixel-home *::before,
-    .pixel-home *::after {
-      scroll-behavior: auto !important;
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-
-    .av-cursor {
-      opacity: 1;
-    }
-  }
-
-  @media (forced-colors: active) {
-    .av-button,
-    .av-brand-mark,
-    .av-terminal-frame,
-    .av-terminal,
-    .av-float-card,
-    .av-value-strip,
-    .av-feature-card,
-    .av-model-card,
-    .av-step,
-    .av-code-panel,
-    .av-cta {
-      box-shadow: none;
-    }
-  }
-</style>
-
 <template>
-<div class="pixel-home">
-  <a class="av-skip-link" href="#av-main">跳至主要内容</a>
+  <div class="pixel-home relative flex min-h-screen flex-col">
+    <a class="av-skip-link" href="#av-main">跳至主要内容</a>
 
-  <header class="av-header">
-    <nav class="av-shell av-nav" aria-label="主导航">
-      <a class="av-brand" href="/" :aria-label="`${siteName} 首页`">
-        <SiteLogo :src="appStore.siteLogo" class="av-brand-mark" alt="" />
-        <span>{{ siteName }}</span>
-      </a>
-
-      <div class="av-nav-links">
-        <a class="av-nav-link" href="#av-features">核心能力</a>
-        <a class="av-nav-link" href="#av-models">支持模型</a>
-        <a class="av-nav-link" href="#av-quickstart">快速接入</a>
-      </div>
-
-      <div class="av-nav-actions">
-        <ThemeSwitcher />
-        <a class="av-button av-button-primary" :href="consolePath">
-          进入控制台
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14M13 6l6 6-6 6"/>
-          </svg>
+    <header class="av-header sticky top-3 z-30 mx-3 sm:mx-5">
+      <nav class="av-nav mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6" aria-label="主导航">
+        <a class="av-brand flex min-w-0 items-center gap-3" href="/" :aria-label="`${siteName} 首页`">
+          <SiteLogo :src="appStore.siteLogo" class="av-brand-mark h-9 w-9 shrink-0 rounded-xl object-contain" alt="" />
+          <span class="truncate text-base font-semibold tracking-tight">{{ siteName }}</span>
+          <span class="hidden rounded-md border border-current/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest opacity-70 sm:inline">Pixel</span>
         </a>
-      </div>
-    </nav>
-  </header>
 
-  <main id="av-main">
-    <section class="av-shell av-hero" aria-labelledby="av-hero-title">
-      <div class="av-hero-copy av-reveal">
-        <div class="av-eyebrow">
-          <span class="av-status-dot" aria-hidden="true"></span>
-          AI API 网关已就绪
+        <div class="hidden items-center gap-1 md:flex">
+          <a class="btn btn-ghost btn-sm" href="#av-features">核心能力</a>
+          <a class="btn btn-ghost btn-sm" href="#av-models">支持模型</a>
+          <a class="btn btn-ghost btn-sm" href="#av-quickstart">快速接入</a>
         </div>
 
-        <h1 class="av-title" id="av-hero-title">
-          一个 API，<span class="av-title-accent">统一调用</span>多种 AI 模型
-        </h1>
-
-        <p class="av-lede">
-          一个 API 密钥，统一调用 Claude、GPT、Gemini 等模型。DaiGua 自动完成上游调度、会话保持与用量统计，让接入更简单，运行更稳定。
-        </p>
-
-        <div class="av-hero-actions">
-          <a class="av-button av-button-primary" :href="consolePath">
-            开始使用
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 12h14M13 6l6 6-6 6"/>
-            </svg>
-          </a>
-          <a class="av-button av-button-secondary" href="#av-quickstart">
-            查看接入方式
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 9l3 3-3 3M13 15h3"/>
-              <rect x="3" y="4" width="18" height="16" rx="2"/>
-            </svg>
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <LocaleSwitcher />
+          <ThemeSwitcher />
+          <a class="btn btn-primary btn-sm rounded-full px-4" :href="consolePath">
+            进入控制台
+            <Icon name="arrowRight" size="xs" :stroke-width="2" />
           </a>
         </div>
+      </nav>
+    </header>
 
-        <div class="av-proof-row" aria-label="平台优势">
-          <div class="av-proof">
-            <strong>1 API</strong>
-            <span>统一接入入口</span>
-          </div>
-          <div class="av-proof">
-            <strong>Multi</strong>
-            <span>多上游智能调度</span>
-          </div>
-          <div class="av-proof">
-            <strong>Usage</strong>
-            <span>按实际用量计费</span>
-          </div>
-        </div>
-      </div>
+    <main id="av-main" class="relative z-10 flex-1 px-4 py-10 sm:px-6 sm:py-14" data-glass-content>
+      <div class="mx-auto max-w-6xl space-y-10">
+        <!-- Hero -->
+        <section class="card av-hero-card overflow-hidden p-6 sm:p-10 lg:p-12" aria-labelledby="av-hero-title">
+          <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
+            <div class="space-y-6">
+              <div class="inline-flex items-center gap-2 rounded-full border border-current/10 bg-white/55 px-3.5 py-1.5 text-xs font-medium dark:bg-white/10">
+                <span class="av-pixel-dot" aria-hidden="true"></span>
+                <span>AI API 网关已就绪 · Pixel Grid Edition</span>
+              </div>
 
-      <div class="av-hero-visual av-reveal" aria-label="DaiGua API 请求示意">
-        <div class="av-visual-backdrop" aria-hidden="true"></div>
+              <h1 id="av-hero-title" class="text-4xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-5xl">
+                一个 API，<span class="av-accent">统一调用</span>多种 AI 模型
+              </h1>
 
-        <div class="av-float-card av-float-card-route" aria-hidden="true">
-          <span class="av-float-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter">
-              <path d="M5 7h8M13 7l-3-3M13 7l-3 3M19 17h-8M11 17l3-3M11 17l3 3"/>
-            </svg>
-          </span>
-          <span class="av-float-copy">
-            <strong>智能路由</strong>
-            <span>UPSTREAM / OK</span>
-          </span>
-        </div>
+              <p class="max-w-xl text-base leading-relaxed text-gray-600 dark:text-dark-300">
+                一个 API 密钥，统一调用 Claude、GPT、Gemini 等模型。{{ siteName }} 自动完成上游调度、会话保持与用量统计，让接入更简单，运行更稳定。
+              </p>
 
-        <div class="av-terminal-frame">
-          <div class="av-terminal">
-            <div class="av-terminal-topbar">
-              <span class="av-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="av-terminal-title">{{ siteName }} Terminal</span>
+              <div class="flex flex-wrap items-center gap-3">
+                <a class="btn btn-primary px-6 py-3" :href="consolePath">
+                  开始使用
+                  <Icon name="arrowRight" size="sm" :stroke-width="2" />
+                </a>
+                <a class="btn btn-secondary px-6 py-3" href="#av-quickstart">
+                  查看接入方式
+                </a>
+              </div>
+
+              <div class="grid grid-cols-3 gap-3 pt-2" aria-label="平台优势">
+                <div class="av-subtile rounded-xl p-3">
+                  <strong class="block font-mono text-base font-bold text-gray-900 dark:text-white">1 API</strong>
+                  <span class="text-xs text-gray-500 dark:text-dark-400">统一接入入口</span>
+                </div>
+                <div class="av-subtile rounded-xl p-3">
+                  <strong class="block font-mono text-base font-bold text-gray-900 dark:text-white">Multi</strong>
+                  <span class="text-xs text-gray-500 dark:text-dark-400">多上游智能调度</span>
+                </div>
+                <div class="av-subtile rounded-xl p-3">
+                  <strong class="block font-mono text-base font-bold text-gray-900 dark:text-white">Usage</strong>
+                  <span class="text-xs text-gray-500 dark:text-dark-400">按实际用量计费</span>
+                </div>
+              </div>
             </div>
-            <div class="av-terminal-body" aria-hidden="true">
-              <p class="av-terminal-line"><span class="av-prompt">$</span><span>curl -X POST /v1/chat/completions</span></p>
-              <p class="av-terminal-line muted"><span class="av-prompt">&gt;</span><span>model: gpt-5</span></p>
-              <p class="av-terminal-line muted"><span class="av-prompt">&gt;</span><span>stream: true</span></p>
-              <p class="av-terminal-line success"><span class="av-prompt">#</span><span>routing to healthy upstream...</span></p>
-              <p class="av-terminal-line response"><span>200 OK&nbsp;&nbsp;{ "content": "Hello!" }</span></p>
-              <p class="av-terminal-line"><span class="av-prompt">$</span><span>ready<span class="av-cursor"></span></span></p>
+
+            <!-- Pixel-Accented Glass Terminal -->
+            <div class="space-y-3" aria-label="DaiGua API 请求示意">
+              <div class="flex flex-wrap justify-between gap-2">
+                <span class="badge badge-primary font-mono text-[11px]">ROUTE · UPSTREAM / OK</span>
+                <span class="badge badge-success font-mono text-[11px]">STATUS · 200 OK</span>
+              </div>
+
+              <div class="av-terminal overflow-hidden rounded-2xl">
+                <div class="av-terminal-topbar flex items-center justify-between px-4 py-3">
+                  <span class="flex items-center gap-2" aria-hidden="true">
+                    <i class="h-2.5 w-2.5 rounded-full bg-rose-400"></i>
+                    <i class="h-2.5 w-2.5 rounded-full bg-amber-400"></i>
+                    <i class="h-2.5 w-2.5 rounded-full bg-emerald-400"></i>
+                  </span>
+                  <span class="font-mono text-xs text-slate-300">{{ siteName }} Terminal</span>
+                  <span class="w-10"></span>
+                </div>
+                <div class="space-y-1.5 px-5 py-5 font-mono text-xs leading-relaxed text-slate-200 sm:text-sm" aria-hidden="true">
+                  <p><span class="text-emerald-400">$</span> curl -X POST /v1/chat/completions</p>
+                  <p class="text-slate-400">&gt; model: gpt-5</p>
+                  <p class="text-slate-400">&gt; stream: true</p>
+                  <p class="text-sky-300"># routing to healthy upstream...</p>
+                  <p><span class="rounded bg-emerald-500/20 px-1.5 py-0.5 text-emerald-300">200 OK</span> <span class="text-amber-300">{ "content": "Hello!" }</span></p>
+                  <p><span class="text-emerald-400">$</span> ready<span class="av-cursor"></span></p>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="av-float-card av-float-card-response" aria-hidden="true">
-          <span class="av-float-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter">
-              <path d="M5 12l4 4L19 6"/>
-            </svg>
-          </span>
-          <span class="av-float-copy">
-            <strong>请求成功</strong>
-            <span>STATUS / 200</span>
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <div class="av-shell av-value-strip av-reveal" aria-label="平台能力摘要">
-      <div class="av-value">
-        <span class="av-value-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 7h16v10H4zM8 4v3M16 4v3M8 17v3M16 17v3"/></svg>
-        </span>
-        <span><strong>一键接入</strong><span>兼容主流接口</span></span>
-      </div>
-      <div class="av-value">
-        <span class="av-value-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 12a8 8 0 1 0 8-8M4 4v6h6"/></svg>
-        </span>
-        <span><strong>会话保持</strong><span>上下文自然延续</span></span>
-      </div>
-      <div class="av-value">
-        <span class="av-value-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>
-        </span>
-        <span><strong>透明用量</strong><span>额度清晰可控</span></span>
-      </div>
-      <div class="av-value">
-        <span class="av-value-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4zM9 12l2 2 4-5"/></svg>
-        </span>
-        <span><strong>稳定调度</strong><span>上游自动切换</span></span>
-      </div>
-    </div>
-
-    <section class="av-section av-section-soft" id="av-features" aria-labelledby="av-feature-title">
-      <div class="av-shell">
-        <div class="av-section-heading">
-          <div class="av-kicker">Core Features</div>
-          <h2 class="av-section-title" id="av-feature-title">统一接口，稳定连接多种 AI 模型</h2>
-          <p class="av-section-desc">从第一次请求到团队用量管理，DaiGua 把分散的模型能力收进一个清晰、可靠的入口。</p>
-        </div>
-
-        <div class="av-feature-grid">
-          <article class="av-feature-card">
-            <span class="av-feature-index">01</span>
-            <span class="av-feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M5 5h5v5H5zM14 14h5v5h-5zM14 5h5v5h-5zM5 14h5v5H5zM10 7h4M7 10v4M17 10v4M10 17h4"/></svg>
-            </span>
-            <h3>统一 API，少写重复代码</h3>
-            <p>获取一个 API 密钥，即可调用所有已接入模型。减少多套 SDK、鉴权和账单带来的维护成本。</p>
-          </article>
-
-          <article class="av-feature-card">
-            <span class="av-feature-index">02</span>
-            <span class="av-feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 12h4l2-5 4 10 2-5h4M4 5v14h16"/></svg>
-            </span>
-            <h3>智能调度，稳定响应</h3>
-            <p>多个上游账号自动切换和负载均衡。健康状态实时参与调度，让单点波动不再打断工作流。</p>
-          </article>
-
-          <article class="av-feature-card">
-            <span class="av-feature-index">03</span>
-            <span class="av-feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 6h16v12H4zM7 10h5M7 14h3M16 10v4"/></svg>
-            </span>
-            <h3>按量计费，用量透明</h3>
-            <p>按实际使用量计费，支持额度控制与团队用量查看。每一次调用都清晰可追踪，更容易管理成本。</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="av-section" id="av-models" aria-labelledby="av-model-title">
-      <div class="av-shell av-models-layout">
-        <div class="av-models-copy">
-          <div class="av-kicker">Model Hub</div>
-          <h2 class="av-section-title" id="av-model-title">已支持的 AI 模型</h2>
-          <p>在同一套调用方式中选择合适的模型，让产品更灵活，也让不同任务各得其所。</p>
-          <a class="av-button av-button-secondary" :href="consolePath">
-            查看可用模型
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          </a>
-        </div>
-
-        <div class="av-model-grid" aria-label="已支持的模型平台">
-          <div class="av-model-card">
-            <span class="av-model-pixel" aria-hidden="true">C</span>
-            <span class="av-model-copy"><strong>Claude</strong><span>SUPPORTED</span></span>
+          <!-- Value Strip -->
+          <div class="mt-8 grid gap-3 border-t border-gray-200/60 pt-6 dark:border-dark-700/60 sm:grid-cols-2 lg:grid-cols-4" aria-label="平台能力摘要">
+            <div class="av-subtile flex items-center gap-3 rounded-xl px-4 py-3">
+              <span class="av-pixel-badge">01</span>
+              <div>
+                <strong class="block text-sm font-semibold text-gray-900 dark:text-white">一键接入</strong>
+                <span class="text-xs text-gray-500 dark:text-dark-400">兼容主流接口</span>
+              </div>
+            </div>
+            <div class="av-subtile flex items-center gap-3 rounded-xl px-4 py-3">
+              <span class="av-pixel-badge">02</span>
+              <div>
+                <strong class="block text-sm font-semibold text-gray-900 dark:text-white">会话保持</strong>
+                <span class="text-xs text-gray-500 dark:text-dark-400">上下文自然延续</span>
+              </div>
+            </div>
+            <div class="av-subtile flex items-center gap-3 rounded-xl px-4 py-3">
+              <span class="av-pixel-badge">03</span>
+              <div>
+                <strong class="block text-sm font-semibold text-gray-900 dark:text-white">透明用量</strong>
+                <span class="text-xs text-gray-500 dark:text-dark-400">额度清晰可控</span>
+              </div>
+            </div>
+            <div class="av-subtile flex items-center gap-3 rounded-xl px-4 py-3">
+              <span class="av-pixel-badge">04</span>
+              <div>
+                <strong class="block text-sm font-semibold text-gray-900 dark:text-white">稳定调度</strong>
+                <span class="text-xs text-gray-500 dark:text-dark-400">上游自动切换</span>
+              </div>
+            </div>
           </div>
-          <div class="av-model-card">
-            <span class="av-model-pixel" aria-hidden="true">G</span>
-            <span class="av-model-copy"><strong>GPT</strong><span>SUPPORTED</span></span>
+        </section>
+
+        <!-- Features -->
+        <section id="av-features" class="space-y-5" aria-labelledby="av-feature-title">
+          <div class="space-y-1">
+            <p class="font-mono text-xs font-semibold uppercase tracking-widest text-primary-600 dark:text-primary-400">Core Features</p>
+            <h2 id="av-feature-title" class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">统一接口，稳定连接多种 AI 模型</h2>
+            <p class="text-sm text-gray-600 dark:text-dark-400">从第一次请求到团队用量管理，{{ siteName }} 把分散的模型能力收进一个清晰、可靠的入口。</p>
           </div>
-          <div class="av-model-card">
-            <span class="av-model-pixel" aria-hidden="true">G</span>
-            <span class="av-model-copy"><strong>Gemini</strong><span>SUPPORTED</span></span>
+
+          <div class="grid gap-5 md:grid-cols-3">
+            <article class="card p-6">
+              <span class="mb-4 inline-flex rounded-lg bg-primary-100 px-2.5 py-1 font-mono text-xs font-bold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">01</span>
+              <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">统一 API，少写重复代码</h3>
+              <p class="text-sm leading-relaxed text-gray-600 dark:text-dark-400">获取一个 API 密钥，即可调用所有已接入模型。减少多套 SDK、鉴权和账单带来的维护成本。</p>
+            </article>
+            <article class="card p-6">
+              <span class="mb-4 inline-flex rounded-lg bg-emerald-100 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">02</span>
+              <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">智能调度，稳定响应</h3>
+              <p class="text-sm leading-relaxed text-gray-600 dark:text-dark-400">多个上游账号自动切换和负载均衡。健康状态实时参与调度，让单点波动不再打断工作流。</p>
+            </article>
+            <article class="card p-6">
+              <span class="mb-4 inline-flex rounded-lg bg-amber-100 px-2.5 py-1 font-mono text-xs font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">03</span>
+              <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">按量计费，用量透明</h3>
+              <p class="text-sm leading-relaxed text-gray-600 dark:text-dark-400">按实际使用量计费，支持额度控制与团队用量查看。每一次调用都清晰可追踪，更容易管理成本。</p>
+            </article>
           </div>
-          <div class="av-model-card">
-            <span class="av-model-pixel" aria-hidden="true">A</span>
-            <span class="av-model-copy"><strong>Antigravity</strong><span>SUPPORTED</span></span>
+        </section>
+
+        <!-- Models -->
+        <section id="av-models" class="card p-6 sm:p-8" aria-labelledby="av-model-title">
+          <div class="grid items-center gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <div class="space-y-3">
+              <p class="font-mono text-xs font-semibold uppercase tracking-widest text-primary-600 dark:text-primary-400">Model Hub</p>
+              <h2 id="av-model-title" class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">已支持的 AI 模型</h2>
+              <p class="text-sm text-gray-600 dark:text-dark-400">在同一套调用方式中选择合适的模型，让产品更灵活，也让不同任务各得其所。</p>
+              <div class="pt-1">
+                <a class="btn btn-secondary btn-sm" :href="consolePath">
+                  查看可用模型
+                  <Icon name="arrowRight" size="xs" />
+                </a>
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="已支持的模型平台">
+              <div v-for="model in supportedModels" :key="model.name" class="av-subtile flex items-center gap-3 rounded-xl px-4 py-3">
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-100 font-mono text-sm font-bold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ model.mark }}</span>
+                <div class="min-w-0">
+                  <strong class="block truncate text-sm font-semibold text-gray-900 dark:text-white">{{ model.name }}</strong>
+                  <span class="font-mono text-[10px] tracking-wider text-gray-500 dark:text-dark-400">{{ model.tag }}</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="av-model-card">
-            <span class="av-model-pixel" aria-hidden="true">+</span>
-            <span class="av-model-copy"><strong>更多模型</strong><span>持续接入</span></span>
+        </section>
+
+        <!-- Quickstart -->
+        <section id="av-quickstart" class="card p-6 sm:p-8" aria-labelledby="av-quickstart-title">
+          <div class="mb-6 space-y-1">
+            <p class="font-mono text-xs font-semibold uppercase tracking-widest text-primary-600 dark:text-primary-400">Quick Start</p>
+            <h2 id="av-quickstart-title" class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">三步完成接入</h2>
+            <p class="text-sm text-gray-600 dark:text-dark-400">把时间花在产品上，而不是重复配置不同模型供应商。</p>
           </div>
+
+          <div class="mb-6 grid gap-4 md:grid-cols-3">
+            <article class="av-subtile rounded-xl p-4">
+              <span class="font-mono text-xs font-bold text-primary-600 dark:text-primary-400">STEP 01</span>
+              <h3 class="mt-1 font-semibold text-gray-900 dark:text-white">创建账号</h3>
+              <p class="mt-1 text-xs leading-relaxed text-gray-600 dark:text-dark-400">登录 {{ siteName }} 控制台，完成基础账户设置。</p>
+            </article>
+            <article class="av-subtile rounded-xl p-4">
+              <span class="font-mono text-xs font-bold text-primary-600 dark:text-primary-400">STEP 02</span>
+              <h3 class="mt-1 font-semibold text-gray-900 dark:text-white">获取密钥</h3>
+              <p class="mt-1 text-xs leading-relaxed text-gray-600 dark:text-dark-400">创建 API 密钥，并为不同项目设置独立额度。</p>
+            </article>
+            <article class="av-subtile rounded-xl p-4">
+              <span class="font-mono text-xs font-bold text-primary-600 dark:text-primary-400">STEP 03</span>
+              <h3 class="mt-1 font-semibold text-gray-900 dark:text-white">发送请求</h3>
+              <p class="mt-1 text-xs leading-relaxed text-gray-600 dark:text-dark-400">替换请求地址与密钥，即可开始调用模型。</p>
+            </article>
+          </div>
+
+          <div class="grid items-center gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+            <div class="space-y-2">
+              <strong class="block text-base font-semibold text-gray-900 dark:text-white">熟悉的请求方式，更少的接入负担</strong>
+              <p class="text-sm text-gray-600 dark:text-dark-400">保留已有开发习惯，用统一入口连接所需模型。</p>
+            </div>
+            <div class="av-code overflow-x-auto rounded-2xl p-4 font-mono text-xs leading-6 text-slate-200" role="img" aria-label="DaiGua API curl 请求示例"><pre class="m-0 bg-transparent p-0 shadow-none">curl {{ apiOrigin }}/v1/chat/completions \
+  -H "Authorization: Bearer $DAIGUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-5",
+    "messages": [...]
+  }'</pre></div>
+          </div>
+        </section>
+
+        <!-- Bottom CTA -->
+        <section class="card p-8 text-center sm:p-10" aria-labelledby="av-cta-title">
+          <h2 id="av-cta-title" class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">从一个 API 开始调用多种模型</h2>
+          <p class="mx-auto mt-2 max-w-xl text-sm text-gray-600 dark:text-dark-400">从一个 API 密钥开始，把多个模型带进你的下一次构建。</p>
+          <div class="mt-6 flex flex-wrap justify-center gap-3">
+            <a class="btn btn-primary px-7 py-3" :href="consolePath">
+              进入 {{ siteName }} 控制台
+              <Icon name="arrowRight" size="sm" :stroke-width="2" />
+            </a>
+            <a class="btn btn-secondary px-6 py-3" href="/docs" target="_blank" rel="noopener noreferrer">
+              开发文档
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="av-footer relative z-10 border-t border-gray-200/50 px-6 py-8 dark:border-dark-800/50">
+      <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 text-sm text-gray-500 dark:text-dark-400 sm:flex-row">
+        <div>
+          <strong class="text-gray-900 dark:text-white">{{ siteName }}</strong>
+          <span class="ml-2">多模型 AI API 服务</span>
         </div>
-      </div>
-    </section>
-
-    <section class="av-section av-section-soft" id="av-quickstart" aria-labelledby="av-quickstart-title">
-      <div class="av-shell">
-        <div class="av-section-heading">
-          <div class="av-kicker">Quick Start</div>
-          <h2 class="av-section-title" id="av-quickstart-title">三步完成接入</h2>
-          <p class="av-section-desc">把时间花在产品上，而不是重复配置不同模型供应商。</p>
+        <div class="flex flex-wrap items-center gap-4">
+          <a href="#av-features" class="hover:text-gray-900 dark:hover:text-white">核心能力</a>
+          <a href="#av-models" class="hover:text-gray-900 dark:hover:text-white">支持模型</a>
+          <a href="#av-quickstart" class="hover:text-gray-900 dark:hover:text-white">快速接入</a>
+          <a href="/docs" target="_blank" rel="noopener noreferrer" class="hover:text-gray-900 dark:hover:text-white">开发文档</a>
         </div>
-
-        <div class="av-steps">
-          <article class="av-step">
-            <h3>创建账号</h3>
-            <p>登录 DaiGua 控制台，完成基础账户设置。</p>
-          </article>
-          <article class="av-step">
-            <h3>获取密钥</h3>
-            <p>创建 API 密钥，并为不同项目设置独立额度。</p>
-          </article>
-          <article class="av-step">
-            <h3>发送请求</h3>
-            <p>替换请求地址与密钥，即可开始调用模型。</p>
-          </article>
-        </div>
-
-        <div class="av-code-panel">
-          <div class="av-code-copy">
-            <strong>熟悉的请求方式，更少的接入负担</strong>
-            <p>保留已有开发习惯，用统一入口连接所需模型。</p>
-          </div>
-          <div class="av-code" role="img" aria-label="DaiGua API curl 请求示例"><span class="muted">curl</span> {{ apiOrigin }}/v1/chat/completions \
-  -H <span class="value">"Authorization: Bearer $DAIGUA_API_KEY"</span> \
-  -H <span class="value">"Content-Type: application/json"</span> \
-  -d <span class="value">'{</span>
-    <span class="key">"model"</span>: <span class="value">"gpt-5"</span>,
-    <span class="key">"messages"</span>: [<span class="value">...</span>]
-  <span class="value">}'</span></div>
-        </div>
+        <div>&copy; {{ currentYear }} {{ siteName }}</div>
       </div>
-    </section>
-
-    <section class="av-shell av-cta-wrap" aria-labelledby="av-cta-title">
-      <div class="av-cta">
-        <h2 id="av-cta-title">从一个 API 开始调用多种模型</h2>
-        <p>从一个 API 密钥开始，把多个模型带进你的下一次构建。</p>
-        <a class="av-button" :href="consolePath">
-          进入 DaiGua 控制台
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </a>
-      </div>
-    </section>
-  </main>
-
-  <footer class="av-footer">
-    <div class="av-shell av-footer-inner">
-      <div>
-        <strong>{{ siteName }}</strong><br>
-        <span>多模型 AI API 服务</span>
-      </div>
-      <div class="av-footer-links">
-        <a href="#av-features">核心能力</a>
-        <a href="#av-models">支持模型</a>
-        <a href="#av-quickstart">快速接入</a>
-        <a href="/docs" target="_blank" rel="noopener noreferrer">开发文档</a>
-      </div>
-      <div>&copy; {{ currentYear }} {{ siteName }}</div>
-    </div>
-  </footer>
-</div>
-
+    </footer>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -1725,7 +269,9 @@ import { computed } from 'vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
+import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import Icon from '@/components/icons/Icon.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -1736,5 +282,118 @@ const consolePath = computed(() => {
   return authStore.isAdmin ? '/admin/dashboard' : '/dashboard'
 })
 const apiOrigin = computed(() => typeof window === 'undefined' ? 'https://api.daigua.icu' : window.location.origin)
+
+const supportedModels = [
+  { mark: 'C', name: 'Claude', tag: 'SUPPORTED' },
+  { mark: 'G', name: 'GPT', tag: 'SUPPORTED' },
+  { mark: 'G', name: 'Gemini', tag: 'SUPPORTED' },
+  { mark: 'A', name: 'Antigravity', tag: 'SUPPORTED' },
+  { mark: 'D', name: 'DeepSeek', tag: 'SUPPORTED' },
+  { mark: '+', name: '更多模型', tag: '持续接入' },
+]
 </script>
 
+<style scoped>
+.pixel-home {
+  background: transparent;
+}
+
+.av-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--ui-surface-strong, #fff);
+  color: var(--ui-text, #1d1d1f);
+  transform: translateY(-180%);
+}
+
+.av-skip-link:focus {
+  transform: translateY(0);
+}
+
+.av-header {
+  border-radius: 20px;
+  border: 1px solid var(--ui-border-soft, rgb(229 231 235 / 60%));
+  background: var(--ui-nav-surface, rgb(255 255 255 / 72%));
+  box-shadow: var(--ui-shadow, 0 8px 28px rgb(15 23 42 / 7%));
+  backdrop-filter: var(--ui-nav-filter, blur(24px));
+  -webkit-backdrop-filter: var(--ui-nav-filter, blur(24px));
+}
+
+/* 保留克制的像素点阵质感，融于 Apple Liquid Glass 材质之内 */
+.av-hero-card {
+  background-image: radial-gradient(color-mix(in srgb, var(--ui-primary, #0071e3) 14%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.av-accent {
+  color: var(--ui-primary-text, var(--ui-primary, #0071e3));
+}
+
+.av-pixel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ui-primary, #0071e3);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary, #0071e3) 20%, transparent);
+}
+
+.av-pixel-badge {
+  display: inline-flex;
+  height: 32px;
+  width: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-primary, #0071e3) 13%, transparent);
+  color: var(--ui-primary-text, var(--ui-primary, #0071e3));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.av-subtile {
+  background: var(--ui-subglass, rgb(255 255 255 / 56%));
+  border: 1px solid var(--ui-border-soft, rgb(29 29 31 / 7%));
+}
+
+.av-terminal,
+.av-code {
+  background: rgb(16 24 38 / 92%);
+  border: 1px solid rgb(255 255 255 / 12%);
+  box-shadow: 0 18px 40px rgb(15 23 42 / 24%);
+}
+
+.av-terminal-topbar {
+  background: rgb(255 255 255 / 5%);
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+}
+
+.av-code pre {
+  background: transparent !important;
+  color: inherit !important;
+  box-shadow: none !important;
+}
+
+.av-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 4px;
+  vertical-align: middle;
+  background: #34d399;
+  animation: av-blink 1s step-end infinite;
+}
+
+@keyframes av-blink {
+  50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .av-cursor { animation: none; }
+}
+</style>

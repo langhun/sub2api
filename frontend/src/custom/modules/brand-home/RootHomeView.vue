@@ -6,6 +6,7 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores'
+import { normalizeBrandHomepage, resolveHomepageRoute } from './settings'
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -19,15 +20,13 @@ onMounted(async () => {
     }
   }
 
-  const mode = getDefaultHomepage(appStore.cachedPublicSettings)
-  const target = mode === 'dino' ? '/Dino' : mode === 'pixel' ? '/Pixel' : '/home'
+  const rawHomepage =
+    typeof appStore.cachedPublicSettings === 'object' && appStore.cachedPublicSettings !== null
+      ? (appStore.cachedPublicSettings as { default_homepage?: unknown }).default_homepage
+      : undefined
+
+  const mode = normalizeBrandHomepage(rawHomepage)
+  const target = resolveHomepageRoute(mode)
   await router.replace(target)
 })
-
-function getDefaultHomepage(settings: unknown): 'default' | 'dino' | 'pixel' {
-  if (typeof settings !== 'object' || settings === null) return 'default'
-  const homepage = (settings as { default_homepage?: unknown }).default_homepage
-  if (homepage === 'dino' || homepage === 'pixel') return homepage
-  return 'default'
-}
 </script>

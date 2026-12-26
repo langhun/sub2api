@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { brandHomeSettingsPanels } from '../settings'
+import {
+  brandHomeSettingsPanels,
+  BRAND_HOMEPAGE_MODES,
+  RANDOM_HOMEPAGE_TARGETS,
+  resolveHomepageRoute,
+} from '../settings'
 
 describe('brand-home settings', () => {
   const panel = brandHomeSettingsPanels[0]!
@@ -11,10 +16,10 @@ describe('brand-home settings', () => {
     })
   })
 
-  it('round-trips supported homepage values without owning theme keys', () => {
+  it.each(BRAND_HOMEPAGE_MODES)('round-trips supported homepage value %s without owning theme keys', (mode) => {
     expect(panel.settingKeys).not.toContain('theme_style')
-    expect(panel.toPayload({ default_homepage: 'pixel' })).toEqual({
-      default_homepage: 'pixel',
+    expect(panel.toPayload({ default_homepage: mode })).toEqual({
+      default_homepage: mode,
     })
   })
 
@@ -22,5 +27,10 @@ describe('brand-home settings', () => {
     expect(panel.fromSettings({ default_homepage: 'invalid', theme_style: 'invalid' })).toEqual({
       default_homepage: 'default',
     })
+  })
+
+  it('selects across all candidate routes when random mode is configured', () => {
+    expect(resolveHomepageRoute('random', () => 0)).toBe(RANDOM_HOMEPAGE_TARGETS[0])
+    expect(resolveHomepageRoute('random', () => 0.99)).toBe(RANDOM_HOMEPAGE_TARGETS.at(-1))
   })
 })

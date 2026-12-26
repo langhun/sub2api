@@ -87,17 +87,18 @@
     class="landing-page relative flex min-h-screen flex-col overflow-hidden bg-transparent"
   >
     <!-- Header -->
-    <header class="relative z-20 px-6 py-4">
-      <nav class="mx-auto flex max-w-6xl items-center justify-between">
+    <header class="sticky top-3 z-30 mx-3 rounded-[20px] px-4 py-3 sm:mx-5 sm:px-6 landing-nav">
+      <nav class="mx-auto flex max-w-6xl items-center justify-between gap-3">
         <!-- Logo -->
-        <div class="flex items-center">
-          <div class="h-10 w-10 overflow-hidden rounded-xl shadow-md">
+        <div class="flex min-w-0 items-center gap-3">
+          <div class="h-9 w-9 shrink-0 overflow-hidden rounded-xl shadow-sm">
             <SiteLogo :src="siteLogo" class="h-full w-full object-contain" />
           </div>
+          <span class="truncate text-base font-semibold tracking-tight text-gray-900 dark:text-white">{{ siteName }}</span>
         </div>
 
         <!-- Nav Actions -->
-        <div class="flex items-center gap-3">
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <!-- Language Switcher -->
           <LocaleSwitcher />
 
@@ -107,20 +108,21 @@
             :href="docUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            class="btn btn-ghost btn-sm px-2.5"
             :title="t('home.viewDocs')"
           >
-            <Icon name="book" size="md" />
+            <Icon name="book" size="sm" />
+            <span class="hidden sm:inline">{{ t('home.docs') }}</span>
           </a>
 
           <!-- Model Plaza Link -->
           <router-link
             v-if="showModelPlazaEntry"
             to="/model-plaza"
-            class="inline-flex items-center gap-1.5 rounded-lg p-2 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            class="btn btn-ghost btn-sm px-2.5"
             :title="t('nav.modelPlaza')"
           >
-            <Icon name="grid" size="md" />
+            <Icon name="grid" size="sm" />
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
 
@@ -130,32 +132,19 @@
           <router-link
             v-if="isAuthenticated"
             :to="dashboardPath"
-            class="inline-flex items-center gap-1.5 rounded-full bg-gray-900 py-1 pl-1 pr-2.5 transition-colors hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-700"
+            class="btn btn-primary btn-sm rounded-full pl-1.5 pr-3.5"
           >
             <span
-              class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-primary-400 to-primary-600 text-[10px] font-semibold text-white"
+              class="flex h-5 w-5 items-center justify-center rounded-full bg-white/25 text-[10px] font-semibold"
             >
               {{ userInitial }}
             </span>
-            <span class="text-xs font-medium text-white">{{ t('home.dashboard') }}</span>
-            <svg
-              class="h-3 w-3 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"
-              />
-            </svg>
+            <span>{{ t('home.dashboard') }}</span>
           </router-link>
           <router-link
             v-else
             to="/login"
-            class="inline-flex items-center rounded-full bg-gray-900 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-700"
+            class="btn btn-primary btn-sm rounded-full px-4"
           >
             {{ t('home.login') }}
           </router-link>
@@ -164,108 +153,114 @@
     </header>
 
     <!-- Main Content -->
-    <main class="relative z-10 flex-1 px-6 py-16">
-      <div class="mx-auto max-w-6xl">
-        <!-- Hero Section - Left/Right Layout -->
-        <div class="c3api-hero mb-12 flex flex-col items-center justify-center gap-8 text-center">
-          <!-- Left: Text Content -->
-          <div class="flex-1 text-center lg:text-left">
-            <h1
-              class="mb-4 text-4xl font-bold text-gray-900 dark:text-white md:text-5xl lg:text-6xl"
-            >
-              {{ siteName }}
-            </h1>
-            <p class="mb-8 text-lg text-gray-600 dark:text-dark-300 md:text-xl">
-              {{ siteSubtitle }}
-            </p>
-
-            <!-- CTA Button -->
-            <div>
-              <router-link
-                :to="isAuthenticated ? dashboardPath : '/login'"
-                class="btn btn-primary px-8 py-3 text-base shadow-lg shadow-primary-500/30"
+    <main class="relative z-10 flex-1 px-4 py-12 sm:px-6 sm:py-16" data-glass-content>
+      <div class="mx-auto max-w-6xl space-y-12">
+        <!-- Hero Section -->
+        <section class="card p-6 sm:p-10 lg:p-12">
+          <div class="c3api-hero grid items-center gap-10 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+            <!-- Left: Text Content -->
+            <div class="text-center lg:text-left">
+              <div class="mb-5 inline-flex items-center gap-2 rounded-full border border-gray-200/70 bg-white/60 px-3.5 py-1.5 text-xs font-medium text-gray-700 dark:border-dark-700 dark:bg-dark-800/70 dark:text-gray-200">
+                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                <span>{{ t('home.tags.subscriptionToApi') }}</span>
+              </div>
+              <h1
+                class="mb-4 text-4xl font-bold tracking-tight text-gray-900 dark:text-white md:text-5xl lg:text-6xl"
               >
-                {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
-                <Icon name="arrowRight" size="md" class="ml-2" :stroke-width="2" />
-              </router-link>
-            </div>
-          </div>
+                {{ siteName }}
+              </h1>
+              <p class="mb-8 max-w-xl text-base leading-relaxed text-gray-600 dark:text-dark-300 md:text-lg lg:mx-0 mx-auto">
+                {{ siteSubtitle }}
+              </p>
 
-          <!-- Right: Terminal Animation -->
-          <div class="c3api-hero-terminal flex flex-1 justify-center">
-            <div class="terminal-container">
-              <div class="terminal-window">
-                <!-- Window header -->
-                <div class="terminal-header">
-                  <div class="terminal-buttons">
-                    <span class="btn-close"></span>
-                    <span class="btn-minimize"></span>
-                    <span class="btn-maximize"></span>
+              <!-- CTA Buttons -->
+              <div class="flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+                <router-link
+                  :to="isAuthenticated ? dashboardPath : '/login'"
+                  class="btn btn-primary px-7 py-3 text-sm font-semibold sm:text-base"
+                >
+                  {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
+                  <Icon name="arrowRight" size="md" :stroke-width="2" />
+                </router-link>
+                <a
+                  v-if="docUrl"
+                  :href="docUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-secondary px-6 py-3 text-sm font-semibold sm:text-base"
+                >
+                  <Icon name="book" size="sm" />
+                  {{ t('home.viewDocs') }}
+                </a>
+                <router-link
+                  v-if="showModelPlazaEntry"
+                  to="/model-plaza"
+                  class="btn btn-secondary px-6 py-3 text-sm font-semibold sm:text-base"
+                >
+                  <Icon name="grid" size="sm" />
+                  {{ t('nav.modelPlaza') }}
+                </router-link>
+              </div>
+            </div>
+
+            <!-- Right: Terminal Window -->
+            <div class="c3api-hero-terminal flex justify-center lg:justify-end">
+              <div class="terminal-container">
+                <div class="terminal-window">
+                  <div class="terminal-header">
+                    <div class="terminal-buttons">
+                      <span class="btn-close"></span>
+                      <span class="btn-minimize"></span>
+                      <span class="btn-maximize"></span>
+                    </div>
+                    <span class="terminal-title">gateway · /v1/messages</span>
                   </div>
-                  <span class="terminal-title">terminal</span>
-                </div>
-                <!-- Terminal content -->
-                <div class="terminal-body">
-                  <div class="code-line line-1">
-                    <span class="code-prompt">$</span>
-                    <span class="code-cmd">curl</span>
-                    <span class="code-flag">-X POST</span>
-                    <span class="code-url">/v1/messages</span>
-                  </div>
-                  <div class="code-line line-2">
-                    <span class="code-comment"># Routing to upstream...</span>
-                  </div>
-                  <div class="code-line line-3">
-                    <span class="code-success">200 OK</span>
-                    <span class="code-response">{ "content": "Hello!" }</span>
-                  </div>
-                  <div class="code-line line-4">
-                    <span class="code-prompt">$</span>
-                    <span class="cursor"></span>
+                  <div class="terminal-body">
+                    <div class="code-line line-1">
+                      <span class="code-prompt">$</span>
+                      <span class="code-cmd">curl</span>
+                      <span class="code-flag">-X POST</span>
+                      <span class="code-url">/v1/messages</span>
+                    </div>
+                    <div class="code-line line-2">
+                      <span class="code-comment"># Routing to healthy upstream...</span>
+                    </div>
+                    <div class="code-line line-3">
+                      <span class="code-success">200 OK</span>
+                      <span class="code-response">{ "content": "Hello!" }</span>
+                    </div>
+                    <div class="code-line line-4">
+                      <span class="code-prompt">$</span>
+                      <span class="cursor"></span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Feature Tags - Centered -->
-        <div class="mb-12 flex flex-wrap items-center justify-center gap-4 md:gap-6">
-          <div
-            class="inline-flex items-center gap-2.5 rounded-full border border-gray-200/50 bg-white/80 px-5 py-2.5 shadow-sm backdrop-blur-sm dark:border-dark-700/50 dark:bg-dark-800/80"
-          >
-            <Icon name="swap" size="sm" class="text-primary-500" />
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{
-              t('home.tags.subscriptionToApi')
-            }}</span>
+          <!-- Capability Pills -->
+          <div class="mt-8 flex flex-wrap items-center justify-center gap-3 border-t border-gray-200/60 pt-6 dark:border-dark-700/60 lg:justify-start">
+            <span class="badge badge-primary px-3.5 py-1.5 text-xs">
+              <Icon name="swap" size="xs" />
+              {{ t('home.tags.subscriptionToApi') }}
+            </span>
+            <span class="badge badge-success px-3.5 py-1.5 text-xs">
+              <Icon name="shield" size="xs" />
+              {{ t('home.tags.stickySession') }}
+            </span>
+            <span class="badge badge-gray px-3.5 py-1.5 text-xs">
+              <Icon name="chart" size="xs" />
+              {{ t('home.tags.realtimeBilling') }}
+            </span>
           </div>
-          <div
-            class="inline-flex items-center gap-2.5 rounded-full border border-gray-200/50 bg-white/80 px-5 py-2.5 shadow-sm backdrop-blur-sm dark:border-dark-700/50 dark:bg-dark-800/80"
-          >
-            <Icon name="shield" size="sm" class="text-primary-500" />
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{
-              t('home.tags.stickySession')
-            }}</span>
-          </div>
-          <div
-            class="inline-flex items-center gap-2.5 rounded-full border border-gray-200/50 bg-white/80 px-5 py-2.5 shadow-sm backdrop-blur-sm dark:border-dark-700/50 dark:bg-dark-800/80"
-          >
-            <Icon name="chart" size="sm" class="text-primary-500" />
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{
-              t('home.tags.realtimeBilling')
-            }}</span>
-          </div>
-        </div>
+        </section>
 
         <!-- Features Grid -->
-        <div class="mb-12 grid gap-6 md:grid-cols-3">
+        <section class="grid gap-5 md:grid-cols-3">
           <!-- Feature 1: Unified Gateway -->
-          <div
-            class="group card p-5 transition-all duration-300 hover:-translate-y-0.5"
-          >
-            <div
-              class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
-            >
+          <div class="group card p-6 transition-all duration-300 hover:-translate-y-0.5">
+            <div class="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
               <Icon name="server" size="lg" />
             </div>
             <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
@@ -277,24 +272,10 @@
           </div>
 
           <!-- Feature 2: Account Pool -->
-          <div
-            class="group card p-5 transition-all duration-300 hover:-translate-y-0.5"
-          >
-            <div
-              class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
-            >
-              <svg
-                class="h-6 w-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"
-                />
+          <div class="group card p-6 transition-all duration-300 hover:-translate-y-0.5">
+            <div class="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
+              <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
               </svg>
             </div>
             <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
@@ -306,24 +287,10 @@
           </div>
 
           <!-- Feature 3: Billing & Quota -->
-          <div
-            class="group card p-5 transition-all duration-300 hover:-translate-y-0.5"
-          >
-            <div
-              class="mb-4 flex h-10 w-10 items-center justify-center rounded-[10px] bg-primary-100 text-primary-600 transition-transform group-hover:scale-105 dark:bg-primary-900/30 dark:text-primary-400"
-            >
-              <svg
-                class="h-6 w-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"
-                />
+          <div class="group card p-6 transition-all duration-300 hover:-translate-y-0.5">
+            <div class="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
+              <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
               </svg>
             </div>
             <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
@@ -333,102 +300,64 @@
               {{ t('home.features.balanceQuotaDesc') }}
             </p>
           </div>
-        </div>
+        </section>
 
         <!-- Supported Providers -->
-        <div class="mb-8 text-center">
-          <h2 class="mb-3 text-2xl font-bold text-gray-900 dark:text-white">
-            {{ t('home.providers.title') }}
-          </h2>
-          <p class="text-sm text-gray-600 dark:text-dark-400">
-            {{ t('home.providers.description') }}
-          </p>
-        </div>
+        <section class="card p-6 sm:p-8">
+          <div class="mb-6 text-center">
+            <h2 class="mb-2 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+              {{ t('home.providers.title') }}
+            </h2>
+            <p class="text-sm text-gray-600 dark:text-dark-400">
+              {{ t('home.providers.description') }}
+            </p>
+          </div>
 
-        <div class="mb-16 flex flex-wrap items-center justify-center gap-4">
-          <!-- Claude - Supported -->
-          <div
-            class="flex items-center gap-2 rounded-xl border border-primary-200 bg-white/60 px-5 py-3 ring-1 ring-primary-500/20 backdrop-blur-sm dark:border-primary-800 dark:bg-dark-800/60"
-          >
-            <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-orange-400 to-orange-500"
-            >
-              <span class="text-xs font-bold text-white">C</span>
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div class="provider-tile flex items-center justify-between gap-2 rounded-xl px-4 py-3">
+              <div class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-xs font-bold text-amber-700 dark:text-amber-300">C</span>
+                <span class="text-sm font-medium text-gray-900 dark:text-white">{{ t('home.providers.claude') }}</span>
+              </div>
+              <span class="badge badge-primary text-[10px]">{{ t('home.providers.supported') }}</span>
             </div>
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('home.providers.claude') }}</span>
-            <span
-              class="rounded bg-primary-100 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-              >{{ t('home.providers.supported') }}</span
-            >
-          </div>
-          <!-- GPT - Supported -->
-          <div
-            class="flex items-center gap-2 rounded-xl border border-primary-200 bg-white/60 px-5 py-3 ring-1 ring-primary-500/20 backdrop-blur-sm dark:border-primary-800 dark:bg-dark-800/60"
-          >
-            <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-green-500 to-green-600"
-            >
-              <span class="text-xs font-bold text-white">G</span>
+            <div class="provider-tile flex items-center justify-between gap-2 rounded-xl px-4 py-3">
+              <div class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-xs font-bold text-emerald-700 dark:text-emerald-300">G</span>
+                <span class="text-sm font-medium text-gray-900 dark:text-white">GPT</span>
+              </div>
+              <span class="badge badge-primary text-[10px]">{{ t('home.providers.supported') }}</span>
             </div>
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">GPT</span>
-            <span
-              class="rounded bg-primary-100 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-              >{{ t('home.providers.supported') }}</span
-            >
-          </div>
-          <!-- Gemini - Supported -->
-          <div
-            class="flex items-center gap-2 rounded-xl border border-primary-200 bg-white/60 px-5 py-3 ring-1 ring-primary-500/20 backdrop-blur-sm dark:border-primary-800 dark:bg-dark-800/60"
-          >
-            <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-blue-600"
-            >
-              <span class="text-xs font-bold text-white">G</span>
+            <div class="provider-tile flex items-center justify-between gap-2 rounded-xl px-4 py-3">
+              <div class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/15 text-xs font-bold text-blue-700 dark:text-blue-300">G</span>
+                <span class="text-sm font-medium text-gray-900 dark:text-white">{{ t('home.providers.gemini') }}</span>
+              </div>
+              <span class="badge badge-primary text-[10px]">{{ t('home.providers.supported') }}</span>
             </div>
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('home.providers.gemini') }}</span>
-            <span
-              class="rounded bg-primary-100 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-              >{{ t('home.providers.supported') }}</span
-            >
-          </div>
-          <!-- Antigravity - Supported -->
-          <div
-            class="flex items-center gap-2 rounded-xl border border-primary-200 bg-white/60 px-5 py-3 ring-1 ring-primary-500/20 backdrop-blur-sm dark:border-primary-800 dark:bg-dark-800/60"
-          >
-            <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-rose-500 to-pink-600"
-            >
-              <span class="text-xs font-bold text-white">A</span>
+            <div class="provider-tile flex items-center justify-between gap-2 rounded-xl px-4 py-3">
+              <div class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-xs font-bold text-rose-700 dark:text-rose-300">A</span>
+                <span class="text-sm font-medium text-gray-900 dark:text-white">{{ t('home.providers.antigravity') }}</span>
+              </div>
+              <span class="badge badge-primary text-[10px]">{{ t('home.providers.supported') }}</span>
             </div>
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('home.providers.antigravity') }}</span>
-            <span
-              class="rounded bg-primary-100 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-              >{{ t('home.providers.supported') }}</span
-            >
-          </div>
-          <!-- More - Coming Soon -->
-          <div
-            class="flex items-center gap-2 rounded-xl border border-gray-200/50 bg-white/40 px-5 py-3 opacity-60 backdrop-blur-sm dark:border-dark-700/50 dark:bg-dark-800/40"
-          >
-            <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-gray-500 to-gray-600"
-            >
-              <span class="text-xs font-bold text-white">+</span>
+            <div class="provider-tile flex items-center justify-between gap-2 rounded-xl px-4 py-3 opacity-75">
+              <div class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-500/15 text-xs font-bold text-gray-700 dark:text-gray-300">+</span>
+                <span class="text-sm font-medium text-gray-900 dark:text-white">{{ t('home.providers.more') }}</span>
+              </div>
+              <span class="badge badge-gray text-[10px]">{{ t('home.providers.soon') }}</span>
             </div>
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('home.providers.more') }}</span>
-            <span
-              class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 dark:bg-dark-700 dark:text-dark-400"
-              >{{ t('home.providers.soon') }}</span
-            >
           </div>
-        </div>
+        </section>
       </div>
     </main>
 
     <!-- Footer -->
     <footer class="relative z-10 border-t border-gray-200/50 px-6 py-8 dark:border-dark-800/50">
       <div
-        class="mx-auto flex max-w-6xl flex-col items-center justify-center gap-4 text-center sm:flex-row sm:text-left"
+        class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left"
       >
         <p class="text-sm text-gray-500 dark:text-dark-400">
           &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
@@ -439,15 +368,22 @@
             :href="docUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-white"
+            class="text-sm text-gray-500 transition-colors hover:text-gray-900 dark:text-dark-400 dark:hover:text-white"
           >
             {{ t('home.docs') }}
           </a>
+          <router-link
+            v-if="showModelPlazaEntry"
+            to="/model-plaza"
+            class="text-sm text-gray-500 transition-colors hover:text-gray-900 dark:text-dark-400 dark:hover:text-white"
+          >
+            {{ t('nav.modelPlaza') }}
+          </router-link>
           <a
             :href="githubUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-white"
+            class="text-sm text-gray-500 transition-colors hover:text-gray-900 dark:text-dark-400 dark:hover:text-white"
           >
             GitHub
           </a>
@@ -527,6 +463,24 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.landing-nav {
+  background: var(--ui-nav-surface, rgb(255 255 255 / 80%));
+  border: 1px solid var(--ui-border-soft, rgb(229 231 235 / 60%));
+  box-shadow: var(--ui-shadow, 0 8px 24px rgb(15 23 42 / 8%));
+  backdrop-filter: var(--ui-nav-filter, blur(20px));
+  -webkit-backdrop-filter: var(--ui-nav-filter, blur(20px));
+}
+
+.provider-tile {
+  background: var(--ui-subglass, rgb(255 255 255 / 60%));
+  border: 1px solid var(--ui-border-soft, rgb(229 231 235 / 70%));
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+.provider-tile:hover {
+  background: var(--ui-subglass-hover, rgb(255 255 255 / 85%));
+}
+
 /* Terminal Container */
 .terminal-container {
   position: relative;
