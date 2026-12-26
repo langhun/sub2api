@@ -2,7 +2,7 @@
   <div class="gateway-home">
     <!-- Crisp Top Navigation -->
     <header class="gw-header">
-      <nav class="gw-shell gw-nav" aria-label="主导航">
+      <nav class="gw-shell gw-nav" :aria-label="bi('主导航', 'Primary navigation')">
         <router-link to="/" class="gw-brand">
           <SiteLogo :src="siteLogo" class="gw-logo" />
           <div class="gw-brand-text">
@@ -12,11 +12,11 @@
         </router-link>
 
         <div class="gw-nav-actions">
-          <a href="#gw-quick" class="gw-nav-link">快速接入</a>
+          <a href="#gw-quick" class="gw-nav-link">{{ bi('快速接入', 'Quick Start') }}</a>
           <LocaleSwitcher />
           <ThemeSwitcher />
           <router-link :to="consolePath" class="gw-btn-primary gw-btn-sm">
-            {{ isAuthenticated ? '控制台' : '登录' }}
+            {{ isAuthenticated ? bi('控制台', 'Console') : bi('登录', 'Sign In') }}
           </router-link>
         </div>
       </nav>
@@ -26,29 +26,32 @@
       <!-- Asymmetric Hero + Floating Live Console Scene -->
       <section class="gw-hero">
         <div class="gw-hero-copy">
-          <span class="gw-eyebrow">统一的 AI 模型接入平台</span>
-          <h1 class="gw-h1">让每一个想法，<br />都有实现的可能</h1>
+          <span class="gw-eyebrow">{{ bi('统一的 AI 模型接入平台', 'Unified AI Model Gateway') }}</span>
+          <h1 class="gw-h1">
+            <template v-if="isZh">让每一个想法，<br />都有实现的可能</template>
+            <template v-else>Turn every idea<br /> into reality.</template>
+          </h1>
           <p class="gw-sub">{{ siteSubtitle }}</p>
 
           <div class="gw-cta-row">
-            <router-link :to="consolePath" class="gw-btn-primary">立即开始</router-link>
-            <router-link to="/key-usage" class="gw-btn-secondary">API Key 用量查询</router-link>
+            <router-link :to="consolePath" class="gw-btn-primary">{{ bi('立即开始', 'Get Started') }}</router-link>
+            <router-link to="/key-usage" class="gw-btn-secondary">{{ bi('API Key 用量查询', 'Key Usage Lookup') }}</router-link>
           </div>
 
           <div class="gw-url-box">
             <div>
-              <span class="gw-url-label">API 接入地址</span>
+              <span class="gw-url-label">{{ bi('API 接入地址', 'API Base URL') }}</span>
               <code class="gw-url-val">{{ baseUrl }}</code>
             </div>
             <button type="button" class="gw-copy-btn" @click="copyUrl">
-              {{ urlCopied ? '已复制' : '复制地址' }}
+              {{ urlCopied ? bi('已复制', 'Copied') : bi('复制地址', 'Copy URL') }}
             </button>
           </div>
 
           <div class="gw-inline-tags">
-            <span>智能路由</span>
-            <span>透明计费</span>
-            <span>统一接入</span>
+            <span>{{ bi('智能路由', 'Smart Routing') }}</span>
+            <span>{{ bi('透明计费', 'Transparent Billing') }}</span>
+            <span>{{ bi('统一接入', 'Unified Access') }}</span>
           </div>
         </div>
 
@@ -57,8 +60,8 @@
           <div class="gw-console-window">
             <div class="gw-console-head">
               <div>
-                <span class="gw-console-kicker">网关状态 · 控制台</span>
-                <div class="gw-console-live"><i class="gw-dot"></i>服务正常</div>
+                <span class="gw-console-kicker">{{ bi('网关状态 · 控制台', 'Gateway Status · Console') }}</span>
+                <div class="gw-console-live"><i class="gw-dot"></i>{{ bi('服务正常', 'All Systems Operational') }}</div>
               </div>
               <span class="gw-live-pill">LIVE · /v1</span>
             </div>
@@ -66,22 +69,22 @@
             <div class="gw-stat-strip">
               <div class="gw-stat-item">
                 <strong>4+</strong>
-                <span>支持的主流模型</span>
+                <span>{{ bi('支持的主流模型', 'Model Families') }}</span>
               </div>
               <div class="gw-stat-item">
                 <strong>/v1</strong>
-                <span>统一接口</span>
+                <span>{{ bi('统一接口', 'Unified API') }}</span>
               </div>
               <div class="gw-stat-item">
                 <strong>24H</strong>
-                <span>线路已优化</span>
+                <span>{{ bi('线路已优化', 'Optimized Routes') }}</span>
               </div>
             </div>
 
             <!-- SVG Usage Trend Sparkline -->
             <div class="gw-chart-box">
               <div class="gw-chart-meta">
-                <span>近 24 小时 · API /v1</span>
+                <span>{{ bi('近 24 小时 · API /v1', 'Last 24H · API /v1') }}</span>
                 <span>Input · Output · Cache</span>
               </div>
               <svg class="gw-sparkline" viewBox="0 0 360 92" fill="none" aria-hidden="true">
@@ -99,7 +102,7 @@
             <div class="gw-model-status-grid">
               <div v-for="m in liveModels" :key="m" class="gw-model-row">
                 <strong>{{ m }}</strong>
-                <span class="gw-ok-text"><i></i>服务正常</span>
+                <span class="gw-ok-text"><i></i>{{ bi('服务正常', 'Healthy') }}</span>
               </div>
             </div>
           </div>
@@ -109,8 +112,8 @@
       <!-- Horizontal Provider Strip -->
       <section class="gw-provider-strip">
         <div class="gw-strip-copy">
-          <strong>支持的主流模型</strong>
-          <span>可用模型由密钥所属分组决定</span>
+          <strong>{{ bi('支持的主流模型', 'Supported Model Families') }}</strong>
+          <span>{{ bi('可用模型由密钥所属分组决定', 'Available models follow your key group') }}</span>
         </div>
         <ul class="gw-strip-list">
           <li v-for="m in liveModels" :key="m">
@@ -123,29 +126,29 @@
       <!-- Asymmetric Bento Capabilities (7:5 + full-width bottom) -->
       <section class="gw-capabilities">
         <div class="gw-section-head">
-          <span class="gw-eyebrow">产品能力</span>
-          <h2>把复杂的模型接入，收进一个接口</h2>
-          <p>统一管理模型、密钥与用量，让每一次调用都稳定、清楚、可控。</p>
+          <span class="gw-eyebrow">{{ bi('产品能力', 'Capabilities') }}</span>
+          <h2>{{ bi('把复杂的模型接入，收进一个接口', 'Bring complex model integration into one interface') }}</h2>
+          <p>{{ bi('统一管理模型、密钥与用量，让每一次调用都稳定、清楚、可控。', 'Manage models, keys, and usage together so every call stays steady, visible, and controllable.') }}</p>
         </div>
 
         <div class="gw-bento">
           <article class="gw-bento-card gw-bento-wide">
-            <span class="gw-tag">自适应路由</span>
-            <h3>自动调度，让服务持续在线</h3>
-            <p>多账号池根据实时状态自动分流与切换，不必在多个平台之间反复处理异常。</p>
+            <span class="gw-tag">{{ bi('自适应路由', 'Adaptive Routing') }}</span>
+            <h3>{{ bi('自动调度，让服务持续在线', 'Automated routing that stays online') }}</h3>
+            <p>{{ bi('多账号池根据实时状态自动分流与切换，不必在多个平台之间反复处理异常。', 'Multi-account pools balance traffic and fail over automatically without manual intervention.') }}</p>
             <div class="gw-bento-visual">
               <span>API /v1</span>
               <span class="gw-arrow">→</span>
-              <span>多账号池 · 故障切换</span>
+              <span>{{ bi('多账号池 · 故障切换', 'Account Pool · Failover') }}</span>
               <span class="gw-arrow">→</span>
               <span class="gw-ok-badge">200 OK</span>
             </div>
           </article>
 
           <article class="gw-bento-card">
-            <span class="gw-tag">用量明细</span>
-            <h3>用量和费用，始终清楚</h3>
-            <p>按模型、密钥与时间查看调用趋势和成本，个人开发或团队协作都能轻松核对。</p>
+            <span class="gw-tag">{{ bi('用量明细', 'Usage Breakdown') }}</span>
+            <h3>{{ bi('用量和费用，始终清楚', 'Usage and spend, always clear') }}</h3>
+            <p>{{ bi('按模型、密钥与时间查看调用趋势和成本，个人开发或团队协作都能轻松核对。', 'Inspect trends and costs by model, key, and period for both solo builders and teams.') }}</p>
             <div class="gw-mini-bars" aria-hidden="true">
               <i style="height: 45%"></i>
               <i style="height: 68%"></i>
@@ -158,9 +161,9 @@
 
           <article class="gw-bento-card gw-bento-full">
             <div>
-              <span class="gw-tag">标准 SDK</span>
-              <h3>熟悉的 SDK，一个接入地址</h3>
-              <p>保留现有开发方式，只需替换接口地址与密钥，就能在同一套代码里切换模型。</p>
+              <span class="gw-tag">{{ bi('标准 SDK', 'Familiar SDKs') }}</span>
+              <h3>{{ bi('熟悉的 SDK，一个接入地址', 'Familiar SDKs, one endpoint') }}</h3>
+              <p>{{ bi('保留现有开发方式，只需替换接口地址与密钥，就能在同一套代码里切换模型。', 'Keep your current workflow — swap the Base URL and key to switch models in the same codebase.') }}</p>
             </div>
             <pre class="gw-mini-code" data-terminal-code>from openai import OpenAI
 client = OpenAI(base_url="/v1")
@@ -172,12 +175,21 @@ print(client.models.list().data)</pre>
       <!-- 2-Column Quick Panel -->
       <section id="gw-quick" class="gw-quick-panel">
         <div class="gw-quick-copy">
-          <span class="gw-eyebrow">快速接入</span>
-          <h2>三步完成首次调用</h2>
+          <span class="gw-eyebrow">{{ bi('快速接入', 'Quick Start') }}</span>
+          <h2>{{ bi('三步完成首次调用', 'First request in three steps') }}</h2>
           <ol class="gw-step-list">
-            <li><strong>1. 创建 API 密钥</strong><span>登录控制台，为应用选择分组并创建密钥。</span></li>
-            <li><strong>2. 配置服务端</strong><span>把密钥存到环境变量 OPENAI_API_KEY，按示例设置 API 地址。</span></li>
-            <li><strong>3. 验证接入</strong><span>运行示例查看可用模型，调用后在使用记录中核对用量和费用。</span></li>
+            <li>
+              <strong>{{ bi('1. 创建 API 密钥', '1. Create an API key') }}</strong>
+              <span>{{ bi('登录控制台，为应用选择分组并创建密钥。', 'Sign in, pick a group for your app, and generate a key.') }}</span>
+            </li>
+            <li>
+              <strong>{{ bi('2. 配置服务端', '2. Configure your app') }}</strong>
+              <span>{{ bi('把密钥存到环境变量 OPENAI_API_KEY，按示例设置 API 地址。', 'Store your key in OPENAI_API_KEY and point base_url to the gateway.') }}</span>
+            </li>
+            <li>
+              <strong>{{ bi('3. 验证接入', '3. Verify & monitor') }}</strong>
+              <span>{{ bi('运行示例查看可用模型，调用后在使用记录中核对用量和费用。', 'Run the snippet to list available models, then inspect live usage and costs.') }}</span>
+            </li>
           </ol>
         </div>
 
@@ -187,7 +199,7 @@ print(client.models.list().data)</pre>
               <button type="button" :class="lang === 'python' && 'is-active'" @click="lang = 'python'">Python</button>
               <button type="button" :class="lang === 'js' && 'is-active'" @click="lang = 'js'">JavaScript</button>
             </div>
-            <button type="button" class="gw-copy-btn" @click="copyCode">{{ codeCopied ? '已复制' : '复制代码' }}</button>
+            <button type="button" class="gw-copy-btn" @click="copyCode">{{ codeCopied ? bi('已复制', 'Copied') : bi('复制代码', 'Copy Code') }}</button>
           </div>
           <pre class="gw-code" data-terminal-code>{{ codeSnippet }}</pre>
         </div>
@@ -196,11 +208,11 @@ print(client.models.list().data)</pre>
       <!-- Signature Blue CTA Band -->
       <section class="gw-cta-band">
         <div>
-          <span class="gw-cta-kicker">开始使用</span>
-          <h2>从第一个请求开始，把产品做出来</h2>
-          <p>创建密钥并复制接入地址，几分钟内完成首次模型调用。</p>
+          <span class="gw-cta-kicker">{{ bi('开始使用', 'Get Started') }}</span>
+          <h2>{{ bi('从第一个请求开始，把产品做出来', 'Start shipping from your very first request') }}</h2>
+          <p>{{ bi('创建密钥并复制接入地址，几分钟内完成首次模型调用。', 'Create a key, copy the endpoint, and run your first model call in minutes.') }}</p>
         </div>
-        <router-link :to="consolePath" class="gw-cta-btn">立即开始</router-link>
+        <router-link :to="consolePath" class="gw-cta-btn">{{ bi('立即开始', 'Start Now') }}</router-link>
       </section>
     </main>
 
@@ -208,9 +220,9 @@ print(client.models.list().data)</pre>
       <div class="gw-shell gw-footer-row">
         <span>&copy; {{ currentYear }} {{ siteName }}</span>
         <div class="gw-footer-links">
-          <router-link to="/model-plaza">模型广场</router-link>
-          <router-link to="/key-usage">API Key 用量查询</router-link>
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">开发文档</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <router-link to="/key-usage">{{ bi('API Key 用量查询', 'Key Usage Lookup') }}</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('开发文档', 'Docs') }}</a>
         </div>
       </div>
     </footer>
@@ -225,12 +237,14 @@ import { sanitizeUrl } from '@/utils/url'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { isZh, bi } = useBrandHomeLocale()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const siteName = computed(() => resolveSiteName(appStore.cachedPublicSettings?.site_name || appStore.siteName))
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || '多模型 AI API 转换与智能调度平台')
+const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || bi('多模型 AI API 转换与智能调度平台', 'Multi-model AI API gateway with smart routing and transparent billing'))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || '/docs'))
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const consolePath = computed(() => (!authStore.isAuthenticated ? '/login' : authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))

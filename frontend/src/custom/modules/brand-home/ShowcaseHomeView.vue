@@ -2,25 +2,25 @@
   <div class="showcase-home">
     <!-- Pure Apple.com Sticky Translucent Header -->
     <header class="al-header">
-      <nav class="al-nav" aria-label="主导航">
+      <nav class="al-nav" :aria-label="bi('主导航', 'Primary navigation')">
         <router-link to="/" class="al-brand">
           <SiteLogo :src="siteLogo" class="al-logo" />
           <span>{{ siteName }}</span>
         </router-link>
 
         <div class="al-links">
-          <a href="#al-price">价格</a>
-          <a href="#al-bento">能力</a>
-          <a href="#al-setup">接入</a>
-          <a href="#al-faq">问题</a>
+          <a href="#al-price">{{ bi('价格与模型', 'Models') }}</a>
+          <a href="#al-bento">{{ bi('能力', 'Features') }}</a>
+          <a href="#al-setup">{{ bi('接入', 'Setup') }}</a>
+          <a href="#al-faq">{{ bi('问题', 'FAQ') }}</a>
         </div>
 
         <div class="al-actions">
           <LocaleSwitcher />
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer" class="al-link-item">文档</a>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer" class="al-link-item">{{ bi('文档', 'Docs') }}</a>
           <ThemeSwitcher />
           <router-link :to="consolePath" class="al-pill-cta">
-            {{ isAuthenticated ? '控制台' : '登录' }}
+            {{ isAuthenticated ? bi('控制台', 'Console') : bi('登录', 'Sign In') }}
           </router-link>
         </div>
       </nav>
@@ -36,16 +36,26 @@
 
         <div class="al-hero-grid">
           <div class="al-hero-inner">
-            <span class="al-eyebrow">统一 AI 接入层</span>
-            <h1 class="al-h1">一个 Key。<br />接住所有模型。</h1>
+            <span class="al-eyebrow">{{ bi('统一 AI 接入层', 'Unified AI Access Layer') }}</span>
+            <h1 class="al-h1">
+              <template v-if="isZh">一个 Key。<br />接住所有模型。</template>
+              <template v-else>One Key.<br /> Every Model.</template>
+            </h1>
             <p class="al-lede">
-              Claude、GPT、Gemini、Grok、DeepSeek —— 同一个地址，同一把密钥。换掉 Base URL，代码不用改。
+              {{
+                bi(
+                  'Claude、GPT、Gemini、Grok、DeepSeek —— 同一个地址，同一把密钥。换掉 Base URL，代码不用改。',
+                  'Claude, GPT, Gemini, Grok, DeepSeek — one endpoint, one key. Swap your Base URL and keep every line of existing code.',
+                )
+              }}
             </p>
             <div class="al-cta-row">
-              <router-link :to="consolePath" class="al-btn-primary">免费开始</router-link>
-              <a href="#al-price" class="al-btn-secondary">查看模型与价格</a>
+              <router-link :to="consolePath" class="al-btn-primary">{{ bi('免费开始', 'Start Free') }}</router-link>
+              <a href="#al-price" class="al-btn-secondary">{{ bi('查看模型与价格', 'Browse Models') }}</a>
             </div>
-            <p class="al-trust-note">无需复杂配置 · 余额不过期 · 兼容 OpenAI / Anthropic 协议</p>
+            <p class="al-trust-note">
+              {{ bi('无需复杂配置 · 余额不过期 · 兼容 OpenAI / Anthropic 协议', 'No complex setup · Non-expiring balance · Native OpenAI & Anthropic protocols') }}
+            </p>
           </div>
 
           <div class="al-visual">
@@ -62,13 +72,13 @@
                     {{ tab.label }}
                   </button>
                 </div>
-                <button type="button" class="al-copy" @click="copyConfig">{{ copied ? '已复制' : '复制配置' }}</button>
+                <button type="button" class="al-copy" @click="copyConfig">{{ copied ? bi('已复制', 'Copied') : bi('复制配置', 'Copy Config') }}</button>
               </div>
               <div class="al-config-path">{{ activeConfigPath }}</div>
               <pre class="al-config-code" data-terminal-code>{{ configSnippet }}</pre>
               <div class="al-config-foot">
-                <span>配置示例 · Key + Base URL →</span>
-                <span>模型权限以账户分组配置为准</span>
+                <span>{{ bi('配置示例 · Key + Base URL →', 'Config example · Key + Base URL →') }}</span>
+                <span>{{ bi('模型权限以账户分组配置为准', 'Model access follows your group settings') }}</span>
               </div>
             </div>
           </div>
@@ -79,48 +89,48 @@
       <section class="al-stats">
         <div class="al-stat">
           <strong>100+</strong>
-          <span>主流在线模型</span>
+          <span>{{ bi('主流在线模型', 'Available Models') }}</span>
         </div>
         <div class="al-stat">
-          <strong>透明倍率</strong>
-          <span>按真实用量核算</span>
+          <strong>{{ bi('透明倍率', 'Clear Rates') }}</strong>
+          <span>{{ bi('按真实用量核算', 'Metered by Actual Tokens') }}</span>
         </div>
         <div class="al-stat">
-          <strong>3 分钟</strong>
-          <span>完成客户端接入</span>
+          <strong>{{ bi('3 分钟', '3 Min') }}</strong>
+          <span>{{ bi('完成客户端接入', 'To Connect Any Client') }}</span>
         </div>
       </section>
 
       <!-- Filterable Model & Protocol Table -->
       <section id="al-price" class="al-section">
         <header class="al-head">
-          <span class="al-section-kicker">模型与价格</span>
-          <h2>按厂商筛选，常用模型清晰排布。</h2>
-          <p>按分组倍率与实际 Token 消耗透明计费，具体价格以控制台模型广场为准。</p>
+          <span class="al-section-kicker">{{ bi('模型与价格', 'Models & Protocols') }}</span>
+          <h2>{{ bi('按厂商筛选，常用模型清晰排布。', 'Filter by vendor. Every flagship model in view.') }}</h2>
+          <p>{{ bi('按分组倍率与实际 Token 消耗透明计费，具体价格以控制台模型广场为准。', 'Transparent pricing by group multiplier and actual token usage. Live rates are shown in Model Plaza.') }}</p>
         </header>
 
         <div class="al-price-wrap">
           <div class="al-cat-bar">
             <button
               v-for="cat in categories"
-              :key="cat"
+              :key="cat.key"
               type="button"
-              :class="['al-cat-pill', activeCategory === cat && 'is-active']"
-              @click="activeCategory = cat"
+              :class="['al-cat-pill', activeCategory === cat.key && 'is-active']"
+              @click="activeCategory = cat.key"
             >
-              {{ cat }}
+              {{ cat.label }}
             </button>
-            <router-link to="/model-plaza" class="al-plaza-link">查看完整模型广场 →</router-link>
+            <router-link to="/model-plaza" class="al-plaza-link">{{ bi('查看完整模型广场 →', 'Open Full Model Plaza →') }}</router-link>
           </div>
 
           <div class="al-table-scroll">
             <table class="al-table">
               <thead>
                 <tr>
-                  <th>模型</th>
-                  <th>厂商</th>
-                  <th>原生协议</th>
-                  <th class="al-right">典型场景</th>
+                  <th>{{ bi('模型', 'Model') }}</th>
+                  <th>{{ bi('厂商', 'Vendor') }}</th>
+                  <th>{{ bi('原生协议', 'Protocol') }}</th>
+                  <th class="al-right">{{ bi('典型场景', 'Best For') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -139,25 +149,46 @@
       <!-- Apple 2x2 Bento Grid -->
       <section id="al-bento" class="al-section">
         <header class="al-head al-head-center">
-          <span class="al-section-kicker">能力</span>
-          <h2>少折腾，多产出。</h2>
+          <span class="al-section-kicker">{{ bi('能力', 'Capabilities') }}</span>
+          <h2>{{ bi('少折腾，多产出。', 'Less plumbing. More shipping.') }}</h2>
         </header>
 
         <div class="al-bento">
           <article class="al-bento-card al-bento-span2">
-            <span class="al-bento-kicker">零改动</span>
-            <h3>协议兼容</h3>
-            <p>原生兼容 OpenAI、Anthropic 与 Gemini 接口。Codex、Claude Code、Cursor 只需替换 Base URL 与 Key 即可无缝工作。</p>
+            <span class="al-bento-kicker">{{ bi('零改动', 'Drop-In') }}</span>
+            <h3>{{ bi('协议兼容', 'Protocol Compatibility') }}</h3>
+            <p>
+              {{
+                bi(
+                  '原生兼容 OpenAI、Anthropic 与 Gemini 接口。Codex、Claude Code、Cursor 只需替换 Base URL 与 Key 即可无缝工作。',
+                  'Native OpenAI, Anthropic, and Gemini compatibility. Codex, Claude Code, and Cursor work out of the box by changing only Base URL and Key.',
+                )
+              }}
+            </p>
           </article>
           <article class="al-bento-card">
-            <span class="al-bento-kicker">自动容灾</span>
-            <h3>多路上游</h3>
-            <p>同一把密钥在多条上游通道间智能分配，单通道波动自动切换，长会话不中断。</p>
+            <span class="al-bento-kicker">{{ bi('自动容灾', 'Resilient') }}</span>
+            <h3>{{ bi('多路上游', 'Multi-Upstream Failover') }}</h3>
+            <p>
+              {{
+                bi(
+                  '同一把密钥在多条上游通道间智能分配，单通道波动自动切换，长会话不中断。',
+                  'One key distributes across healthy upstream channels and fails over seamlessly without breaking active sessions.',
+                )
+              }}
+            </p>
           </article>
           <article class="al-bento-card">
-            <span class="al-bento-kicker">实时账单</span>
-            <h3>用量可查</h3>
-            <p>请求、Token、缓存命中与扣费逐笔留痕，按项目拆分密钥与独立额度。</p>
+            <span class="al-bento-kicker">{{ bi('实时账单', 'Observable') }}</span>
+            <h3>{{ bi('用量可查', 'Real-Time Metering') }}</h3>
+            <p>
+              {{
+                bi(
+                  '请求、Token、缓存命中与扣费逐笔留痕，按项目拆分密钥与独立额度。',
+                  'Every request, token, cache hit, and charge is logged with per-project keys and quota caps.',
+                )
+              }}
+            </p>
           </article>
         </div>
       </section>
@@ -165,32 +196,32 @@
       <!-- 3-Step Setup + Black Code Bar -->
       <section id="al-setup" class="al-section">
         <header class="al-head al-head-center">
-          <span class="al-section-kicker">接入</span>
-          <h2>三步，开始调用。</h2>
+          <span class="al-section-kicker">{{ bi('接入', 'Integration') }}</span>
+          <h2>{{ bi('三步，开始调用。', 'Three steps to your first call.') }}</h2>
         </header>
 
         <ol class="al-steps">
           <li>
             <span>1</span>
-            <h3>创建密钥</h3>
-            <p>登录控制台，为项目生成一把独立 Key。</p>
+            <h3>{{ bi('创建密钥', 'Create a Key') }}</h3>
+            <p>{{ bi('登录控制台，为项目生成一把独立 Key。', 'Sign in to the console and generate a dedicated project key.') }}</p>
           </li>
           <li>
             <span>2</span>
-            <h3>替换地址</h3>
-            <p>把客户端 Base URL 指向本站网关。</p>
+            <h3>{{ bi('替换地址', 'Swap Base URL') }}</h3>
+            <p>{{ bi('把客户端 Base URL 指向本站网关。', 'Point your client Base URL to this gateway endpoint.') }}</p>
           </li>
           <li>
             <span>3</span>
-            <h3>开始调用</h3>
-            <p>选好模型直接请求，用量与费用实时可见。</p>
+            <h3>{{ bi('开始调用', 'Start Calling') }}</h3>
+            <p>{{ bi('选好模型直接请求，用量与费用实时可见。', 'Pick any model and send requests with live usage visibility.') }}</p>
           </li>
         </ol>
 
         <div class="al-dark-code">
           <div class="al-dark-code-bar">
             <span>curl</span>
-            <button type="button" @click="copyCurl">{{ curlCopied ? '已复制' : '复制' }}</button>
+            <button type="button" @click="copyCurl">{{ curlCopied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</button>
           </div>
           <pre data-terminal-code>{{ curlExample }}</pre>
         </div>
@@ -199,7 +230,7 @@
       <!-- Clean Apple Accordion FAQ -->
       <section id="al-faq" class="al-section">
         <header class="al-head al-head-center">
-          <h2>你可能关心的事</h2>
+          <h2>{{ bi('你可能关心的事', 'Frequently Asked Questions') }}</h2>
         </header>
         <div class="al-faq">
           <details v-for="item in faqs" :key="item.q" class="al-faq-item">
@@ -212,10 +243,10 @@
       <!-- Apple Keynote Blue-Purple-Magenta Final CTA -->
       <section class="al-section al-final-wrap">
         <div class="al-final">
-          <h2>现在开始。几秒接入。</h2>
-          <p>同一把密钥，统一接入所有主流大模型。</p>
+          <h2>{{ bi('现在开始。几秒接入。', 'Start now. Connect in seconds.') }}</h2>
+          <p>{{ bi('同一把密钥，统一接入所有主流大模型。', 'One key for every flagship model you build with.') }}</p>
           <router-link :to="consolePath" class="al-btn-invert">
-            {{ isAuthenticated ? '进入控制台' : '免费开始' }}
+            {{ isAuthenticated ? bi('进入控制台', 'Open Console') : bi('免费开始', 'Get Started Free') }}
           </router-link>
         </div>
       </section>
@@ -225,9 +256,9 @@
       <div class="al-footer-inner">
         <span>&copy; {{ currentYear }} {{ siteName }}</span>
         <div class="al-footer-links">
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">文档</a>
-          <router-link to="/model-plaza">模型广场</router-link>
-          <router-link to="/key-usage">Key 用量查询</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('文档', 'Docs') }}</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <router-link to="/key-usage">{{ bi('Key 用量查询', 'Key Usage') }}</router-link>
         </div>
       </div>
     </footer>
@@ -242,7 +273,9 @@ import { sanitizeUrl } from '@/utils/url'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { isZh, bi } = useBrandHomeLocale()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const siteName = computed(() => resolveSiteName(appStore.cachedPublicSettings?.site_name || appStore.siteName))
@@ -276,28 +309,55 @@ const configSnippet = computed(() => {
 
 const curlExample = computed(() => `curl ${origin.value}/v1/chat/completions \\\n  -H "Authorization: Bearer $SUB2API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"gpt-5","messages":[{"role":"user","content":"Hello"}]}'`)
 
-const categories = ['全部', 'Claude', 'GPT', 'Gemini', 'Grok', 'DeepSeek'] as const
-const activeCategory = ref<(typeof categories)[number]>('全部')
-const showcaseModels = [
-  { name: 'claude-sonnet-4', vendor: 'Claude', protocol: '/v1/messages', scene: '代码工程 · 长上下文推理' },
-  { name: 'claude-opus-4', vendor: 'Claude', protocol: '/v1/messages', scene: '复杂架构与深度分析' },
-  { name: 'gpt-5', vendor: 'GPT', protocol: '/v1/responses', scene: '通用推理 · 工具调用' },
-  { name: 'gpt-4o', vendor: 'GPT', protocol: '/v1/chat/completions', scene: '高速多模态对话' },
-  { name: 'gemini-2.5-pro', vendor: 'Gemini', protocol: '/v1beta/models', scene: '百万上下文 · 多模态理解' },
-  { name: 'grok-3', vendor: 'Grok', protocol: '/v1/chat/completions', scene: '实时推理与代码辅助' },
-  { name: 'deepseek-r1', vendor: 'DeepSeek', protocol: '/v1/chat/completions', scene: '高性价比深度推理' },
-]
+const categories = computed(() => [
+  { key: 'all', label: bi('全部', 'All') },
+  { key: 'Claude', label: 'Claude' },
+  { key: 'GPT', label: 'GPT' },
+  { key: 'Gemini', label: 'Gemini' },
+  { key: 'Grok', label: 'Grok' },
+  { key: 'DeepSeek', label: 'DeepSeek' },
+])
+const activeCategory = ref<string>('all')
+
+const showcaseModels = computed(() => [
+  { name: 'claude-sonnet-4', vendor: 'Claude', protocol: '/v1/messages', scene: bi('代码工程 · 长上下文推理', 'Coding · Long-context reasoning') },
+  { name: 'claude-opus-4', vendor: 'Claude', protocol: '/v1/messages', scene: bi('复杂架构与深度分析', 'Complex architecture & deep analysis') },
+  { name: 'gpt-5', vendor: 'GPT', protocol: '/v1/responses', scene: bi('通用推理 · 工具调用', 'General reasoning · Tool calling') },
+  { name: 'gpt-4o', vendor: 'GPT', protocol: '/v1/chat/completions', scene: bi('高速多模态对话', 'Fast multimodal chat') },
+  { name: 'gemini-2.5-pro', vendor: 'Gemini', protocol: '/v1beta/models', scene: bi('百万上下文 · 多模态理解', '1M context · Multimodal understanding') },
+  { name: 'grok-3', vendor: 'Grok', protocol: '/v1/chat/completions', scene: bi('实时推理与代码辅助', 'Real-time reasoning & coding') },
+  { name: 'deepseek-r1', vendor: 'DeepSeek', protocol: '/v1/chat/completions', scene: bi('高性价比深度推理', 'Cost-efficient deep reasoning') },
+])
+
 const filteredModels = computed(() => (
-  activeCategory.value === '全部'
-    ? showcaseModels
-    : showcaseModels.filter((m) => m.vendor === activeCategory.value)
+  activeCategory.value === 'all'
+    ? showcaseModels.value
+    : showcaseModels.value.filter((m) => m.vendor === activeCategory.value)
 ))
 
-const faqs = [
-  { q: '需要修改原有 SDK 或客户端代码吗？', a: '不需要。本站原生兼容 OpenAI Responses / Chat Completions、Anthropic Messages 与 Gemini 协议，替换 Base URL 与 API Key 即可直接使用。' },
-  { q: '支持哪些常用开发工具？', a: '原生支持 Claude Code、Codex CLI、Cursor、OpenCode、Gemini CLI 以及所有标准 Python / TypeScript SDK。' },
-  { q: '用量和费用如何查看？', a: '每次请求的输入/输出 Token、缓存命中、模型与实际扣费都会在控制台的「使用记录」中实时呈现，也支持通过 Key 用量查询页单独查询。' },
-]
+const faqs = computed(() => [
+  {
+    q: bi('需要修改原有 SDK 或客户端代码吗？', 'Do I need to rewrite my existing SDK or client code?'),
+    a: bi(
+      '不需要。本站原生兼容 OpenAI Responses / Chat Completions、Anthropic Messages 与 Gemini 协议，替换 Base URL 与 API Key 即可直接使用。',
+      'No. The gateway natively supports OpenAI Responses / Chat Completions, Anthropic Messages, and Gemini protocols — just replace Base URL and API Key.',
+    ),
+  },
+  {
+    q: bi('支持哪些常用开发工具？', 'Which developer tools work out of the box?'),
+    a: bi(
+      '原生支持 Claude Code、Codex CLI、Cursor、OpenCode、Gemini CLI 以及所有标准 Python / TypeScript SDK。',
+      'Works seamlessly with Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, and all standard Python / TypeScript SDKs.',
+    ),
+  },
+  {
+    q: bi('用量和费用如何查看？', 'How can I inspect my usage and costs?'),
+    a: bi(
+      '每次请求的输入/输出 Token、缓存命中、模型与实际扣费都会在控制台的「使用记录」中实时呈现，也支持通过 Key 用量查询页单独查询。',
+      'Input/output tokens, cache hits, model, and exact charges appear in real time under Console Usage Records or via the standalone Key Usage page.',
+    ),
+  },
+])
 
 async function copyConfig() {
   try {

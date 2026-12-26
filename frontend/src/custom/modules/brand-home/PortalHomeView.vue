@@ -2,26 +2,26 @@
   <div class="portal-home">
     <!-- High-Blur Sticky Apple Glass Top Bar -->
     <header class="pt-header">
-      <nav class="pt-shell pt-nav" aria-label="主导航">
+      <nav class="pt-shell pt-nav" :aria-label="bi('主导航', 'Primary navigation')">
         <router-link to="/" class="pt-brand">
           <SiteLogo :src="siteLogo" class="pt-logo" />
           <span>{{ siteName }}</span>
         </router-link>
 
         <div class="pt-nav-links">
-          <a href="#pt-pillars">控制面</a>
-          <a href="#pt-workflow">接入流程</a>
-          <a href="#pt-boundaries">服务边界</a>
-          <router-link to="/model-plaza">模型广场</router-link>
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">文档</a>
+          <a href="#pt-pillars">{{ bi('控制面', 'Control Plane') }}</a>
+          <a href="#pt-workflow">{{ bi('接入流程', 'Workflow') }}</a>
+          <a href="#pt-boundaries">{{ bi('服务边界', 'Boundaries') }}</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('文档', 'Docs') }}</a>
         </div>
 
         <div class="pt-nav-actions">
           <LocaleSwitcher />
           <ThemeSwitcher />
-          <router-link v-if="!isAuthenticated" to="/login" class="pt-link-btn">登录</router-link>
+          <router-link v-if="!isAuthenticated" to="/login" class="pt-link-btn">{{ bi('登录', 'Sign In') }}</router-link>
           <router-link :to="consolePath" class="pt-primary-btn">
-            {{ isAuthenticated ? '进入控制台' : '免费注册' }}
+            {{ isAuthenticated ? bi('进入控制台', 'Dashboard') : bi('免费注册', 'Sign Up') }}
           </router-link>
         </div>
       </nav>
@@ -32,18 +32,27 @@
       <section class="pt-hero-stage">
         <div class="pt-shell pt-hero-grid">
           <div class="pt-hero-copy">
-            <span class="pt-kicker-pill">独立智能工具访问与治理门户</span>
-            <h1 class="pt-h1">One portal for smart-tool access management.</h1>
+            <span class="pt-kicker-pill">{{ bi('独立智能工具访问与治理门户', 'Independent smart-tool access portal') }}</span>
+            <h1 class="pt-h1">
+              {{ bi('一个门户，统一治理全部智能模型接入。', 'One portal for smart-tool access management.') }}
+            </h1>
             <p class="pt-hero-desc">
-              为个人开发者与研发团队打造的统一工作空间：集中管理账号权限、调用记录、配额提醒与支持沟通。公开首页仅展示清晰的服务边界，实际能力以登录后控制台为准。
+              {{
+                bi(
+                  '为个人开发者与研发团队打造的统一工作空间：集中管理账号权限、调用记录、配额提醒与支持沟通。公开首页仅展示清晰的服务边界，实际能力以登录后控制台为准。',
+                  'A unified workspace for individual developers and engineering teams to manage access permissions, usage records, quota alerts, and support communication. Public pages outline service boundaries; live controls follow the signed-in console.',
+                )
+              }}
             </p>
-            <p class="pt-disclosure">服务边界与计费规则透明披露 · 每一笔请求均可追溯</p>
+            <p class="pt-disclosure">
+              {{ bi('服务边界与计费规则透明披露 · 每一笔请求均可追溯', 'Service boundaries and usage rules disclosed up front · Every request traceable') }}
+            </p>
             <div class="pt-hero-cta">
               <router-link :to="consolePath" class="pt-primary-btn pt-btn-lg">
-                {{ isAuthenticated ? '打开控制台' : '创建免费账号' }}
+                {{ isAuthenticated ? bi('打开控制台', 'Open Console') : bi('创建免费账号', 'Create a free account') }}
               </router-link>
               <a :href="docUrl" target="_blank" rel="noopener noreferrer" class="pt-secondary-btn pt-btn-lg">
-                阅读文档
+                {{ bi('阅读文档', 'Read the docs') }}
               </a>
             </div>
           </div>
@@ -52,17 +61,15 @@
           <div class="pt-hero-panel">
             <div class="pt-panel-head">
               <span class="pt-pulse-dot"></span>
-              <span class="pt-panel-status">多模态请求分析与治理就绪…</span>
+              <span class="pt-panel-status">{{ bi('多模态请求分析与治理就绪…', 'Analysing multimodal requests…') }}</span>
               <span class="pt-panel-tag">LIVE</span>
             </div>
-            <h2 class="pt-panel-title">运行状态一目了然</h2>
-            <p class="pt-panel-sub">统一控制面让权限、调用明细与支持边界始终清晰可查。</p>
+            <h2 class="pt-panel-title">{{ bi('运行状态一目了然', 'Operational clarity') }}</h2>
+            <p class="pt-panel-sub">
+              {{ bi('统一控制面让权限、调用明细与支持边界始终清晰可查。', 'A unified control surface keeps access, usage records, and support boundaries visible and traceable.') }}
+            </p>
             <div class="pt-chip-row">
-              <span>透明记录</span>
-              <span>并发访问</span>
-              <span>稳定运行</span>
-              <span>广泛兼容</span>
-              <span>按量计费</span>
+              <span v-for="chip in chips" :key="chip">{{ chip }}</span>
             </div>
             <div class="pt-mini-log">
               <div class="pt-log-row">
@@ -100,8 +107,12 @@
       <section id="pt-pillars" class="pt-section">
         <div class="pt-shell">
           <div class="pt-section-head">
-            <h2 class="pt-h2">一个控制面 — 从模型调用到账单核对</h2>
-            <p class="pt-section-sub">账号权限、配额上限、调用日志与技术支持全部汇聚在同一控制台内。</p>
+            <h2 class="pt-h2">
+              {{ bi('一个控制面 — 从模型调用到账单核对', 'One control plane — from usage to reconciliation') }}
+            </h2>
+            <p class="pt-section-sub">
+              {{ bi('账号权限、配额上限、调用日志与技术支持全部汇聚在同一控制台内。', 'Account permissions, quota limits, usage records, and support communication stay visible in one console.') }}
+            </p>
           </div>
           <div class="pt-pillars-grid">
             <article v-for="cap in capabilities" :key="cap.title" class="pt-pillar-card">
@@ -117,7 +128,9 @@
       <section id="pt-workflow" class="pt-section pt-section-tinted">
         <div class="pt-shell">
           <div class="pt-section-head">
-            <h2 class="pt-h2">注册、确认权限、按指引接入 — 几分钟即可完成</h2>
+            <h2 class="pt-h2">
+              {{ bi('注册、确认权限、按指引接入 — 几分钟即可完成', 'Sign up, confirm permissions, follow the guide — done in minutes') }}
+            </h2>
           </div>
           <div class="pt-workflow-grid">
             <article v-for="(s, idx) in workflowSteps" :key="s.title" class="pt-step-card">
@@ -133,8 +146,12 @@
       <section id="pt-boundaries" class="pt-section">
         <div class="pt-shell">
           <div class="pt-section-head">
-            <h2 class="pt-h2">费用、用量与支持规则事前公开</h2>
-            <p class="pt-section-sub">清晰界定服务范围与计费口径，让上线更安心。</p>
+            <h2 class="pt-h2">
+              {{ bi('费用、用量与支持规则事前公开', 'Cost, usage, and support rules disclosed up front') }}
+            </h2>
+            <p class="pt-section-sub">
+              {{ bi('清晰界定服务范围与计费口径，让上线更安心。', 'Understand scope and billing rules clearly before going live.') }}
+            </p>
           </div>
           <div class="pt-boundary-grid">
             <article v-for="b in boundaries" :key="b.title" class="pt-boundary-card">
@@ -147,14 +164,14 @@
           <div class="pt-intake-band">
             <div>
               <span class="pt-intake-kicker">7 × 24 × 365 REQUEST INTAKE</span>
-              <h3>全天候接入与可追溯处理</h3>
-              <p>所有调用、额度提醒与工单沟通均可在控制台内实时核对。</p>
+              <h3>{{ bi('全天候接入与可追溯处理', 'Always-open intake & traceable handling') }}</h3>
+              <p>{{ bi('所有调用、额度提醒与工单沟通均可在控制台内实时核对。', 'Review every request, quota alert, and support ticket directly inside your console.') }}</p>
             </div>
             <div class="pt-intake-actions">
               <router-link :to="consolePath" class="pt-primary-btn pt-btn-lg">
-                {{ isAuthenticated ? '进入控制台' : '登录查看详情' }}
+                {{ isAuthenticated ? bi('进入控制台', 'Open Console') : bi('登录查看详情', 'Sign in to view') }}
               </router-link>
-              <router-link to="/key-usage" class="pt-secondary-btn pt-btn-lg">查询 Key 用量</router-link>
+              <router-link to="/key-usage" class="pt-secondary-btn pt-btn-lg">{{ bi('查询 Key 用量', 'Usage Lookup') }}</router-link>
             </div>
           </div>
         </div>
@@ -165,9 +182,9 @@
       <div class="pt-shell pt-footer-row">
         <span>&copy; {{ currentYear }} {{ siteName }}</span>
         <div class="pt-footer-links">
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">文档</a>
-          <router-link to="/model-plaza">模型广场</router-link>
-          <router-link to="/key-usage">用量查询</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('文档', 'Docs') }}</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <router-link to="/key-usage">{{ bi('用量查询', 'Usage Lookup') }}</router-link>
         </div>
       </div>
     </footer>
@@ -183,7 +200,9 @@ import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { bi } = useBrandHomeLocale()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const siteName = computed(() => resolveSiteName(appStore.cachedPublicSettings?.site_name || appStore.siteName))
@@ -193,34 +212,103 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const consolePath = computed(() => (!authStore.isAuthenticated ? '/login' : authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))
 const currentYear = getCopyrightYear()
 
-const trustMetrics = [
-  { value: '40+', label: '可用配置', note: '实际可用模型与通道以登录后控制台分组为准。' },
-  { value: '3', label: '接入协议模式', note: '覆盖对话、消息与图像生成等主流调用场景。' },
-  { value: '6+', label: '客户端指引', note: '常用 CLI 与 IDE 工具的接入说明集中维护。' },
-  { value: 'ms 级', label: '网关额外开销', note: '转发延迟通常在毫秒级，调用记录逐笔可查。' },
-]
+const chips = computed(() => [
+  bi('透明记录', 'Transparent records'),
+  bi('并发访问', 'Concurrent access'),
+  bi('稳定运行', 'Stable operation'),
+  bi('广泛兼容', 'Broad compatibility'),
+  bi('按量计费', 'Usage based'),
+])
 
-const capabilities = [
-  { icon: 'grid' as const, title: '统一服务门户', desc: '常见智能开发工具的接入配置集中在同一控制台内。' },
-  { icon: 'swap' as const, title: '可用性路由', desc: '综合健康度、剩余配额与延迟调度，异常时自动回退。' },
-  { icon: 'chart' as const, title: '用量记录与配额', desc: '按密钥、模型与时间维度透明核算，支持限额控制。' },
-  { icon: 'shield' as const, title: '权限治理与审计', desc: '支持分组隔离、IP 策略与完整操作留痕。' },
-  { icon: 'server' as const, title: '单次请求可观测', desc: '耗时、Token、缓存命中与扣费明细实时可追踪。' },
-  { icon: 'book' as const, title: '开箱客户端指南', desc: '从首次密钥生成到客户端跑通，提供清晰分步说明。' },
-]
+const trustMetrics = computed(() => [
+  {
+    value: '40+',
+    label: bi('可用配置', 'Available configurations'),
+    note: bi('实际可用模型与通道以登录后控制台分组为准。', 'Actual availability follows the signed-in console and administrator configuration.'),
+  },
+  {
+    value: '3',
+    label: bi('接入协议模式', 'Access patterns'),
+    note: bi('覆盖对话、消息与图像生成等主流调用场景。', 'Covers common chat, message, and generation workflows documented in your account.'),
+  },
+  {
+    value: '6+',
+    label: bi('客户端指引', 'Client guides'),
+    note: bi('常用 CLI 与 IDE 工具的接入说明集中维护。', 'Common client setup instructions are centralized inside the console.'),
+  },
+  {
+    value: bi('ms 级', 'ms'),
+    label: bi('网关额外开销', 'Service overhead'),
+    note: bi('转发延迟通常在毫秒级，调用记录逐笔可查。', 'Additional handling latency is typically milliseconds with full per-request audit logs.'),
+  },
+])
 
-const workflowSteps = [
-  { title: '注册并登录账号', desc: '创建账户后即可查看服务说明、可用分组与额度信息。' },
-  { title: '确认权限与密钥', desc: '按项目或环境分配独立 API Key，设置预算与有效期。' },
-  { title: '按指引完成接入', desc: '将 Base URL 与密钥填入客户端，几分钟内完成上线。' },
-]
+const capabilities = computed(() => [
+  {
+    icon: 'grid' as const,
+    title: bi('统一服务门户', 'Unified service portal'),
+    desc: bi('常见智能开发工具的接入配置集中在同一控制台内。', 'Access guidance for common developer workflows centralized in one console.'),
+  },
+  {
+    icon: 'swap' as const,
+    title: bi('可用性路由', 'Availability routing'),
+    desc: bi('综合健康度、剩余配额与延迟调度，异常时自动回退。', 'Routes by health, remaining quota, and latency with automatic failover.'),
+  },
+  {
+    icon: 'chart' as const,
+    title: bi('用量记录与配额', 'Usage records & quota'),
+    desc: bi('按密钥、模型与时间维度透明核算，支持限额控制。', 'Transparent token and spend metering per key, model, and time window.'),
+  },
+  {
+    icon: 'shield' as const,
+    title: bi('权限治理与审计', 'Permission governance & audit'),
+    desc: bi('支持分组隔离、IP 策略与完整操作留痕。', 'Group isolation, IP allowlists, and complete operational audit trails.'),
+  },
+  {
+    icon: 'server' as const,
+    title: bi('单次请求可观测', 'Per-request observability'),
+    desc: bi('耗时、Token、缓存命中与扣费明细实时可追踪。', 'Inspect latency, tokens, cache hits, and exact cost on every call.'),
+  },
+  {
+    icon: 'book' as const,
+    title: bi('开箱客户端指南', 'Client guidance'),
+    desc: bi('从首次密钥生成到客户端跑通，提供清晰分步说明。', 'Step-by-step setup guides from first API key to live client requests.'),
+  },
+])
 
-const boundaries = [
-  { title: '服务边界', desc: '公开首页展示平台结构与规则，具体模型权限随账户分组配置生效。' },
-  { title: '费用边界', desc: '按实际请求 Token 与分组倍率计费，控制台随时核对账单明细。' },
-  { title: '订单与退款', desc: '充值记录、赠送明细与订单状态全程留痕，清晰可查。' },
-  { title: '安全与防滥用', desc: '支持 2FA、Passkey 与风控保护，保障账户与密钥安全。' },
-]
+const workflowSteps = computed(() => [
+  {
+    title: bi('注册并登录账号', 'Sign up and sign in'),
+    desc: bi('创建账户后即可查看服务说明、可用分组与额度信息。', 'Create an account to review service notes, available groups, and balance.'),
+  },
+  {
+    title: bi('确认权限与密钥', 'Confirm permissions'),
+    desc: bi('按项目或环境分配独立 API Key，设置预算与有效期。', 'Issue dedicated API keys per project with independent quota limits.'),
+  },
+  {
+    title: bi('按指引完成接入', 'Follow the guide'),
+    desc: bi('将 Base URL 与密钥填入客户端，几分钟内完成上线。', 'Configure your client Base URL and key to go live within minutes.'),
+  },
+])
+
+const boundaries = computed(() => [
+  {
+    title: bi('服务边界', 'Service boundary'),
+    desc: bi('公开首页展示平台结构与规则，具体模型权限随账户分组配置生效。', 'Public pages describe platform boundaries; live model access follows your assigned groups.'),
+  },
+  {
+    title: bi('费用边界', 'Cost boundary'),
+    desc: bi('按实际请求 Token 与分组倍率计费，控制台随时核对账单明细。', 'Metered strictly by actual tokens and group multipliers, verifiable anytime in console logs.'),
+  },
+  {
+    title: bi('订单与退款', 'Refunds and orders'),
+    desc: bi('充值记录、赠送明细与订单状态全程留痕，清晰可查。', 'Top-up orders, bonus credits, and settlement states stay transparent end to end.'),
+  },
+  {
+    title: bi('安全与防滥用', 'Security and abuse'),
+    desc: bi('支持 2FA、Passkey 与风控保护，保障账户与密钥安全。', 'Protected with 2FA, Passkeys, and risk controls to safeguard keys and balances.'),
+  },
+])
 </script>
 
 <style scoped>

@@ -1,26 +1,26 @@
 <template>
   <div class="pixel-home">
-    <a class="av-skip-link" href="#av-main">跳至主要内容</a>
+    <a class="av-skip-link" href="#av-main">{{ bi('跳至主要内容', 'Skip to main content') }}</a>
 
     <!-- Floating Apple-Pixel Header -->
     <header class="av-header">
-      <nav class="av-shell av-nav" aria-label="主导航">
-        <a class="av-brand" href="/" :aria-label="`${siteName} 首页`">
+      <nav class="av-shell av-nav" :aria-label="bi('主导航', 'Primary navigation')">
+        <a class="av-brand" href="/" :aria-label="bi(`${siteName} 首页`, `${siteName} Home`)">
           <SiteLogo :src="appStore.siteLogo" class="av-brand-mark" alt="" />
           <span>{{ siteName }}</span>
         </a>
 
         <div class="av-nav-links">
-          <a class="av-nav-link" href="#av-features">核心能力</a>
-          <a class="av-nav-link" href="#av-models">支持模型</a>
-          <a class="av-nav-link" href="#av-quickstart">快速接入</a>
+          <a class="av-nav-link" href="#av-features">{{ bi('核心能力', 'Features') }}</a>
+          <a class="av-nav-link" href="#av-models">{{ bi('支持模型', 'Models') }}</a>
+          <a class="av-nav-link" href="#av-quickstart">{{ bi('快速接入', 'Quick Start') }}</a>
         </div>
 
         <div class="av-nav-actions">
           <LocaleSwitcher />
           <ThemeSwitcher />
           <a class="av-button av-button-primary" :href="consolePath">
-            进入控制台
+            {{ bi('进入控制台', 'Open Console') }}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h14M13 6l6 6-6 6" />
             </svg>
@@ -35,26 +35,36 @@
         <div class="av-hero-copy">
           <div class="av-eyebrow">
             <span class="av-status-dot" aria-hidden="true"></span>
-            AI API 网关已就绪
+            {{ bi('AI API 网关已就绪', 'AI API Gateway Ready') }}
           </div>
 
           <h1 id="av-hero-title" class="av-title">
-            一个 API，<span class="av-title-accent">统一调用</span>多种 AI 模型
+            <template v-if="isZh">
+              一个 API，<span class="av-title-accent">统一调用</span>多种 AI 模型
+            </template>
+            <template v-else>
+              One API to <span class="av-title-accent">Unify</span> Every AI Model
+            </template>
           </h1>
 
           <p class="av-lede">
-            一个 API 密钥，统一调用 Claude、GPT、Gemini 等模型。{{ siteName }} 自动完成上游调度、会话保持与用量统计，让接入更简单，运行更稳定。
+            {{
+              bi(
+                `一个 API 密钥，统一调用 Claude、GPT、Gemini 等模型。${siteName} 自动完成上游调度、会话保持与用量统计，让接入更简单，运行更稳定。`,
+                `One API key to reach Claude, GPT, Gemini, and more. ${siteName} handles upstream routing, sticky sessions, and transparent billing automatically.`,
+              )
+            }}
           </p>
 
           <div class="av-hero-actions">
             <a class="av-button av-button-primary" :href="consolePath">
-              开始使用
+              {{ bi('开始使用', 'Get Started') }}
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </a>
             <a class="av-button av-button-secondary" href="#av-quickstart">
-              查看接入方式
+              {{ bi('查看接入方式', 'View Integration') }}
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M8 9l3 3-3 3M13 15h3" />
                 <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -62,24 +72,24 @@
             </a>
           </div>
 
-          <div class="av-proof-row" aria-label="平台优势">
+          <div class="av-proof-row" :aria-label="bi('平台优势', 'Platform highlights')">
             <div class="av-proof">
               <strong>1 API</strong>
-              <span>统一接入入口</span>
+              <span>{{ bi('统一接入入口', 'Unified Endpoint') }}</span>
             </div>
             <div class="av-proof">
               <strong>Multi</strong>
-              <span>多上游智能调度</span>
+              <span>{{ bi('多上游智能调度', 'Smart Upstream Routing') }}</span>
             </div>
             <div class="av-proof">
               <strong>Usage</strong>
-              <span>按实际用量计费</span>
+              <span>{{ bi('按实际用量计费', 'Pay-as-you-go Metering') }}</span>
             </div>
           </div>
         </div>
 
         <!-- Pixel Terminal Stage with Floating Glass Badges -->
-        <div class="av-hero-visual" aria-label="DaiGua API 请求示意">
+        <div class="av-hero-visual" :aria-label="bi(`${siteName} API 请求示意`, `${siteName} API request preview`)">
           <div class="av-visual-backdrop" aria-hidden="true"></div>
 
           <div class="av-float-card av-float-card-route" aria-hidden="true">
@@ -89,7 +99,7 @@
               </svg>
             </span>
             <span class="av-float-copy">
-              <strong>智能路由</strong>
+              <strong>{{ bi('智能路由', 'Smart Routing') }}</strong>
               <span>UPSTREAM / OK</span>
             </span>
           </div>
@@ -118,7 +128,7 @@
               </svg>
             </span>
             <span class="av-float-copy">
-              <strong>请求成功</strong>
+              <strong>{{ bi('请求成功', 'Request Succeeded') }}</strong>
               <span>STATUS / 200</span>
             </span>
           </div>
@@ -126,30 +136,30 @@
       </section>
 
       <!-- Value Strip -->
-      <div class="av-shell av-value-strip" aria-label="平台能力摘要">
+      <div class="av-shell av-value-strip" :aria-label="bi('平台能力摘要', 'Platform capabilities summary')">
         <div class="av-value">
           <span class="av-value-icon av-tone-teal" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M4 7h16v10H4zM8 4v3M16 4v3M8 17v3M16 17v3" /></svg>
           </span>
-          <span><strong>一键接入</strong><span>兼容主流接口</span></span>
+          <span><strong>{{ bi('一键接入', 'Instant Setup') }}</strong><span>{{ bi('兼容主流接口', 'Standard Protocols') }}</span></span>
         </div>
         <div class="av-value">
           <span class="av-value-icon av-tone-coral" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M4 12a8 8 0 1 0 8-8M4 4v6h6" /></svg>
           </span>
-          <span><strong>会话保持</strong><span>上下文自然延续</span></span>
+          <span><strong>{{ bi('会话保持', 'Sticky Sessions') }}</strong><span>{{ bi('上下文自然延续', 'Consistent Context') }}</span></span>
         </div>
         <div class="av-value">
           <span class="av-value-icon av-tone-amber" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M5 19V9M12 19V5M19 19v-7" /></svg>
           </span>
-          <span><strong>透明用量</strong><span>额度清晰可控</span></span>
+          <span><strong>{{ bi('透明用量', 'Clear Metering') }}</strong><span>{{ bi('额度清晰可控', 'Full Cost Control') }}</span></span>
         </div>
         <div class="av-value">
           <span class="av-value-icon av-tone-blue" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4zM9 12l2 2 4-5" /></svg>
           </span>
-          <span><strong>稳定调度</strong><span>上游自动切换</span></span>
+          <span><strong>{{ bi('稳定调度', 'Auto Failover') }}</strong><span>{{ bi('上游自动切换', 'Resilient Pools') }}</span></span>
         </div>
       </div>
 
@@ -158,8 +168,17 @@
         <div class="av-shell">
           <div class="av-section-heading">
             <div class="av-kicker">Core Features</div>
-            <h2 id="av-feature-title" class="av-section-title">统一接口，稳定连接多种 AI 模型</h2>
-            <p class="av-section-desc">从第一次请求到团队用量管理，{{ siteName }} 把分散的模型能力收进一个清晰、可靠的入口。</p>
+            <h2 id="av-feature-title" class="av-section-title">
+              {{ bi('统一接口，稳定连接多种 AI 模型', 'One Interface, Reliably Connected to Every Model') }}
+            </h2>
+            <p class="av-section-desc">
+              {{
+                bi(
+                  `从第一次请求到团队用量管理，${siteName} 把分散的模型能力收进一个清晰、可靠的入口。`,
+                  `From your first request to team-wide quota governance, ${siteName} consolidates fragmented providers into one dependable gateway.`,
+                )
+              }}
+            </p>
           </div>
 
           <div class="av-feature-grid">
@@ -168,8 +187,8 @@
               <span class="av-feature-icon av-tone-teal" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M5 5h5v5H5zM14 14h5v5h-5zM14 5h5v5h-5zM5 14h5v5H5zM10 7h4M7 10v4M17 10v4M10 17h4" /></svg>
               </span>
-              <h3>统一 API，少写重复代码</h3>
-              <p>获取一个 API 密钥，即可调用所有已接入模型。减少多套 SDK、鉴权和账单带来的维护成本。</p>
+              <h3>{{ bi('统一 API，少写重复代码', 'Unified API, Less Boilerplate') }}</h3>
+              <p>{{ bi('获取一个 API 密钥，即可调用所有已接入模型。减少多套 SDK、鉴权和账单带来的维护成本。', 'Issue one API key to call every integrated model without juggling multiple SDKs, credentials, or billing accounts.') }}</p>
             </article>
 
             <article class="av-feature-card">
@@ -177,8 +196,8 @@
               <span class="av-feature-icon av-tone-amber" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M4 12h4l2-5 4 10 2-5h4M4 5v14h16" /></svg>
               </span>
-              <h3>智能调度，稳定响应</h3>
-              <p>多个上游账号自动切换和负载均衡。健康状态实时参与调度，让单点波动不再打断工作流。</p>
+              <h3>{{ bi('智能调度，稳定响应', 'Smart Routing, Steady Latency') }}</h3>
+              <p>{{ bi('多个上游账号自动切换和负载均衡。健康状态实时参与调度，让单点波动不再打断工作流。', 'Health-aware load balancing across upstream account pools keeps long sessions resilient against single-account rate limits.') }}</p>
             </article>
 
             <article class="av-feature-card">
@@ -186,8 +205,8 @@
               <span class="av-feature-icon av-tone-coral" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="square"><path d="M4 6h16v12H4zM7 10h5M7 14h3M16 10v4" /></svg>
               </span>
-              <h3>按量计费，用量透明</h3>
-              <p>按实际使用量计费，支持额度控制与团队用量查看。每一次调用都清晰可追踪，更容易管理成本。</p>
+              <h3>{{ bi('按量计费，用量透明', 'Transparent Usage & Quotas') }}</h3>
+              <p>{{ bi('按实际使用量计费，支持额度控制与团队用量查看。每一次调用都清晰可追踪，更容易管理成本。', 'Real-time token and cache accounting with per-key quota controls makes every request auditable and predictable.') }}</p>
             </article>
           </div>
         </div>
@@ -198,15 +217,15 @@
         <div class="av-shell av-models-layout">
           <div class="av-models-copy">
             <div class="av-kicker">Model Hub</div>
-            <h2 id="av-model-title" class="av-section-title">已支持的 AI 模型</h2>
-            <p>在同一套调用方式中选择合适的模型，让产品更灵活，也让不同任务各得其所。</p>
+            <h2 id="av-model-title" class="av-section-title">{{ bi('已支持的 AI 模型', 'Supported AI Models') }}</h2>
+            <p>{{ bi('在同一套调用方式中选择合适的模型，让产品更灵活，也让不同任务各得其所。', 'Pick the right model for every task behind a single consistent integration.') }}</p>
             <a class="av-button av-button-secondary" :href="consolePath">
-              查看可用模型
+              {{ bi('查看可用模型', 'Explore Available Models') }}
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </a>
           </div>
 
-          <div class="av-model-grid" aria-label="已支持的模型平台">
+          <div class="av-model-grid" :aria-label="bi('已支持的模型平台', 'Supported model platforms')">
             <div class="av-model-card">
               <span class="av-model-pixel av-tone-coral" aria-hidden="true">C</span>
               <span class="av-model-copy"><strong>Claude</strong><span>SUPPORTED</span></span>
@@ -225,7 +244,7 @@
             </div>
             <div class="av-model-card">
               <span class="av-model-pixel av-tone-amber" aria-hidden="true">+</span>
-              <span class="av-model-copy"><strong>更多模型</strong><span>持续接入</span></span>
+              <span class="av-model-copy"><strong>{{ bi('更多模型', 'More Models') }}</strong><span>{{ bi('持续接入', 'EXPANDING') }}</span></span>
             </div>
           </div>
         </div>
@@ -236,34 +255,34 @@
         <div class="av-shell">
           <div class="av-section-heading">
             <div class="av-kicker">Quick Start</div>
-            <h2 id="av-quickstart-title" class="av-section-title">三步完成接入</h2>
-            <p class="av-section-desc">把时间花在产品上，而不是重复配置不同模型供应商。</p>
+            <h2 id="av-quickstart-title" class="av-section-title">{{ bi('三步完成接入', 'Go Live in Three Steps') }}</h2>
+            <p class="av-section-desc">{{ bi('把时间花在产品上，而不是重复配置不同模型供应商。', 'Spend time building your product instead of re-configuring providers.') }}</p>
           </div>
 
           <div class="av-steps">
             <article class="av-step">
               <span class="av-step-badge">1</span>
-              <h3>创建账号</h3>
-              <p>登录 {{ siteName }} 控制台，完成基础账户设置。</p>
+              <h3>{{ bi('创建账号', 'Create Account') }}</h3>
+              <p>{{ bi(`登录 ${siteName} 控制台，完成基础账户设置。`, `Sign in to the ${siteName} console and check your available groups.`) }}</p>
             </article>
             <article class="av-step">
               <span class="av-step-badge">2</span>
-              <h3>获取密钥</h3>
-              <p>创建 API 密钥，并为不同项目设置独立额度。</p>
+              <h3>{{ bi('获取密钥', 'Generate API Key') }}</h3>
+              <p>{{ bi('创建 API 密钥，并为不同项目设置独立额度。', 'Create dedicated API keys with per-project quotas and limits.') }}</p>
             </article>
             <article class="av-step">
               <span class="av-step-badge">3</span>
-              <h3>发送请求</h3>
-              <p>替换请求地址与密钥，即可开始调用模型。</p>
+              <h3>{{ bi('发送请求', 'Send Requests') }}</h3>
+              <p>{{ bi('替换请求地址与密钥，即可开始调用模型。', 'Point your Base URL and key to the gateway to start calling models.') }}</p>
             </article>
           </div>
 
           <div class="av-code-panel">
             <div class="av-code-copy">
-              <strong>熟悉的请求方式，更少的接入负担</strong>
-              <p>保留已有开发习惯，用统一入口连接所需模型。</p>
+              <strong>{{ bi('熟悉的请求方式，更少的接入负担', 'Familiar Requests, Minimal Friction') }}</strong>
+              <p>{{ bi('保留已有开发习惯，用统一入口连接所需模型。', 'Keep your existing tools and SDKs while routing through one endpoint.') }}</p>
             </div>
-            <div class="av-code" role="img" aria-label="DaiGua API curl 请求示例"><span class="muted">curl</span> {{ apiOrigin }}/v1/chat/completions \
+            <div class="av-code" role="img" :aria-label="bi(`${siteName} API curl 请求示例`, `${siteName} API curl example`)"><span class="muted">curl</span> {{ apiOrigin }}/v1/chat/completions \
   -H <span class="value">"Authorization: Bearer $DAIGUA_API_KEY"</span> \
   -H <span class="value">"Content-Type: application/json"</span> \
   -d <span class="value">'{</span>
@@ -277,10 +296,10 @@
       <!-- Bottom CTA Band -->
       <section class="av-shell av-cta-wrap" aria-labelledby="av-cta-title">
         <div class="av-cta">
-          <h2 id="av-cta-title">从一个 API 开始调用多种模型</h2>
-          <p>从一个 API 密钥开始，把多个模型带进你的下一次构建。</p>
+          <h2 id="av-cta-title">{{ bi('从一个 API 开始调用多种模型', 'Start Calling Every Model Through One API') }}</h2>
+          <p>{{ bi('从一个 API 密钥开始，把多个模型带进你的下一次构建。', 'Create a key and bring multi-model intelligence into your next build.') }}</p>
           <a class="av-button av-button-cta" :href="consolePath">
-            进入 {{ siteName }} 控制台
+            {{ bi(`进入 ${siteName} 控制台`, `Open ${siteName} Console`) }}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </a>
         </div>
@@ -291,13 +310,13 @@
       <div class="av-shell av-footer-inner">
         <div>
           <strong>{{ siteName }}</strong><br />
-          <span>多模型 AI API 服务</span>
+          <span>{{ bi('多模型 AI API 服务', 'Multi-Model AI API Gateway') }}</span>
         </div>
         <div class="av-footer-links">
-          <a href="#av-features">核心能力</a>
-          <a href="#av-models">支持模型</a>
-          <a href="#av-quickstart">快速接入</a>
-          <a href="/docs" target="_blank" rel="noopener noreferrer">开发文档</a>
+          <a href="#av-features">{{ bi('核心能力', 'Features') }}</a>
+          <a href="#av-models">{{ bi('支持模型', 'Models') }}</a>
+          <a href="#av-quickstart">{{ bi('快速接入', 'Quick Start') }}</a>
+          <a href="/docs" target="_blank" rel="noopener noreferrer">{{ bi('开发文档', 'Docs') }}</a>
         </div>
         <div>&copy; {{ currentYear }} {{ siteName }}</div>
       </div>
@@ -312,7 +331,9 @@ import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { isZh, bi } = useBrandHomeLocale()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const siteName = computed(() => resolveSiteName(appStore.siteName))

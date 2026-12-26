@@ -6,9 +6,10 @@
         <span>{{ siteName }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+        <LocaleSwitcher />
         <ThemeSwitcher />
         <router-link class="account-link" :to="isAuthenticated ? dashboardPath : '/login'">
-          {{ isAuthenticated ? '控制台' : '登录' }}
+          {{ isAuthenticated ? bi('控制台', 'Dashboard') : bi('登录', 'Sign In') }}
         </router-link>
       </div>
     </header>
@@ -24,8 +25,11 @@ import ChromiumDinoRunner from './ChromiumDinoRunner.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { resolveSiteName } from '@/custom/branding'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { bi } = useBrandHomeLocale()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const siteName = computed(() => resolveSiteName(appStore.siteName))

@@ -2,23 +2,23 @@
   <div class="shour-home">
     <!-- Minimal Transparent Editorial Top Bar -->
     <header class="sh-header">
-      <nav class="sh-nav" aria-label="主导航">
+      <nav class="sh-nav" :aria-label="bi('主导航', 'Primary navigation')">
         <router-link to="/" class="sh-brand">
           <SiteLogo :src="siteLogo" class="sh-brand-logo" />
           <span>{{ siteName }}</span>
         </router-link>
 
         <div class="sh-links">
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">新手教程</a>
-          <router-link to="/model-plaza">模型广场</router-link>
-          <router-link to="/key-usage">用量查询</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('新手教程', 'Quick Guide') }}</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <router-link to="/key-usage">{{ bi('用量查询', 'Usage Lookup') }}</router-link>
         </div>
 
         <div class="sh-actions">
           <LocaleSwitcher />
           <ThemeSwitcher />
           <router-link :to="consolePath" class="sh-pill-btn">
-            {{ isAuthenticated ? '控制台' : '登录' }}
+            {{ isAuthenticated ? bi('控制台', 'Console') : bi('登录', 'Sign In') }}
           </router-link>
         </div>
       </nav>
@@ -53,13 +53,13 @@
 
           <div class="sh-hero-actions">
             <router-link :to="consolePath" class="sh-btn-primary">
-              获取 API Key <span aria-hidden="true">↗</span>
+              {{ bi('获取 API Key', 'Get API Key') }} <span aria-hidden="true">↗</span>
             </router-link>
-            <router-link v-if="!isAuthenticated" to="/login" class="sh-btn-ghost">登录</router-link>
-            <a href="#sh-arch" class="sh-btn-ghost">了解更多</a>
+            <router-link v-if="!isAuthenticated" to="/login" class="sh-btn-ghost">{{ bi('登录', 'Sign In') }}</router-link>
+            <a href="#sh-arch" class="sh-btn-ghost">{{ bi('了解更多', 'Learn More') }}</a>
           </div>
 
-          <a href="#sh-arch" class="sh-scroll-cue" aria-label="向下浏览">
+          <a href="#sh-arch" class="sh-scroll-cue" :aria-label="bi('向下浏览', 'Scroll down')">
             <span></span>
           </a>
         </div>
@@ -69,16 +69,23 @@
       <section id="sh-arch" class="sh-section">
         <div class="sh-shell">
           <div class="sh-fig-line">
-            <span>FIG. 02 &nbsp;/&nbsp; 快速接入与架构</span>
+            <span>{{ bi('FIG. 02  /  快速接入与架构', 'FIG. 02  /  INTEGRATION & ARCHITECTURE') }}</span>
             <div class="sh-fig-links">
-              <a :href="docUrl" target="_blank" rel="noopener noreferrer">新手教程 →</a>
-              <router-link to="/model-plaza">浏览模型广场 →</router-link>
-              <router-link to="/key-usage">查询 Key 用量 →</router-link>
+              <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('新手教程 →', 'Docs →') }}</a>
+              <router-link to="/model-plaza">{{ bi('浏览模型广场 →', 'Model Plaza →') }}</router-link>
+              <router-link to="/key-usage">{{ bi('查询 Key 用量 →', 'Key Usage →') }}</router-link>
             </div>
           </div>
 
-          <h2 class="sh-h2">一套密钥，接入你常用的全部客户端。</h2>
-          <p class="sh-sub">无需反复配置多个订阅账号与代理，替换 Base URL 与 API Key 即可直接切换主流模型。</p>
+          <h2 class="sh-h2">{{ bi('一套密钥，接入你常用的全部客户端。', 'One key for every client in your daily stack.') }}</h2>
+          <p class="sh-sub">
+            {{
+              bi(
+                '无需反复配置多个订阅账号与代理，替换 Base URL 与 API Key 即可直接切换主流模型。',
+                'Skip juggling multiple subscriptions and proxies. Swap in your Base URL and API key to reach every flagship model directly.',
+              )
+            }}
+          </p>
 
           <div class="sh-split">
             <div class="sh-pillars">
@@ -107,12 +114,12 @@
                   </button>
                 </div>
                 <button type="button" class="sh-copy-btn" @click="copySnippet">
-                  {{ copied ? '已复制' : '复制配置' }}
+                  {{ copied ? bi('已复制', 'Copied') : bi('复制配置', 'Copy Config') }}
                 </button>
               </div>
               <pre class="sh-code" data-terminal-code>{{ currentSnippet }}</pre>
               <div class="sh-endpoint-bar">
-                <span class="sh-ep-caption">支持原生协议直通</span>
+                <span class="sh-ep-caption">{{ bi('支持原生协议直通', 'Native protocol pass-through') }}</span>
                 <div class="sh-ep-list">
                   <code v-for="ep in endpoints.slice(0, 4)" :key="ep">{{ ep }}</code>
                 </div>
@@ -126,11 +133,11 @@
       <section class="sh-section sh-closing">
         <div class="sh-shell sh-closing-inner">
           <span class="sh-fig-tag">FIG. 03 &nbsp;/&nbsp; GLYPH</span>
-          <h2 class="sh-closing-title">从一个密钥开始。</h2>
-          <p class="sh-closing-desc">注册即可创建密钥，按量付费，随时停用。</p>
+          <h2 class="sh-closing-title">{{ bi('从一个密钥开始。', 'Start with a single key.') }}</h2>
+          <p class="sh-closing-desc">{{ bi('注册即可创建密钥，按量付费，随时停用。', 'Create a key in seconds, pay strictly by usage, and revoke anytime.') }}</p>
           <div class="sh-hero-actions">
-            <router-link :to="consolePath" class="sh-btn-primary">获取 API Key ↗</router-link>
-            <router-link to="/model-plaza" class="sh-btn-ghost">模型广场 →</router-link>
+            <router-link :to="consolePath" class="sh-btn-primary">{{ bi('获取 API Key ↗', 'Get API Key ↗') }}</router-link>
+            <router-link to="/model-plaza" class="sh-btn-ghost">{{ bi('模型广场 →', 'Model Plaza →') }}</router-link>
           </div>
         </div>
       </section>
@@ -140,9 +147,9 @@
       <div class="sh-shell sh-footer-row">
         <span>&copy; {{ currentYear }} {{ siteName }}</span>
         <div class="sh-footer-links">
-          <a :href="docUrl" target="_blank" rel="noopener noreferrer">新手教程</a>
-          <router-link to="/model-plaza">模型广场</router-link>
-          <router-link to="/key-usage">Key 用量查询</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">{{ bi('新手教程', 'Guide') }}</a>
+          <router-link to="/model-plaza">{{ bi('模型广场', 'Model Plaza') }}</router-link>
+          <router-link to="/key-usage">{{ bi('Key 用量查询', 'Key Usage') }}</router-link>
         </div>
       </div>
     </footer>
@@ -157,12 +164,14 @@ import { sanitizeUrl } from '@/utils/url'
 import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
+import { useBrandHomeLocale } from './useBrandHomeLocale'
 
+const { bi } = useBrandHomeLocale()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const siteName = computed(() => resolveSiteName(appStore.cachedPublicSettings?.site_name || appStore.siteName))
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'Subscription to API Conversion Platform')
+const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || bi('多模型原生协议 AI API 网关平台', 'Subscription to API Conversion Platform'))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || '/docs'))
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const consolePath = computed(() => (!authStore.isAuthenticated ? '/login' : authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))
@@ -177,11 +186,32 @@ const wordmarkParts = computed(() => {
 })
 
 const endpoints = ['/v1/messages', '/v1/responses', '/v1/chat/completions', '/v1beta/models', '/v1/images/generations']
-const pillars = [
-  { num: '01', title: '多协议原样转发', desc: '原生兼容 Messages、Responses、Chat Completions 与 Gemini 协议，零转译损耗。' },
-  { num: '02', title: '多号池智能调度', desc: '自动负载均衡与异常切换，单账号限流不中断长会话与批量任务。' },
-  { num: '03', title: '实时透明计量', desc: '按实际 Token 与缓存命中精确核算，支持独立 Key 用量查询与配额上限。' },
-]
+const pillars = computed(() => [
+  {
+    num: '01',
+    title: bi('多协议原样转发', 'Native Protocol Pass-Through'),
+    desc: bi(
+      '原生兼容 Messages、Responses、Chat Completions 与 Gemini 协议，零转译损耗。',
+      'Direct compatibility with Messages, Responses, Chat Completions, and Gemini endpoints with zero translation loss.',
+    ),
+  },
+  {
+    num: '02',
+    title: bi('多号池智能调度', 'Multi-Pool Smart Scheduling'),
+    desc: bi(
+      '自动负载均衡与异常切换，单账号限流不中断长会话与批量任务。',
+      'Automatic load balancing and failover keep long-running sessions resilient against upstream rate limits.',
+    ),
+  },
+  {
+    num: '03',
+    title: bi('实时透明计量', 'Real-Time Transparent Metering'),
+    desc: bi(
+      '按实际 Token 与缓存命中精确核算，支持独立 Key 用量查询与配额上限。',
+      'Exact token and cache-hit accounting per request, paired with standalone key usage lookup and quota caps.',
+    ),
+  },
+])
 
 const clientTabs = [
   { id: 'claude', label: 'Claude Code' },
@@ -307,8 +337,6 @@ async function copySnippet() {
 /* Hero Poster */
 .sh-hero {
   position: relative;
-  position: relative;
-  z-index: 1;
   min-height: 100vh;
   display: flex;
   align-items: center;
