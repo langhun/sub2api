@@ -1,216 +1,259 @@
 <template>
-  <div class="relative flex min-h-screen flex-col bg-transparent">
-    <BrandHomeHeader
-      badge="Live"
-      :anchors="[
-        { label: '网关能力', href: '#gateway-features' },
-        { label: '快速接入', href: '#gateway-quickstart' },
-        { label: '开始使用', href: '#gateway-cta' },
-      ]"
-    />
-
-    <main class="relative z-10 flex-1 px-4 py-10 sm:px-6 sm:py-14" data-glass-content>
-      <div class="mx-auto max-w-6xl space-y-10">
-        <!-- Hero + Live Telemetry Card -->
-        <section class="card p-6 sm:p-10 lg:p-12">
-          <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
-            <div class="space-y-5">
-              <span class="badge badge-primary">统一的 AI 模型接入平台</span>
-              <h1 class="text-4xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-5xl lg:text-6xl">
-                让每一个想法，<br class="hidden sm:inline" />都有实现的可能
-              </h1>
-              <p class="max-w-xl text-base leading-relaxed text-gray-600 dark:text-dark-300">
-                {{ siteSubtitle }}
-              </p>
-
-              <div class="flex flex-wrap items-center gap-3">
-                <router-link :to="consolePath" class="btn btn-primary px-6 py-3">
-                  立即开始
-                  <Icon name="arrowRight" size="sm" :stroke-width="2" />
-                </router-link>
-                <router-link to="/key-usage" class="btn btn-secondary px-6 py-3">
-                  API Key 用量查询
-                </router-link>
-              </div>
-
-              <!-- Copyable Base URL Bar -->
-              <div class="gateway-sub flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5">
-                <div class="min-w-0">
-                  <span class="block text-[11px] font-medium text-gray-500 dark:text-dark-400">API 接入地址</span>
-                  <code class="block truncate font-mono text-xs font-semibold text-gray-900 dark:text-white sm:text-sm">{{ baseUrl }}</code>
-                </div>
-                <button type="button" class="btn btn-secondary btn-xs shrink-0" @click="copyUrl">
-                  <Icon :name="urlCopied ? 'check' : 'clipboard'" size="xs" />
-                  {{ urlCopied ? '已复制' : '复制地址' }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Live Gateway Status Panel -->
-            <div class="gateway-sub rounded-2xl p-5 space-y-4">
-              <div class="flex items-center justify-between border-b border-gray-200/60 pb-3 dark:border-dark-700/60">
-                <div>
-                  <span class="text-xs font-medium text-gray-500 dark:text-dark-400">网关状态 · 控制台</span>
-                  <div class="mt-0.5 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                    <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-                    <span>服务正常</span>
-                  </div>
-                </div>
-                <span class="badge badge-success font-mono">LIVE · /v1</span>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2.5">
-                <div class="card p-3 text-center">
-                  <div class="text-lg font-bold tabular-nums text-gray-900 dark:text-white">4+</div>
-                  <div class="text-[11px] text-gray-500 dark:text-dark-400">主流模型家族</div>
-                </div>
-                <div class="card p-3 text-center">
-                  <div class="text-lg font-bold tabular-nums text-gray-900 dark:text-white">/v1</div>
-                  <div class="text-[11px] text-gray-500 dark:text-dark-400">统一接口</div>
-                </div>
-                <div class="card p-3 text-center">
-                  <div class="text-lg font-bold tabular-nums text-gray-900 dark:text-white">24H</div>
-                  <div class="text-[11px] text-gray-500 dark:text-dark-400">线路已优化</div>
-                </div>
-              </div>
-
-              <div class="space-y-2">
-                <div class="flex items-center justify-between text-xs text-gray-500 dark:text-dark-400">
-                  <span>支持的主流模型通道</span>
-                  <span class="font-mono">Input · Output · Cache</span>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div v-for="m in liveModels" :key="m" class="card flex items-center justify-between px-3 py-2 text-xs">
-                    <span class="font-semibold text-gray-900 dark:text-white">{{ m }}</span>
-                    <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                      正常
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
+  <div class="gateway-home">
+    <!-- Crisp Top Navigation -->
+    <header class="gw-header">
+      <nav class="gw-shell gw-nav" aria-label="主导航">
+        <router-link to="/" class="gw-brand">
+          <SiteLogo :src="siteLogo" class="gw-logo" />
+          <div class="gw-brand-text">
+            <strong>{{ siteName }}</strong>
+            <span>API GATEWAY</span>
           </div>
-        </section>
+        </router-link>
 
-        <!-- Product Capabilities -->
-        <section id="gateway-features" class="space-y-5">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-widest text-primary-600 dark:text-primary-400">产品能力</p>
-            <h2 class="mt-1 text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">把复杂的模型接入，收进一个接口</h2>
-            <p class="mt-1 text-sm text-gray-600 dark:text-dark-400">统一管理模型、密钥与用量，让每一次调用都稳定、清楚、可控。</p>
-          </div>
-          <div class="grid gap-5 md:grid-cols-3">
-            <article class="card p-6">
-              <span class="badge badge-primary mb-3">自适应路由</span>
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">自动调度，让服务持续在线</h3>
-              <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-dark-400">多账号池根据实时状态自动分流与切换，不必在多个平台之间反复处理异常。</p>
-            </article>
-            <article class="card p-6">
-              <span class="badge badge-success mb-3">用量明细</span>
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">用量和费用，始终清楚</h3>
-              <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-dark-400">按模型、密钥与时间查看调用趋势和成本，个人开发或团队协作都能轻松核对。</p>
-            </article>
-            <article class="card p-6">
-              <span class="badge badge-gray mb-3">标准 SDK</span>
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">熟悉的 SDK，一个接入地址</h3>
-              <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-dark-400">保留现有开发方式，只需替换接口地址与密钥，就能在同一套代码里切换模型。</p>
-            </article>
-          </div>
-        </section>
+        <div class="gw-nav-actions">
+          <a href="#gw-quick" class="gw-nav-link">快速接入</a>
+          <LocaleSwitcher />
+          <ThemeSwitcher />
+          <router-link :to="consolePath" class="gw-btn-primary gw-btn-sm">
+            {{ isAuthenticated ? '控制台' : '登录' }}
+          </router-link>
+        </div>
+      </nav>
+    </header>
 
-        <!-- 3-Step Quickstart + Python / JS Switcher -->
-        <section id="gateway-quickstart" class="card p-6 sm:p-8">
-          <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <main class="gw-shell">
+      <!-- Asymmetric Hero + Floating Live Console Scene -->
+      <section class="gw-hero">
+        <div class="gw-hero-copy">
+          <span class="gw-eyebrow">统一的 AI 模型接入平台</span>
+          <h1 class="gw-h1">让每一个想法，<br />都有实现的可能</h1>
+          <p class="gw-sub">{{ siteSubtitle }}</p>
+
+          <div class="gw-cta-row">
+            <router-link :to="consolePath" class="gw-btn-primary">立即开始</router-link>
+            <router-link to="/key-usage" class="gw-btn-secondary">API Key 用量查询</router-link>
+          </div>
+
+          <div class="gw-url-box">
             <div>
-              <p class="text-xs font-semibold uppercase tracking-widest text-primary-600 dark:text-primary-400">快速接入</p>
-              <h2 class="mt-1 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">三步完成首次调用</h2>
+              <span class="gw-url-label">API 接入地址</span>
+              <code class="gw-url-val">{{ baseUrl }}</code>
             </div>
-            <div class="flex items-center gap-2">
-              <div class="tabs inline-flex">
-                <button type="button" class="tab" :class="{ 'tab-active': lang === 'python' }" @click="lang = 'python'">Python</button>
-                <button type="button" class="tab" :class="{ 'tab-active': lang === 'js' }" @click="lang = 'js'">JavaScript</button>
+            <button type="button" class="gw-copy-btn" @click="copyUrl">
+              {{ urlCopied ? '已复制' : '复制地址' }}
+            </button>
+          </div>
+
+          <div class="gw-inline-tags">
+            <span>智能路由</span>
+            <span>透明计费</span>
+            <span>统一接入</span>
+          </div>
+        </div>
+
+        <!-- Live Console Scene with SVG Trend Chart & Channel Health -->
+        <div class="gw-console-scene">
+          <div class="gw-console-window">
+            <div class="gw-console-head">
+              <div>
+                <span class="gw-console-kicker">网关状态 · 控制台</span>
+                <div class="gw-console-live"><i class="gw-dot"></i>服务正常</div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" @click="copyCode">
-                <Icon :name="codeCopied ? 'check' : 'clipboard'" size="xs" />
-                {{ codeCopied ? '已复制' : '复制代码' }}
-              </button>
+              <span class="gw-live-pill">LIVE · /v1</span>
             </div>
-          </div>
 
-          <div class="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-            <div class="space-y-3">
-              <div v-for="(s, idx) in quickSteps" :key="s.title" class="gateway-sub flex items-start gap-3 rounded-xl p-4">
-                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-100 font-mono text-xs font-bold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ idx + 1 }}</span>
-                <div>
-                  <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ s.title }}</h3>
-                  <p class="mt-1 text-xs leading-relaxed text-gray-600 dark:text-dark-400">{{ s.desc }}</p>
-                </div>
+            <div class="gw-stat-strip">
+              <div class="gw-stat-item">
+                <strong>4+</strong>
+                <span>支持的主流模型</span>
+              </div>
+              <div class="gw-stat-item">
+                <strong>/v1</strong>
+                <span>统一接口</span>
+              </div>
+              <div class="gw-stat-item">
+                <strong>24H</strong>
+                <span>线路已优化</span>
               </div>
             </div>
 
-            <div class="code-box overflow-x-auto rounded-2xl p-5 font-mono text-xs leading-6 text-slate-200 sm:text-sm">
-              <pre class="m-0 bg-transparent p-0 shadow-none">{{ codeSnippet }}</pre>
+            <!-- SVG Usage Trend Sparkline -->
+            <div class="gw-chart-box">
+              <div class="gw-chart-meta">
+                <span>近 24 小时 · API /v1</span>
+                <span>Input · Output · Cache</span>
+              </div>
+              <svg class="gw-sparkline" viewBox="0 0 360 92" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="gwArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#0071e3" stop-opacity="0.28" />
+                    <stop offset="100%" stop-color="#0071e3" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path d="M0 72 C 40 62, 65 44, 108 48 C 148 52, 174 22, 220 28 C 266 34, 300 14, 360 18 L 360 92 L 0 92 Z" fill="url(#gwArea)" />
+                <path class="gw-spark-path" d="M0 72 C 40 62, 65 44, 108 48 C 148 52, 174 22, 220 28 C 266 34, 300 14, 360 18" stroke="#0071e3" stroke-width="2.5" stroke-linecap="round" />
+              </svg>
+            </div>
+
+            <div class="gw-model-status-grid">
+              <div v-for="m in liveModels" :key="m" class="gw-model-row">
+                <strong>{{ m }}</strong>
+                <span class="gw-ok-text"><i></i>服务正常</span>
+              </div>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <!-- Bottom CTA -->
-        <section id="gateway-cta" class="card p-8 text-center sm:p-10">
-          <h2 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">从第一个请求开始，把产品做出来</h2>
-          <p class="mx-auto mt-2 max-w-xl text-sm text-gray-600 dark:text-dark-400">创建密钥并复制接入地址，几分钟内完成首次模型调用。</p>
-          <div class="mt-6 flex flex-wrap justify-center gap-3">
-            <router-link :to="consolePath" class="btn btn-primary px-7 py-3">立即开始</router-link>
-            <router-link to="/key-usage" class="btn btn-secondary px-6 py-3">API Key 用量查询</router-link>
+      <!-- Horizontal Provider Strip -->
+      <section class="gw-provider-strip">
+        <div class="gw-strip-copy">
+          <strong>支持的主流模型</strong>
+          <span>可用模型由密钥所属分组决定</span>
+        </div>
+        <ul class="gw-strip-list">
+          <li v-for="m in liveModels" :key="m">
+            <span class="gw-strip-dot"></span>
+            <span>{{ m }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Asymmetric Bento Capabilities (7:5 + full-width bottom) -->
+      <section class="gw-capabilities">
+        <div class="gw-section-head">
+          <span class="gw-eyebrow">产品能力</span>
+          <h2>把复杂的模型接入，收进一个接口</h2>
+          <p>统一管理模型、密钥与用量，让每一次调用都稳定、清楚、可控。</p>
+        </div>
+
+        <div class="gw-bento">
+          <article class="gw-bento-card gw-bento-wide">
+            <span class="gw-tag">自适应路由</span>
+            <h3>自动调度，让服务持续在线</h3>
+            <p>多账号池根据实时状态自动分流与切换，不必在多个平台之间反复处理异常。</p>
+            <div class="gw-bento-visual">
+              <span>API /v1</span>
+              <span class="gw-arrow">→</span>
+              <span>多账号池 · 故障切换</span>
+              <span class="gw-arrow">→</span>
+              <span class="gw-ok-badge">200 OK</span>
+            </div>
+          </article>
+
+          <article class="gw-bento-card">
+            <span class="gw-tag">用量明细</span>
+            <h3>用量和费用，始终清楚</h3>
+            <p>按模型、密钥与时间查看调用趋势和成本，个人开发或团队协作都能轻松核对。</p>
+            <div class="gw-mini-bars" aria-hidden="true">
+              <i style="height: 45%"></i>
+              <i style="height: 68%"></i>
+              <i style="height: 54%"></i>
+              <i style="height: 86%"></i>
+              <i style="height: 74%"></i>
+              <i style="height: 95%"></i>
+            </div>
+          </article>
+
+          <article class="gw-bento-card gw-bento-full">
+            <div>
+              <span class="gw-tag">标准 SDK</span>
+              <h3>熟悉的 SDK，一个接入地址</h3>
+              <p>保留现有开发方式，只需替换接口地址与密钥，就能在同一套代码里切换模型。</p>
+            </div>
+            <pre class="gw-mini-code">from openai import OpenAI
+client = OpenAI(base_url="/v1")
+print(client.models.list().data)</pre>
+          </article>
+        </div>
+      </section>
+
+      <!-- 2-Column Quick Panel -->
+      <section id="gw-quick" class="gw-quick-panel">
+        <div class="gw-quick-copy">
+          <span class="gw-eyebrow">快速接入</span>
+          <h2>三步完成首次调用</h2>
+          <ol class="gw-step-list">
+            <li><strong>1. 创建 API 密钥</strong><span>登录控制台，为应用选择分组并创建密钥。</span></li>
+            <li><strong>2. 配置服务端</strong><span>把密钥存到环境变量 OPENAI_API_KEY，按示例设置 API 地址。</span></li>
+            <li><strong>3. 验证接入</strong><span>运行示例查看可用模型，调用后在使用记录中核对用量和费用。</span></li>
+          </ol>
+        </div>
+
+        <div class="gw-example-panel">
+          <div class="gw-example-head">
+            <div class="gw-lang-tabs">
+              <button type="button" :class="lang === 'python' && 'is-active'" @click="lang = 'python'">Python</button>
+              <button type="button" :class="lang === 'js' && 'is-active'" @click="lang = 'js'">JavaScript</button>
+            </div>
+            <button type="button" class="gw-copy-btn" @click="copyCode">{{ codeCopied ? '已复制' : '复制代码' }}</button>
           </div>
-        </section>
-      </div>
+          <pre class="gw-code">{{ codeSnippet }}</pre>
+        </div>
+      </section>
+
+      <!-- Signature Blue CTA Band -->
+      <section class="gw-cta-band">
+        <div>
+          <span class="gw-cta-kicker">开始使用</span>
+          <h2>从第一个请求开始，把产品做出来</h2>
+          <p>创建密钥并复制接入地址，几分钟内完成首次模型调用。</p>
+        </div>
+        <router-link :to="consolePath" class="gw-cta-btn">立即开始</router-link>
+      </section>
     </main>
 
-    <BrandHomeFooter />
+    <footer class="gw-footer">
+      <div class="gw-shell gw-footer-row">
+        <span>&copy; {{ currentYear }} {{ siteName }}</span>
+        <div class="gw-footer-links">
+          <router-link to="/model-plaza">模型广场</router-link>
+          <router-link to="/key-usage">API Key 用量查询</router-link>
+          <a :href="docUrl" target="_blank" rel="noopener noreferrer">开发文档</a>
+        </div>
+      </div>
+    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useAppStore, useAuthStore } from '@/stores'
-import BrandHomeHeader from './components/BrandHomeHeader.vue'
-import BrandHomeFooter from './components/BrandHomeFooter.vue'
-import Icon from '@/components/icons/Icon.vue'
+import { getCopyrightYear, resolveSiteName } from '@/custom/branding'
+import { sanitizeUrl } from '@/utils/url'
+import SiteLogo from '@/custom/modules/brand-identity/SiteLogo.vue'
+import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
+import ThemeSwitcher from '@/custom/modules/apple-theme/ThemeSwitcher.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
-
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || '智能路由、透明计费、统一接入 — 几分钟即可完成首次模型调用。')
+const siteName = computed(() => resolveSiteName(appStore.cachedPublicSettings?.site_name || appStore.siteName))
+const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
+const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || '多模型 AI API 转换与智能调度平台')
+const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || '/docs'))
+const isAuthenticated = computed(() => authStore.isAuthenticated)
 const consolePath = computed(() => (!authStore.isAuthenticated ? '/login' : authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))
+const currentYear = getCopyrightYear()
 const baseUrl = computed(() => `${typeof window === 'undefined' ? 'https://api.daigua.icu' : window.location.origin}/v1`)
 
 const liveModels = ['Claude', 'GPT', 'Gemini', 'DeepSeek']
-const quickSteps = [
-  { title: '创建 API 密钥', desc: '登录控制台，为应用选择分组并创建独立密钥。' },
-  { title: '配置服务端', desc: '把密钥存到环境变量 OPENAI_API_KEY 中，按示例设置 API 地址。' },
-  { title: '验证接入', desc: '运行示例查看可用模型，调用后可在使用记录中实时核对用量与费用。' },
-]
-
 const lang = ref<'python' | 'js'>('python')
 const urlCopied = ref(false)
 const codeCopied = ref(false)
 
-const codeSnippet = computed(() => {
-  if (lang.value === 'python') {
-    return `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${baseUrl.value}",\n)\n\nprint(client.models.list().data)`
-  }
-  return `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${baseUrl.value}",\n});\n\nconsole.log((await client.models.list()).data);`
-})
+const codeSnippet = computed(() => (
+  lang.value === 'python'
+    ? `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${baseUrl.value}",\n)\n\nprint(client.models.list().data)`
+    : `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${baseUrl.value}",\n});\n\nconsole.log((await client.models.list()).data);`
+))
 
 async function copyUrl() {
   try {
     await navigator.clipboard?.writeText(baseUrl.value)
     urlCopied.value = true
     setTimeout(() => { urlCopied.value = false }, 1800)
-  } catch {
-    urlCopied.value = false
-  }
+  } catch { urlCopied.value = false }
 }
 
 async function copyCode() {
@@ -218,27 +261,334 @@ async function copyCode() {
     await navigator.clipboard?.writeText(codeSnippet.value)
     codeCopied.value = true
     setTimeout(() => { codeCopied.value = false }, 1800)
-  } catch {
-    codeCopied.value = false
-  }
+  } catch { codeCopied.value = false }
 }
 </script>
 
 <style scoped>
-.gateway-sub {
-  background: var(--ui-subglass, rgb(255 255 255 / 56%));
-  border: 1px solid var(--ui-border-soft, rgb(29 29 31 / 7%));
+/* Inspired by whiteapi.dev/home × Apple Precision Blue SaaS:
+   Cool sapphire-mist canvas (#f4f7fc / #0a1221), crisp frosted bar, floating
+   telemetry console with SVG curve, provider strip, asymmetric 7:5 bento,
+   and a signature deep-blue gradient CTA band. */
+.gateway-home {
+  --gw-bg: rgb(244 247 252 / 50%);
+  --gw-surface: rgb(255 255 255 / 72%);
+  --gw-surface-soft: rgb(255 255 255 / 54%);
+  --gw-ink: #182438;
+  --gw-muted: #4b5d75;
+  --gw-line: rgb(24 36 56 / 11%);
+  --gw-accent: #0071e3;
+  --gw-accent-hover: #005bb8;
+  --gw-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 10px 28px rgb(30 64 175 / 7%), 0 22px 52px rgb(15 23 42 / 7%);
+  min-height: 100vh;
+  background:
+    radial-gradient(880px 440px at 85% 5%, rgb(0 113 227 / 10%), transparent 65%),
+    var(--gw-bg);
+  color: var(--gw-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.code-box {
-  background: rgb(16 24 38 / 92%);
-  border: 1px solid rgb(255 255 255 / 12%);
-  box-shadow: 0 18px 40px rgb(15 23 42 / 22%);
+:global(.dark) .gateway-home {
+  --gw-bg: rgb(10 18 33 / 52%);
+  --gw-surface: rgb(26 34 48 / 74%);
+  --gw-surface-soft: rgb(32 42 58 / 58%);
+  --gw-ink: #f1f5f9;
+  --gw-muted: #a2b0c4;
+  --gw-line: rgb(148 163 184 / 16%);
+  --gw-accent: #2997ff;
+  --gw-accent-hover: #4ea9ff;
+  --gw-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 18px 46px rgb(0 0 0 / 48%);
+  background:
+    radial-gradient(880px 440px at 85% 5%, rgb(41 151 255 / 14%), transparent 65%),
+    var(--gw-bg);
 }
 
-.code-box pre {
-  background: transparent !important;
-  color: inherit !important;
+.gw-shell { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+.gw-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--gw-surface) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid var(--gw-line);
+}
+.gw-nav { display: flex; height: 68px; align-items: center; justify-content: space-between; gap: 16px; }
+.gw-brand { display: inline-flex; align-items: center; gap: 10px; }
+.gw-logo { width: 34px; height: 34px; border-radius: 10px; object-fit: contain; }
+.gw-brand-text strong { display: block; font-size: 15px; line-height: 1.1; }
+.gw-brand-text span { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.14em; color: var(--gw-muted); }
+.gw-nav-actions { display: flex; align-items: center; gap: 12px; }
+.gw-nav-link { font-size: 14px; font-weight: 500; color: var(--gw-muted); }
+.gw-nav-link:hover { color: var(--gw-ink); }
+
+.gw-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 22px;
+  border-radius: 12px;
+  background: var(--gw-accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--gw-accent) 26%, transparent);
+  transition: transform 180ms ease, background-color 180ms ease;
+}
+.gw-btn-primary:hover { transform: translateY(-1px); background: var(--gw-accent-hover); }
+.gw-btn-sm { padding: 8px 16px; }
+
+.gw-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.gw-btn-secondary:hover { background: var(--gw-surface-soft); }
+
+/* Hero */
+.gw-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 56px;
+  padding: 64px 0 48px;
+}
+.gw-eyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--gw-accent);
+  margin-bottom: 14px;
+}
+.gw-h1 {
+  margin: 0 0 18px;
+  font-size: clamp(2.5rem, 5vw, 4.3rem);
+  font-weight: 730;
+  line-height: 1.07;
+  letter-spacing: -0.045em;
+}
+.gw-sub { margin: 0 0 26px; font-size: 16px; color: var(--gw-muted); }
+.gw-cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+
+.gw-url-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  margin-bottom: 18px;
+}
+.gw-url-label { display: block; font-size: 11px; color: var(--gw-muted); }
+.gw-url-val { font-family: ui-monospace, monospace; font-size: 13px; font-weight: 600; color: var(--gw-ink); background: transparent !important; }
+.gw-copy-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface-soft);
+  color: var(--gw-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gw-copy-btn:hover { border-color: var(--gw-accent); color: var(--gw-accent); }
+
+.gw-inline-tags { display: flex; gap: 16px; font-size: 13px; font-weight: 600; color: var(--gw-muted); }
+
+/* Console Scene */
+.gw-console-window {
+  padding: 24px;
+  border-radius: 22px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow);
+  backdrop-filter: blur(20px);
+}
+.gw-console-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid var(--gw-line); }
+.gw-console-kicker { display: block; font-size: 12px; color: var(--gw-muted); }
+.gw-console-live { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 700; margin-top: 2px; }
+.gw-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; }
+.gw-live-pill { padding: 4px 10px; border-radius: 999px; background: rgb(16 185 129 / 14%); color: #059669; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; }
+:global(.dark) .gw-live-pill { color: #34d399; }
+
+.gw-stat-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+.gw-stat-item { padding: 12px; border-radius: 14px; background: var(--gw-surface-soft); border: 1px solid var(--gw-line); }
+.gw-stat-item strong { display: block; font-size: 20px; font-weight: 800; }
+.gw-stat-item span { font-size: 11px; color: var(--gw-muted); }
+
+.gw-chart-box { padding: 14px; border-radius: 16px; background: var(--gw-surface-soft); border: 1px solid var(--gw-line); margin-bottom: 16px; }
+.gw-chart-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--gw-muted); margin-bottom: 8px; font-family: ui-monospace, monospace; }
+.gw-sparkline { width: 100%; height: 82px; display: block; }
+
+.gw-model-status-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.gw-model-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--gw-surface-soft); border: 1px solid var(--gw-line); font-size: 13px; }
+.gw-ok-text { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #059669; }
+:global(.dark) .gw-ok-text { color: #34d399; }
+.gw-ok-text i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* Provider Strip */
+.gw-provider-strip {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 18px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  margin-bottom: 72px;
+}
+.gw-strip-copy strong { display: block; font-size: 14px; }
+.gw-strip-copy span { font-size: 12px; color: var(--gw-muted); }
+.gw-strip-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.gw-strip-list li { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px; background: var(--gw-surface-soft); font-size: 14px; font-weight: 600; }
+.gw-strip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gw-accent); }
+
+/* Asymmetric Bento */
+.gw-capabilities { margin-bottom: 72px; }
+.gw-section-head { max-width: 720px; margin-bottom: 32px; }
+.gw-section-head h2 { margin: 0 0 8px; font-size: clamp(1.8rem, 3.2vw, 2.5rem); font-weight: 750; letter-spacing: -0.03em; }
+.gw-section-head p { margin: 0; color: var(--gw-muted); font-size: 15px; }
+
+.gw-bento { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+.gw-bento-card {
+  padding: 28px;
+  border-radius: 20px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow);
+}
+.gw-bento-full {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.gw-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--gw-accent) 12%, transparent); color: var(--gw-accent); font-size: 12px; font-weight: 600; margin-bottom: 12px; }
+.gw-bento-card h3 { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
+.gw-bento-card p { margin: 0; font-size: 14px; color: var(--gw-muted); line-height: 1.65; }
+
+.gw-bento-visual {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--gw-surface-soft);
+  border: 1px solid var(--gw-line);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.gw-arrow { color: var(--gw-accent); font-weight: 700; }
+.gw-ok-badge { padding: 2px 8px; border-radius: 6px; background: rgb(16 185 129 / 15%); color: #059669; font-weight: 700; }
+:global(.dark) .gw-ok-badge { color: #34d399; }
+
+.gw-mini-bars {
+  margin-top: 24px;
+  height: 76px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--gw-surface-soft);
+  border: 1px solid var(--gw-line);
+}
+.gw-mini-bars i { flex: 1; border-radius: 6px; background: linear-gradient(180deg, var(--gw-accent), color-mix(in srgb, var(--gw-accent) 35%, transparent)); }
+
+.gw-mini-code {
+  margin: 0;
+  padding: 18px;
+  border-radius: 14px;
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-x: auto;
   box-shadow: none !important;
+}
+
+/* Quick Panel */
+.gw-quick-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 36px;
+  align-items: center;
+  padding: 36px;
+  border-radius: 22px;
+  border: 1px solid var(--gw-line);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow);
+  margin-bottom: 48px;
+}
+.gw-quick-copy h2 { margin: 0 0 18px; font-size: 26px; font-weight: 750; }
+.gw-step-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.gw-step-list li strong { display: block; font-size: 14px; }
+.gw-step-list li span { font-size: 13px; color: var(--gw-muted); }
+
+.gw-example-panel { overflow: hidden; border-radius: 16px; border: 1px solid var(--gw-line); background: #0f172a; }
+.gw-example-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgb(255 255 255 / 5%); border-bottom: 1px solid rgb(255 255 255 / 10%); }
+.gw-lang-tabs { display: flex; gap: 6px; }
+.gw-lang-tabs button { padding: 5px 12px; border-radius: 8px; border: 0; background: transparent; color: #94a3b8; font-size: 12px; cursor: pointer; }
+.gw-lang-tabs button.is-active { background: rgb(41 151 255 / 22%); color: #ffffff; font-weight: 600; }
+.gw-code { margin: 0; padding: 20px; overflow-x: auto; background: transparent !important; color: #e2e8f0 !important; font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.75; box-shadow: none !important; }
+
+/* Signature Blue CTA Band */
+.gw-cta-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 40px 44px;
+  border-radius: 24px;
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 90% 10%, rgb(125 211 252 / 28%), transparent 280px),
+    linear-gradient(125deg, #0071e3 0%, #1d4ed8 55%, #312e81 100%);
+  box-shadow: 0 22px 54px rgb(0 113 227 / 24%);
+  margin-bottom: 48px;
+}
+.gw-cta-kicker { font-size: 12px; font-weight: 700; opacity: 0.8; }
+.gw-cta-band h2 { margin: 6px 0 8px; font-size: clamp(1.5rem, 3vw, 2.1rem); font-weight: 750; }
+.gw-cta-band p { margin: 0; font-size: 14px; opacity: 0.85; }
+.gw-cta-btn {
+  padding: 12px 26px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #182438;
+  font-size: 14px;
+  font-weight: 700;
+}
+.gw-cta-btn:hover { background: #f1f5fc; }
+
+.gw-footer { border-top: 1px solid var(--gw-line); padding: 28px 0; font-size: 13px; color: var(--gw-muted); }
+.gw-footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.gw-footer-links { display: flex; gap: 20px; }
+.gw-footer-links a:hover { color: var(--gw-ink); }
+
+@media (max-width: 960px) {
+  .gw-hero,
+  .gw-provider-strip,
+  .gw-bento,
+  .gw-bento-full,
+  .gw-quick-panel { grid-template-columns: 1fr; }
+  .gw-strip-list { grid-template-columns: repeat(2, 1fr); }
 }
 </style>
