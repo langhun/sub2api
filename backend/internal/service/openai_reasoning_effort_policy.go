@@ -604,6 +604,39 @@ func applyReasoningEffortPolicy(body []byte, modelOverride, maxEffort string, ma
 		changed = true
 	}
 
+	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(result, "thinking.type").String()), "disabled") {
+		effective, mutated, err := evaluateEffort("none")
+		if err != nil {
+			return body, false, err
+		}
+		if mutated {
+			effortPath := "reasoning_effort"
+			switch {
+			case gjson.GetBytes(result, "reasoning.effort").Exists():
+				effortPath = "reasoning.effort"
+			case gjson.GetBytes(result, "reasoning_effort").Exists():
+				effortPath = "reasoning_effort"
+			case gjson.GetBytes(result, "output_config.effort").Exists():
+				effortPath = "output_config.effort"
+			case !gjson.GetBytes(result, "messages").Exists() && gjson.GetBytes(result, "input").Exists():
+				effortPath = "reasoning.effort"
+			case gjson.GetBytes(result, "output_config").IsObject():
+				effortPath = "output_config.effort"
+			}
+
+			updated, err := sjson.SetBytes(result, effortPath, effective)
+			if err != nil {
+				return body, false, fmt.Errorf("set mapped reasoning effort for disabled thinking: %w", err)
+			}
+			updated, err = sjson.DeleteBytes(updated, "thinking")
+			if err != nil {
+				return body, false, fmt.Errorf("remove mapped disabled thinking configuration: %w", err)
+			}
+			result = updated
+			changed = true
+		}
+	}
+
 	// 公开 Responses API 用独立的持久推理配置，降档时不能同时保留该配置和固定档位。
 	const persistentPath = "reasoning.experimental.persistent"
 	if hasMax && openai.GPT63ModelID(requestModel) != "" && gjson.GetBytes(result, persistentPath).IsObject() {
