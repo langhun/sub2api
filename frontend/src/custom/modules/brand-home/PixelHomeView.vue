@@ -345,6 +345,8 @@ const apiOrigin = computed(() => (typeof window === 'undefined' ? 'https://api.d
   --av-yellow: #f59e0b;
   --av-blue: #0071e3;
   --av-shadow-soft: inset 0 1px 0 rgb(255 255 255 / 65%), 0 12px 32px rgb(15 23 42 / 8%);
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   overflow-x: hidden;
   /* 保留 Pixel 暖珊瑚 + 薄荷青双角微光，同时透明承接全站 FluidCanvas 液态玻璃画布 */

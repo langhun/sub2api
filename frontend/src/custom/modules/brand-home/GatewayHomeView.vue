@@ -162,7 +162,7 @@
               <h3>熟悉的 SDK，一个接入地址</h3>
               <p>保留现有开发方式，只需替换接口地址与密钥，就能在同一套代码里切换模型。</p>
             </div>
-            <pre class="gw-mini-code">from openai import OpenAI
+            <pre class="gw-mini-code" data-terminal-code>from openai import OpenAI
 client = OpenAI(base_url="/v1")
 print(client.models.list().data)</pre>
           </article>
@@ -189,7 +189,7 @@ print(client.models.list().data)</pre>
             </div>
             <button type="button" class="gw-copy-btn" @click="copyCode">{{ codeCopied ? '已复制' : '复制代码' }}</button>
           </div>
-          <pre class="gw-code">{{ codeSnippet }}</pre>
+          <pre class="gw-code" data-terminal-code>{{ codeSnippet }}</pre>
         </div>
       </section>
 
@@ -280,6 +280,8 @@ async function copyCode() {
   --gw-accent: #0071e3;
   --gw-accent-hover: #005bb8;
   --gw-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 10px 28px rgb(30 64 175 / 7%), 0 22px 52px rgb(15 23 42 / 7%);
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   background:
     radial-gradient(880px 440px at 85% 5%, rgb(0 113 227 / 10%), transparent 65%),

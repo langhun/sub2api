@@ -65,7 +65,7 @@
                 <button type="button" class="al-copy" @click="copyConfig">{{ copied ? '已复制' : '复制配置' }}</button>
               </div>
               <div class="al-config-path">{{ activeConfigPath }}</div>
-              <pre class="al-config-code">{{ configSnippet }}</pre>
+              <pre class="al-config-code" data-terminal-code>{{ configSnippet }}</pre>
               <div class="al-config-foot">
                 <span>配置示例 · Key + Base URL →</span>
                 <span>模型权限以账户分组配置为准</span>
@@ -192,7 +192,7 @@
             <span>curl</span>
             <button type="button" @click="copyCurl">{{ curlCopied ? '已复制' : '复制' }}</button>
           </div>
-          <pre>{{ curlExample }}</pre>
+          <pre data-terminal-code>{{ curlExample }}</pre>
         </div>
       </section>
 
@@ -330,6 +330,8 @@ async function copyCurl() {
   --al-line: rgb(29 29 31 / 10%);
   --al-accent: #0071e3;
   --al-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 12px 36px rgb(0 0 0 / 6%);
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   background: var(--al-bg);
   color: var(--al-ink);

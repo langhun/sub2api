@@ -238,6 +238,8 @@ const boundaries = [
   --pt-teal: #0d9488;
   --pt-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 14px 36px -22px rgb(15 23 42 / 20%);
   --pt-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 72%), 0 22px 48px -24px rgb(15 23 42 / 28%);
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   background:
     radial-gradient(960px 440px at 80% -5%, rgb(20 184 166 / 12%), transparent 65%),

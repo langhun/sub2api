@@ -584,6 +584,12 @@ describe('shared glass controls', () => {
     expect(footerRules.some(({ rule }) => declaration(rule, 'background')?.value === 'transparent')).toBe(true)
   })
 
+  it('keeps the ambient fluid layer behind all page content via isolated #app stacking context', () => {
+    expect(declarationsForSelector('html[data-theme="apple"] #app', 'isolation')).toContain('isolate')
+    expect(declarationsForSelector('html[data-theme="apple"] [data-glass-ambient]', 'z-index')).toContain('-1')
+    expect(themeCss).toContain('pre:not([data-terminal-code])')
+  })
+
   it('normalizes legacy Tailwind primary background and border utilities', () => {
     expect(themeCss).toContain('.bg-primary-500, .bg-primary-600')
     expect(themeCss).toContain('.border-primary-200, .border-primary-300')

@@ -110,7 +110,7 @@
                   {{ copied ? '已复制' : '复制配置' }}
                 </button>
               </div>
-              <pre class="sh-code">{{ currentSnippet }}</pre>
+              <pre class="sh-code" data-terminal-code>{{ currentSnippet }}</pre>
               <div class="sh-endpoint-bar">
                 <span class="sh-ep-caption">支持原生协议直通</span>
                 <div class="sh-ep-list">
@@ -225,6 +225,8 @@ async function copySnippet() {
   --sh-accent-soft: rgb(11 110 88 / 11%);
   --sh-btn-bg: #1b221e;
   --sh-btn-fg: #f4f6f2;
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   background:
     radial-gradient(900px 460px at 50% 0%, rgb(181 237 200 / 22%), transparent 68%),
@@ -305,6 +307,8 @@ async function copySnippet() {
 /* Hero Poster */
 .sh-hero {
   position: relative;
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   display: flex;
   align-items: center;

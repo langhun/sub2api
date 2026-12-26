@@ -182,6 +182,14 @@ html[data-glass] body {
   color: var(--ui-text) !important;
 }
 
+/* 将 #app 设为独立层叠上下文，确保 [data-glass-ambient](z-index: -1) 永远位于
+   全站所有页面内容（包括未显式设置 position/z-index 的区块）之下，绝不遮挡正文。 */
+html[data-theme="apple"] #app,
+html[data-glass] #app {
+  position: relative;
+  isolation: isolate;
+}
+
 /* ==========================================================================
    Ambient fluid lighting behind the application surfaces
    ========================================================================== */
@@ -192,7 +200,7 @@ html[data-glass] [data-glass-ambient] {
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   overflow: hidden;
   background:
@@ -1461,8 +1469,8 @@ html[data-glass].dark .docs-topic-link-active {
 }
 
 /* Code surfaces stay distinct from the surrounding glass panels. */
-html[data-theme="apple"]:not(.dark) pre,
-html[data-glass]:not(.dark) pre,
+html[data-theme="apple"]:not(.dark) pre:not([data-terminal-code]),
+html[data-glass]:not(.dark) pre:not([data-terminal-code]),
 html[data-theme="apple"]:not(.dark) .docs-markdown pre,
 html[data-glass]:not(.dark) .docs-markdown pre {
   background: rgba(255, 255, 255, 0.45) !important;
@@ -1472,8 +1480,8 @@ html[data-glass]:not(.dark) .docs-markdown pre {
   border-radius: 12px !important;
 }
 
-html[data-theme="apple"].dark pre,
-html[data-glass].dark pre,
+html[data-theme="apple"].dark pre:not([data-terminal-code]),
+html[data-glass].dark pre:not([data-terminal-code]),
 html[data-theme="apple"].dark .docs-markdown pre,
 html[data-glass].dark .docs-markdown pre {
   background: rgba(20, 30, 44, 0.50) !important;
