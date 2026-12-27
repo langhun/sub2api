@@ -147,6 +147,17 @@ const (
 	SSEPingFormatComment SSEPingFormat = ":\n\n"
 )
 
+// resolveSSEPingFormat maps Claude JSON pings to SSE comments on OpenAI-compatible routes.
+func resolveSSEPingFormat(c *gin.Context, configured SSEPingFormat) SSEPingFormat {
+	if configured != SSEPingFormatClaude {
+		return configured
+	}
+	if inboundIsOpenAICompatible(c) {
+		return SSEPingFormatComment
+	}
+	return configured
+}
+
 // ConcurrencyError represents a concurrency limit error with context
 type ConcurrencyError struct {
 	SlotType  string
@@ -450,7 +461,8 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 	}
 
 	// Determine if ping is needed (streaming + ping format defined)
-	needPing := isStream && h.pingFormat != "" && h.pingInterval > 0
+	pingFormat := resolveSSEPingFormat(c, h.pingFormat)
+	needPing := isStream && pingFormat != "" && h.pingInterval > 0
 
 	var flusher http.Flusher
 	if needPing {
@@ -493,7 +505,7 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 				c.Header("X-Accel-Buffering", "no")
 				*streamStarted = true
 			}
-			written, err := fmt.Fprint(c.Writer, string(h.pingFormat))
+			written, err := fmt.Fprint(c.Writer, string(pingFormat))
 			if err != nil {
 				return nil, err
 			}

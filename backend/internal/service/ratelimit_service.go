@@ -2677,6 +2677,13 @@ func (s *RateLimitService) HandleOpenAICodexSparkRateLimit(ctx context.Context, 
 		}
 		reset := now.Add(cooldown)
 		resetAt = &reset
+		// 兜底时长不得缩短已写入的模型冷却；account 是选号时的快照，需读取最新状态。
+		latest, err := s.accountRepo.GetByID(ctx, account.ID)
+		if err != nil {
+			slog.Warn("openai_codex_spark_model_rate_limit_load_failed", "account_id", account.ID, "model", modelKey, "error", err)
+		} else if current := latest.modelRateLimitResetAt(modelKey); current != nil && current.After(reset) {
+			return true
+		}
 	}
 	if err := s.accountRepo.SetModelRateLimit(ctx, account.ID, modelKey, *resetAt, openAICodexSparkRateLimitReason); err != nil {
 		slog.Warn("openai_codex_spark_model_rate_limit_set_failed", "account_id", account.ID, "model", modelKey, "error", err)
