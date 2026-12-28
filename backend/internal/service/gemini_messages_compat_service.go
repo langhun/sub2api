@@ -1582,7 +1582,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	}
 
 	if stream {
-		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID, isGeminiImageGenerationIntent(body, originalModel, mappedModel))
+		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID, isGeminiImageGenerationIntent(body, originalModel, mappedModel), observeGrounding)
 		if err != nil {
 			return nil, err
 		}
@@ -3083,7 +3083,11 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	return &ClaudeUsage{}, nil
 }
 
-func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string, imageIntent bool) (*geminiNativeStreamResult, error) {
+func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string, imageIntent bool, observeGroundingCallbacks ...func([]byte)) (*geminiNativeStreamResult, error) {
+	var observeGrounding func([]byte)
+	if len(observeGroundingCallbacks) > 0 {
+		observeGrounding = observeGroundingCallbacks[0]
+	}
 	if s.cfg != nil && s.cfg.Gateway.GeminiDebugResponseHeaders {
 		logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] ========== Streaming Response Headers ==========")
 		for key, values := range resp.Header {

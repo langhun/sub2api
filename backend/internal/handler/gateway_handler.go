@@ -1179,6 +1179,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// 选中平台仅用于本次转发，不能写回下一轮选号上下文。
 				if isPoolRequest {
 					ctx = compositePoolAttemptContext(ctx, account)
+					ctx = compositePoolReasoningEffortContext(ctx, c, schedAPIKey, account, attemptParsedReq.Body.Bytes(), true)
 				}
 				if attemptChannelMapping.Mapped {
 					// 选号按客户端模型，转发按渠道映射后的模型：模型级账号状态按选号模型记录。

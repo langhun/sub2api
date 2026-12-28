@@ -832,7 +832,7 @@ func applyReasoningEffortPolicy(body []byte, modelOverride, maxEffort string, ma
 	}
 
 	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(result, "thinking.type").String()), "disabled") {
-		effective, mutated, err := evaluateEffort("none")
+		effective, mutated, err := evaluateEffort("none", false)
 		if err != nil {
 			return body, false, err
 		}

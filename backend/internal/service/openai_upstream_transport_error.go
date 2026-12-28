@@ -29,6 +29,8 @@ const (
 	upstreamTransportTransient upstreamTransportErrorClass = iota
 	upstreamTransportReachability
 	upstreamTransportProxyAuth
+	openAITransportReachabilityCooldown = 30 * time.Second
+	openAITransportProxyAuthCooldown    = 10 * time.Minute
 )
 
 // cooldown keeps short network outages separate from proxy credentials that

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -940,7 +941,7 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 		return err
 	}
 
-	return s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, readErr.cause)
+	return s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, readErr.cause, upstreamModel)
 }
 
 func (s *OpenAIGatewayService) newOpenAICompatStreamReadFailoverError(
@@ -949,20 +950,13 @@ func (s *OpenAIGatewayService) newOpenAICompatStreamReadFailoverError(
 	resp *http.Response,
 	requestID string,
 	cause error,
+	upstreamModel string,
 ) *UpstreamFailoverError {
-	code, message := classifyOpenAIUpstreamStreamReadError(cause)
-	payload, _ := json.Marshal(gin.H{
-		"error": gin.H{
-			"type":    "upstream_error",
-			"code":    code,
-			"message": message,
-		},
-	})
 	var responseHeaders http.Header
 	if resp != nil {
 		responseHeaders = resp.Header
 	}
-	return s.newOpenAIStreamReadFailoverError(c, account, responseHeaders, requestID, readErr.cause, upstreamModel)
+	return s.newOpenAIStreamReadFailoverError(c, account, responseHeaders, requestID, cause, upstreamModel)
 }
 
 // newOpenAIStreamReadFailoverError converts a pre-output upstream read failure
@@ -986,6 +980,8 @@ func (s *OpenAIGatewayService) newOpenAIStreamReadFailoverError(
 	failoverErr := s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payload, message, upstreamModel, responseHeaders)
 	// 保留稳定错误码，确保重试耗尽后客户端和错误透传规则仍能识别传输故障。
 	failoverErr.ResponseBody = payload
+	failoverErr.StreamReadErrorCode = code
+	failoverErr.ClientMessage = message
 	failoverErr.cause = cause
 	return failoverErr
 }
@@ -1375,8 +1371,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", cause)
 		}
 		if canReplay() {
-			return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, cause)
+			return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, cause, upstreamModel)
 		}
+		s.recordOpenAIStreamReadErrorAfterOutput(c, account, false, requestID, cause)
 		return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
@@ -1526,7 +1523,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				zap.Duration("interval", streamInterval),
 			)
 			if canReplay() {
-				return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream data interval timeout before output"))
+				return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream data interval timeout before output"), upstreamModel)
 			}
 			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 

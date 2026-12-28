@@ -207,16 +207,18 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 	t.Cleanup(billingCache.Stop)
 
 	for _, tc := range []struct {
-		name      string
-		account   *service.Account
-		stream    string
-		wantError string
+		name         string
+		account      *service.Account
+		stream       string
+		wantError    string
+		wantOpsError string
 	}{
 		{
-			name:      "Anthropic",
-			account:   &service.Account{Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}},
-			stream:    compatStreamUsagePartialStream,
-			wantError: "upstream stream disconnected: unexpected EOF",
+			name:         "Anthropic",
+			account:      &service.Account{Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}},
+			stream:       compatStreamUsagePartialStream,
+			wantError:    "upstream stream disconnected: unexpected EOF",
+			wantOpsError: "Upstream service temporarily unavailable",
 		},
 		{
 			name: "Anthropic passthrough",
@@ -224,8 +226,9 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 				Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"},
 				Extra: map[string]any{"anthropic_passthrough": true},
 			},
-			stream:    compatStreamUsagePartialStream,
-			wantError: "Upstream request failed",
+			stream:       compatStreamUsagePartialStream,
+			wantError:    "Upstream service temporarily unavailable",
+			wantOpsError: "Upstream service temporarily unavailable",
 		},
 		{
 			name: "Antigravity",
@@ -234,8 +237,9 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 				Credentials: map[string]any{"access_token": "test-token", "project_id": "test-project"},
 				Extra:       map[string]any{"mixed_scheduling": true},
 			},
-			stream:    `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]}}]}}` + "\n\n",
-			wantError: "stream_read_error",
+			stream:       `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]}}]}}` + "\n\n",
+			wantError:    "stream_read_error",
+			wantOpsError: "Upstream request failed",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -272,7 +276,7 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 			require.True(t, found, rec.Body.String())
 			require.Contains(t, failure, tc.wantError)
 			require.Equal(t, 1, strings.Count(failure, "data:"), "the handler must not append a fallback frame")
-			require.Equal(t, "Upstream request failed", (<-opsErrorLogQueue).entry.ErrorMessage)
+			require.Equal(t, tc.wantOpsError, (<-opsErrorLogQueue).entry.ErrorMessage)
 		})
 	}
 }

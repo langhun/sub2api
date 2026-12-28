@@ -82,6 +82,13 @@ const {
 
 const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
 
+vi.mock("@/components/admin/settings/AdminAccessKeysSettings.vue", () => ({
+  default: { template: "<div />" },
+}));
+vi.mock("@/custom/modules/support-contacts/SupportContactsSettingsPanel.vue", () => ({
+  default: { template: "<div />" },
+}));
+
 vi.mock("@/api", () => ({
   adminAPI: {
     settings: {

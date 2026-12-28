@@ -4502,6 +4502,14 @@ import {
 } from '@/utils/openaiWsMode'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import {
+  normalizeNonNegativeNumberOnBlur,
+  normalizePositiveIntOnBlur,
+  resolveNonNegativeNumberInput,
+  resolveOptionalPositiveIntInput,
+  resolvePositiveIntInput,
+  type NumericInputValue
+} from '@/utils/numberInput'
 import { createCustomAccountFormValues, normalizeCustomAccountFormPayload, runCustomAccountFormAfterCreate, upstreamBillingGroupSyncModel } from '@/custom/registry'
 
 // Type for exposed OAuthAuthorizationFlow component

@@ -1345,7 +1345,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
-			respBody := s.readUpstreamErrorBodyBefore(resp, firstOutputDeadline)
+			respBody, bodyReadErr := s.readUpstreamErrorBodyBefore(resp, firstOutputDeadline)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
@@ -1364,7 +1364,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 			if filteredHost != "" && resp.StatusCode == http.StatusBadRequest && s.requestFilteredSignal(c, respBody) {
 				failure := requestFilteredFailure()
-				if readErr != nil || imageIntent || !OpenAIRequestFilteredReplaySafe(c, body) {
+				if bodyReadErr != nil || imageIntent || !OpenAIRequestFilteredReplaySafe(c, body) {
 					failure.NextAccountAction = NextAccountStop
 				}
 				logger.WriteSinkEvent("info", requestFilteredAuditComponent, "rejected", nil)

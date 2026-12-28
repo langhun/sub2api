@@ -1581,8 +1581,16 @@ func (s *RateLimitService) apply429FallbackRateLimit(ctx context.Context, accoun
 
 	resetAt := time.Now().Add(cooldown)
 	slog.Warn("rate_limit_429_fallback_used", "account_id", account.ID, "platform", account.Platform, "reason", reason, "using_default", cooldown.String())
-	if _, err := s.persistRateLimitCooldown(ctx, account, resetAt, "429_fallback"); err != nil {
+	applied, err := setRateLimitedIfLaterWithCooldownGeneration(ctx, s.accountRepo, account, resetAt)
+	if err != nil {
 		slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+		if applied {
+			s.notifyAccountSchedulingBlocked(account, resetAt, "429_fallback")
+		}
+		return
+	}
+	if applied {
+		s.notifyAccountSchedulingBlocked(account, resetAt, "429_fallback")
 	}
 }
 

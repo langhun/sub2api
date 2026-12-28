@@ -470,6 +470,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	retryStart := time.Now()
 	smartRoutingActive := smartRoutingActiveForward(ctx, account)
 	retriedRotatedToken := false
+	checkedRotatedToken := false
 	var firstOutputLimit time.Duration
 	if reqStream {
 		firstOutputLimit = adaptiveStreamFirstOutputLimit(ctx, startTime, s.cfg)

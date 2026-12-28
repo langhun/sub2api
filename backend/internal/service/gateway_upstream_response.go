@@ -713,12 +713,19 @@ func GatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
 	if c == nil || c.Writer == nil {
 		return false
 	}
+	if !c.Writer.Written() {
+		return false
+	}
+	adjustedSize := OpenAICompactKeepaliveAdjustedWrittenSize(c)
+	if adjustedSize == -1 {
+		return true
+	}
 	value, ok := c.Get(GatewayStreamHeartbeatBytesKey)
-	if !ok {
+	if !ok || adjustedSize <= 0 {
 		return false
 	}
 	heartbeatBytes, _ := value.(int)
-	return heartbeatBytes > 0 && c.Writer.Size() == heartbeatBytes
+	return heartbeatBytes > 0 && adjustedSize == heartbeatBytes
 }
 
 func GatewayStreamSemanticOutputStarted(c *gin.Context) bool {

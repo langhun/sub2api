@@ -1154,6 +1154,17 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		turnStart := time.Now()
 		wroteDownstream := false
 		clientDisconnected := false
+		invalidEncryptedTracker := &openAIWSInvalidEncryptedTurnTracker{
+			svc:         s,
+			groupID:     groupID,
+			sessionHash: sessionHash,
+			apiKeyID:    apiKeyID,
+			accountID:   account.ID,
+			turn:        turn,
+			logKey:      "ingress_ws_invalid_encrypted_lineage_mark",
+			payload:     payload,
+		}
+		defer invalidEncryptedTracker.flush()
 		var preOutputMessages [][]byte
 		var preOutputMessageBytes int64
 		upstreamPayload := payload
@@ -1439,6 +1450,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						wrapOpenAIWSFallback(fallbackReason, errors.New(errMsgRaw)),
 						false,
 					)
+				}
+			}
+			if eventType == "response.failed" && !invalidEncryptedTracker.markedTargeted {
+				failedCode, failedType, failedMsg := parseOpenAIWSResponseFailedErrorFields(upstreamMessage)
+				if reason, _ := classifyOpenAIWSErrorEventFromRaw(failedCode, failedType, failedMsg); reason == openAIWSFallbackReasonInvalidEncryptedContent {
+					invalidEncryptedTracker.record(failedMsg)
 				}
 			}
 			if eventType == "response.failed" && !upstreamAccepted && !wroteDownstream {

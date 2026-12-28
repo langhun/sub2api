@@ -207,6 +207,10 @@ func OpenAICompactKeepaliveAdjustedWrittenSize(c *gin.Context) int {
 	if value, ok := c.Get(openAIStreamKeepaliveBytesKey); ok {
 		streamKeepaliveBytes, _ = value.(int)
 	}
+	gatewayHeartbeatBytes := 0
+	if value, ok := c.Get(GatewayStreamHeartbeatBytesKey); ok {
+		gatewayHeartbeatBytes, _ = value.(int)
+	}
 	size := c.Writer.Size()
 	compactKeepaliveBytes := 0
 	if value, ok := c.Get(openAICompactSSEKeepaliveKey); ok {
@@ -220,7 +224,7 @@ func OpenAICompactKeepaliveAdjustedWrittenSize(c *gin.Context) int {
 	if size < 0 {
 		return size
 	}
-	keepaliveBytes := compactKeepaliveBytes + streamKeepaliveBytes
+	keepaliveBytes := compactKeepaliveBytes + streamKeepaliveBytes + gatewayHeartbeatBytes
 	if keepaliveBytes <= 0 {
 		return size
 	}

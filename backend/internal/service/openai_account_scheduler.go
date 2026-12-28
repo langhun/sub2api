@@ -482,6 +482,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		}
 	}
 
+	preserveReturnedSticky := req.PreserveStickyBinding && req.StickyAccountID > 0
 	if !req.StickyWeighted && !req.SmartRouting {
 		selection, escapedSticky, err := s.selectBySessionHash(ctx, req)
 		if err != nil {
@@ -581,8 +582,16 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	account = s.service.recheckSelectedOpenAIAccountFromDB(ctx, account, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
-	if account == nil || !s.service.openAIAccountMatchesSchedulingGroupForRequest(ctx, account, req.GroupID) || !s.isAccountRequestCompatible(ctx, account, req) || !s.isAccountTransportCompatible(account, req.RequiredTransport) {
+	originalAccount := account
+	account = s.service.recheckSelectedOpenAIAccountFromDB(ctx, originalAccount, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
+	if account == nil {
+		if s.shouldPreserveSticky(ctx, originalAccount, req) {
+			return nil, true, nil
+		}
+		clearBinding()
+		return nil, false, nil
+	}
+	if !s.service.openAIAccountMatchesSchedulingGroupForRequest(ctx, account, req.GroupID) || !s.isAccountRequestCompatible(ctx, account, req) || !s.isAccountTransportCompatible(account, req.RequiredTransport) {
 		clearBinding()
 		return nil, false, nil
 	}

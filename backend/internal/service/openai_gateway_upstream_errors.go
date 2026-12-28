@@ -719,10 +719,11 @@ func openAIUpstreamErrorBodyReadLimitForConfig(cfg *config.Config) int64 {
 }
 
 func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte {
-	return s.readUpstreamErrorBodyBefore(resp, time.Time{})
+	body, _ := s.readUpstreamErrorBodyBefore(resp, time.Time{})
+	return body
 }
 
-func (s *OpenAIGatewayService) readUpstreamErrorBodyBefore(resp *http.Response, deadline time.Time) []byte {
+func (s *OpenAIGatewayService) readUpstreamErrorBodyBefore(resp *http.Response, deadline time.Time) ([]byte, error) {
 	if resp == nil || resp.Body == nil {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -734,16 +735,16 @@ func (s *OpenAIGatewayService) readUpstreamErrorBodyBefore(resp *http.Response, 
 	if !deadline.IsZero() {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return nil
+			return nil, context.DeadlineExceeded
 		}
 		if timeout <= 0 || remaining < timeout {
 			timeout = remaining
 		}
 	}
-	body, _ := withUpstreamBodyReadDeadline(resp.Body, timeout, func() ([]byte, error) {
+	body, err := withUpstreamBodyReadDeadline(resp.Body, timeout, func() ([]byte, error) {
 		return io.ReadAll(io.LimitReader(resp.Body, openAIUpstreamErrorBodyReadLimitForConfig(cfg)))
 	})
-	return body
+	return body, err
 }
 
 func (s *OpenAIGatewayService) handleFailoverSideEffects(ctx context.Context, resp *http.Response, account *Account, responseBody []byte, canonicalModel ...string) bool {

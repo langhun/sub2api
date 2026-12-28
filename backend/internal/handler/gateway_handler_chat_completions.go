@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -480,10 +479,10 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			ctx := c.Request.Context()
 			if isPoolRequest {
 				ctx = compositePoolAttemptContext(ctx, account)
+				ctx = compositePoolReasoningEffortContext(ctx, c, schedAPIKey, account, forwardBody, false)
 			}
 			return ctx
 		}
-		attemptCtx = compositePoolReasoningEffortContext(attemptCtx, c, schedAPIKey, account, body, false)
 		if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
 				h.chatCompletionsStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Gemini compatibility service is not configured", streamStarted)
@@ -724,17 +723,18 @@ func (h *GatewayHandler) chatCompletionsStreamingAwareError(c *gin.Context, stat
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
-	if gatewayStreamHasOnlyHeartbeats(c) {
+	keepaliveOnly := gatewayStreamHasOnlyHeartbeats(c)
+	if keepaliveOnly {
 		status := http.StatusBadGateway
 		if lastErr != nil && lastErr.StatusCode > 0 {
 			status = lastErr.StatusCode
 		}
 		const message = "All available accounts exhausted"
-		service.MarkOpsStreamError(c, "server_error", message, status)
-		payload, _ := json.Marshal(gin.H{"error": gin.H{"type": "server_error", "message": message}})
-		if _, err := c.Writer.WriteString("data: " + string(payload) + "\n\ndata: [DONE]\n\n"); err == nil {
-			c.Writer.Flush()
+		h.chatCompletionsStreamingAwareError(c, status, "server_error", message, true)
+		if _, err := c.Writer.WriteString("data: [DONE]\n\n"); err != nil {
+			_ = c.Error(err)
 		}
+		c.Writer.Flush()
 		return
 	}
 	if streamStarted {

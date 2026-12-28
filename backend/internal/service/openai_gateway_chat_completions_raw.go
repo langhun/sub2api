@@ -479,7 +479,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if firstOutputDeadline != nil && holdPreamble && !clientOutputStarted &&
 			(len(pendingLines) >= compatibleStreamPreambleMaxItems || preambleBytes+len(line)+1 > compatibleStreamPreambleMaxBytes) &&
 			canReplayCompatibleStream(c) {
-			return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream prelude exceeded the buffer limit"))
+			return nil, s.newOpenAICompatStreamReadFailoverError(c, account, resp, requestID, errors.New("stream prelude exceeded the buffer limit"), upstreamModel)
 		}
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
 		writeLine(line)

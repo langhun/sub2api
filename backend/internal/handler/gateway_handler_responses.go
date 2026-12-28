@@ -556,10 +556,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			ctx := c.Request.Context()
 			if isPoolRequest {
 				ctx = compositePoolAttemptContext(ctx, account)
+				ctx = compositePoolReasoningEffortContext(ctx, c, schedAPIKey, account, forwardBody, false)
 			}
 			return ctx
 		}
-		attemptCtx = compositePoolReasoningEffortContext(attemptCtx, c, schedAPIKey, account, body, false)
 		if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
 				h.responsesStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Gemini compatibility service is not configured", streamStarted)

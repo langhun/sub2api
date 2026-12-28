@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // compositeAccountPoolCandidates 返回当前 composite 请求的账号池候选集合；
@@ -328,6 +330,27 @@ func applyCompositePoolAnthropicReasoningEffortPolicy(apiKey *service.APIKey, ac
 		return body, false, nil
 	}
 	maxEffort, mappings := anthropicCompatibleReasoningEffortPolicy(apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings)
+	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(body, "thinking.type").String()), "disabled") {
+		if effort := gjson.GetBytes(body, "output_config.effort"); effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
+			return body, false, nil
+		}
+		if effort := gjson.GetBytes(body, "output_config.effort"); effort.Type == gjson.String && strings.TrimSpace(effort.String()) != "" {
+			policyBody, err := sjson.DeleteBytes(body, "thinking.type")
+			if err != nil {
+				return body, false, err
+			}
+			updated, changed, err := service.ApplyReasoningEffortPolicy(policyBody, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+			if err != nil {
+				return body, false, err
+			}
+			updated, err = sjson.SetBytes(updated, "thinking.type", "disabled")
+			if err != nil {
+				return body, false, err
+			}
+			return updated, changed || !bytes.Equal(updated, body), nil
+		}
+		mappings = mappingsForDisabledThinking(mappings)
+	}
 	return service.ApplyReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
 }
 
@@ -348,17 +371,24 @@ func applyCompositePoolReasoningEffortPolicyForSelectedAccount(c *gin.Context, a
 	if _, isPool := compositeAccountPoolCandidates(c); !isPool {
 		return body, false, nil
 	}
-	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic && !service.IsCNProvider(account.Platform) {
+	if service.IsCNProvider(account.Platform) {
+		mappings := apiKey.Group.ReasoningEffortMappings
+		if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(body, "thinking.type").String()), "disabled") {
+			mappings = nil
+		}
+		ctx := service.WithOpenAIReasoningEffortPolicyForModel(
+			c.Request.Context(), apiKey.Group.MaxReasoningEffort, mappings,
+			apiKey.Group.MaxReasoningEffortOverLimit,
+			clientRequestedModel(c, gjson.GetBytes(body, "model").String()),
+		)
+		return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+	}
+	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic {
 		return body, false, nil
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
 	if account.Platform == service.PlatformAnthropic {
 		maxEffort, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
-	}
-	if service.IsCNProvider(account.Platform) {
-		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
-		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit, model)
-		return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
 	}
 	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
 }
@@ -395,9 +425,27 @@ func applyCompositePoolMessagesReasoningEffortPolicy(c *gin.Context, apiKey *ser
 		return body, false, nil
 	}
 	group := apiKey.Group
-	_, mappings := anthropicCompatibleReasoningEffortPolicy(group.MaxReasoningEffort, group.ReasoningEffortMappings)
-	ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), group.MaxReasoningEffort, mappings, group.MaxReasoningEffortOverLimit, clientRequestedModel(c, gjson.GetBytes(body, "model").String()))
+	mappings := group.ReasoningEffortMappings
+	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(body, "thinking.type").String()), "disabled") &&
+		!strings.EqualFold(strings.TrimSpace(effort.String()), "none") {
+		mappings = nil
+	}
+	ctx := service.WithOpenAIReasoningEffortPolicyForModel(
+		c.Request.Context(), group.MaxReasoningEffort, mappings,
+		group.MaxReasoningEffortOverLimit,
+		clientRequestedModel(c, gjson.GetBytes(body, "model").String()),
+	)
 	return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+}
+
+func mappingsForDisabledThinking(mappings []service.ReasoningEffortMapping) []service.ReasoningEffortMapping {
+	filtered := make([]service.ReasoningEffortMapping, 0, len(mappings))
+	for _, mapping := range mappings {
+		if strings.EqualFold(strings.TrimSpace(mapping.From), "none") {
+			filtered = append(filtered, mapping)
+		}
+	}
+	return filtered
 }
 
 func openAIWSReasoningEffortPolicyForAccount(c *gin.Context, apiKey *service.APIKey, account *service.Account) (string, []service.ReasoningEffortMapping, string, bool) {

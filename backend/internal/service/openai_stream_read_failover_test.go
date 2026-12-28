@@ -192,11 +192,9 @@ func TestResponsesStreamReadErrorAfterOutputIsRecorded(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		passthrough bool
-		wantBody    string
 	}{
-		{"native", false, streamReadFailoverDelta + "event: error\n" +
-			`data: {"type":"error","sequence_number":0,"code":"upstream_http2_stream_error","message":"Upstream HTTP/2 stream failed","param":null}` + "\n\n"},
-		{"passthrough", true, streamReadFailoverDelta},
+		{"native", false},
+		{"passthrough", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(ctx context.Context) (*gin.Context, *httptest.ResponseRecorder, error) {
@@ -215,7 +213,9 @@ func TestResponsesStreamReadErrorAfterOutputIsRecorded(t *testing.T) {
 
 			c, rec, err := run(context.Background())
 			require.ErrorIs(t, err, errStreamReadFailoverHTTP2)
-			require.Equal(t, tc.wantBody, rec.Body.String(), "client bytes must not change")
+			require.Contains(t, rec.Body.String(), streamReadFailoverDelta)
+			require.Contains(t, rec.Body.String(), "event: response.failed\n")
+			require.Contains(t, rec.Body.String(), OpenAIUpstreamHTTP2StreamErrorCode)
 			events := streamReadFailoverEvents(c)
 			require.Len(t, events, 1)
 			require.Equal(t, openAIStreamFailedAfterOutputKind, events[0].Kind)

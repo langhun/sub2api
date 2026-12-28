@@ -747,6 +747,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	var lastFailoverErr *service.UpstreamFailoverError
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	var passthroughFailoverState openAIPassthroughFailoverState
+	var filteredSource string
+	filteredSelections := 0
+	filteredEnabled := h.cfg != nil && len(h.cfg.Gateway.OpenAIRequestFilteredHosts) > 0 &&
+		c.Request.URL.Path == EndpointResponses && !imageIntent && !nativeV2 && !legacyCompact &&
+		requestPlatform == service.PlatformOpenAI && apiKey.GroupID != nil && apiKey.Group != nil &&
+		apiKey.Group.Platform == service.PlatformOpenAI && apiKey.Group.ID == *apiKey.GroupID
 	resetSmartRoutingAccountFailover := func() {
 		service.ClearSmartRoutingRetryAccount(c.Request.Context())
 		failedAccountIDs = make(map[int64]struct{})
@@ -816,11 +822,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			filteredSelections++
 		}
 		reqLog.Debug("openai.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
+		selectionSessionHash := sessionHash
+		if filteredSource != "" {
+			selectionSessionHash = ""
+		}
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
 			service.WithOpenAIPublicSchedulingModel(selectionCtx),
 			apiKey.GroupID,
 			previousResponseID,
-			sessionHash,
+			selectionSessionHash,
 			reqModel,
 			failedAccountIDs,
 			requiredTransport,
@@ -1050,6 +1060,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		if filteredSource == "" {
 			sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
+		} else {
+			sessionHash = ""
 		}
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		setOpsSelectedAccount(c, account.ID, account.Platform)
@@ -1108,6 +1120,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		seedOpenAIForwardImageIntentHint(c, attemptPolicy.Mapping.Mapped, imageIntent)
 
 		contract := smartRoutingOpenAIAccountRecheckContract(c, service.OpenAIAccountRecheckOptions{Platform: requestPlatform, RequiredCapability: requiredCapability, RequireCompact: requireCompact})
+		selectedForFilteredRetry := account
 		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlotWithContract(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, contract, forwardModel)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
@@ -1134,6 +1147,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		account = selection.Account
+		if filteredSource != "" && !h.gatewayService.CanForwardOpenAIRequestFilteredRetry(
+			c.Request.Context(), apiKey.Group, selectedForFilteredRetry, account, reqModel, requiredCapability,
+		) {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+			return
+		}
 
 		// Forward request
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
@@ -1171,6 +1193,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				forwardCtx := c.Request.Context()
 				if isPoolAttempt {
 					forwardCtx = compositePoolAttemptContext(forwardCtx, account)
+					forwardCtx = compositePoolReasoningEffortContext(forwardCtx, c, apiKey, account, attemptBody, false)
+				}
+				if filteredEnabled && !streamStarted {
+					forwardCtx = service.WithOpenAIRequestFilteredFailover(forwardCtx, filteredSource != "")
 				}
 				if videoRead {
 					workingLease, leaseErr := h.gatewayService.VideoStore().AcquireWorkingLease()
@@ -1323,11 +1349,24 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
+					if filteredSource != "" {
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						return
+					}
+					if failoverErr.Reason == service.OpenAIRequestFilteredReason {
+						filteredSource = h.gatewayService.OpenAIRequestFilteredHost(account)
+						if !failoverErr.ShouldRetryNextAccount() || switchCount >= maxAccountSwitches || filteredSource == "" || streamStarted ||
+							!service.OpenAIRequestFilteredReplaySafe(c, sessionHashBody) ||
+							!h.gatewayService.PrepareOpenAIRequestFilteredRetry(selectionCtx, apiKey.GroupID, filteredSource, failedAccountIDs) {
+							h.handleFailoverExhausted(c, failoverErr, streamStarted)
+							return
+						}
+					}
 					if !failoverErr.ShouldRetryNextAccount() {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
-					if openAIFirstOutputFailoverExhausted(failoverErr, &firstOutputTimeoutSwitchCount) {
+					if openAIFirstOutputFailoverExhausted(h.cfg, failoverErr, &firstOutputTimeoutSwitchCount) {
 						service.FinalizeSmartRoutingPoolFailure(c.Request.Context(), account, failoverErr)
 						h.gatewayService.ClearGatewayStickySession(c.Request.Context(), apiKey.GroupID, sessionHash)
 						if service.TrySmartRoutingGroupFailover(c.Request.Context(), failoverErr, false) {
@@ -1368,7 +1407,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					// Do not keep a credential sticky after it has failed and the
 					// request is about to move on. The next request must be free to
 					// re-evaluate the recovered primary/candidate pool.
-					h.gatewayService.ClearGatewayStickySession(c.Request.Context(), apiKey.GroupID, sessionHash)
+					if filteredSource == "" {
+						h.gatewayService.ClearGatewayStickySession(c.Request.Context(), apiKey.GroupID, sessionHash)
+					}
 					if lastFailoverErr == nil ||
 						lastFailoverErr.Stage == service.GatewayFailureStageRequestCompatibility ||
 						failoverErr.Stage != service.GatewayFailureStageRequestCompatibility {
@@ -1396,7 +1437,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						if service.TrySmartRoutingGroupFailover(c.Request.Context(), failoverErr, false) {
 							resetSmartRoutingAccountFailover()
 							continue
@@ -1481,6 +1522,10 @@ func shouldSkipOpenAIAccountFailureReport(c *gin.Context, err error) bool {
 		return false
 	}
 	if service.IsOpsRequestScopedError(c) || service.HasOpsClientBusinessLimited(c) || openaivideo.IsAccountNeutralError(err) || service.IsReasoningEffortPolicyDenied(err) {
+		return true
+	}
+	var failoverErr *service.UpstreamFailoverError
+	if errors.As(err, &failoverErr) && failoverErr != nil && failoverErr.Stage == service.GatewayFailureStageRequestCompatibility {
 		return true
 	}
 	var fastBlocked *service.OpenAIFastBlockedError
@@ -1919,6 +1964,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		effectiveMappedModel := ""
 		channelMappingMsg := service.ChannelMappingResult{MappedModel: reqModel}
 		isPoolAttemptMsg := compositePoolAttemptPolicyApplies(c, apiKey)
+		poolMessagesBody := body
 		if apiKey.Group != nil {
 			selectedCtx := service.WithGroupContext(c.Request.Context(), apiKey.Group)
 			selectedCtx = h.gatewayService.WithOpenAIGroupPricingContext(selectedCtx, apiKey.GroupID, pricingAt)
@@ -1979,7 +2025,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				}
 				continue
 			}
-			policyBody, _, policyErr := applyCompositePoolMessagesReasoningEffortPolicy(c, apiKey, account, body)
+			policyBody, _, policyErr := applyCompositePoolMessagesReasoningEffortPolicy(c, apiKey, account, poolMessagesBody)
 			if policyErr != nil {
 				releaseCompositePoolSelection(selection)
 				respondOpenAIReasoningEffortPolicyError(c, policyErr, func(cc *gin.Context, status int, code, message string) {
@@ -2035,6 +2081,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				forwardCtx := c.Request.Context()
 				if isPoolAttemptMsg {
 					forwardCtx = compositePoolAttemptContext(forwardCtx, account)
+					forwardCtx = compositePoolReasoningEffortContext(forwardCtx, c, apiKey, account, forwardBody, true)
 				}
 				return h.gatewayService.ForwardAsAnthropic(forwardCtx, c, account, forwardBody, promptCacheKey, defaultMappedModel)
 			})
@@ -2195,7 +2242,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						if service.TrySmartRoutingGroupFailover(c.Request.Context(), failoverErr, gatewayStreamSemanticOutputStarted(c)) {
 							resetSmartRoutingAccountFailover()
 							continue
@@ -3352,8 +3399,10 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		// The account has passed the terminal admission check. Commit both the
 		// legacy account sticky binding and the smart-routing group binding;
 		// the helper is intentionally safe when no profit gate is active.
-		if err := h.gatewayService.BindStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, account.ID); err != nil {
-			reqLog.Warn("openai.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+		if !selection.PreserveStickyBinding() {
+			if err := h.gatewayService.BindStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, account.ID); err != nil {
+				reqLog.Warn("openai.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+			}
 		}
 		return wrapReleaseOnDone(ctx, selection.ReleaseFunc), openAISlotAcquireOK
 	}
@@ -3925,7 +3974,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return false
 		}
 		switchCount++
-		if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+		if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 			if service.TrySmartRoutingGroupFailover(ctx, failoverErr, false) {
 				resetSmartRoutingAccountFailover()
 				return true
@@ -5331,7 +5380,7 @@ func openAISmartRoutingSelectionOutputStarted(c *gin.Context) bool {
 	return c != nil && service.OpenAICompactKeepaliveAdjustedWrittenSize(c) > 0
 }
 
-func openAIFirstOutputFailoverExhausted(failoverErr *service.UpstreamFailoverError, switchCount *int) bool {
+func openAIFirstOutputFailoverExhausted(cfg *config.Config, failoverErr *service.UpstreamFailoverError, switchCount *int) bool {
 	if failoverErr == nil || !failoverErr.SafeToFailoverAfterWrite || switchCount == nil {
 		return false
 	}

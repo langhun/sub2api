@@ -918,6 +918,7 @@ onMounted(() => {
   document.addEventListener('click', handleColumnClickOutside)
 })
 onUnmounted(() => {
+  errReqSeq++
   window.clearTimeout(initialChartTimer)
   abortController?.abort()
   exportAbortController?.abort()

@@ -286,7 +286,7 @@ func TestSmartRoutingSpeedDoesNotForceSlowStickyToFront(t *testing.T) {
 	require.Equal(t, int64(12), order[0].account.ID)
 	order = s.buildOpenAISelectionOrder(OpenAIAccountScheduleRequest{StickyWeighted: true, StickyAccountID: 11}, plan)
 	require.Equal(t, int64(11), order[0].account.ID, "legacy single-group semantics stay unchanged")
-	selection, err := s.tryFallbackToWeightedSticky(context.Background(), OpenAIAccountScheduleRequest{SmartRouting: true, StickyWeighted: true, StickyAccountID: 11})
+	selection, err := s.tryFallbackToWeightedSticky(context.Background(), &OpenAIAccountScheduleRequest{SmartRouting: true, StickyWeighted: true, StickyAccountID: 11})
 	require.NoError(t, err)
 	require.Nil(t, selection, "smart routing must not resurrect a sticky account in the fallback pass")
 }
