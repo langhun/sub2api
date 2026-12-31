@@ -437,6 +437,9 @@ func validateCreateParams(p ChannelMonitorCreateParams) error {
 	// probe 分支（含 quota_probe 的探活部分）仍需 endpoint + api_key；
 	// quota 模式 endpoint/api_key 留空，避免要求用户填无意义的占位值。
 	if checkMode != MonitorCheckModeQuota {
+		if checkMode == MonitorCheckModeProbe && strings.TrimSpace(p.APIKey) == "" {
+			return ErrChannelMonitorMissingAPIKey
+		}
 		if err := validateEndpoint(p.Endpoint); err != nil {
 			return err
 		}
