@@ -1070,6 +1070,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if mappedErr, handled := s.handleOpenAIWSIngressDialFailure(ctx, c, account, capturedSessionModel, dialErr, true, true); handled {
+			return mappedErr
+		}
 		if statusCode == http.StatusTooManyRequests {
 			s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, handshakeHeaders, responseBody, capturedSessionModel)
 			return s.newOpenAIWSRateLimitFailoverError(account, handshakeHeaders, responseBody, err.Error())

@@ -2881,7 +2881,7 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 			}
 		}
 		// OpenAI 自动透传会绕过常规模型改写，测试/模型列表也应回落到默认模型集。
-		if account.IsOpenAIPassthroughEnabled() {
+		if account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled() {
 			respond(openai.DefaultModels)
 			return
 		}
@@ -2892,30 +2892,44 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 			return
 		}
 
-		// Return mapped models
-		var models []openai.Model
-		for requestedModel := range mapping {
-			var found bool
-			for _, dm := range openai.DefaultModels {
-				if dm.ID == requestedModel {
-					models = append(models, dm)
-					found = true
-					break
-				}
+		defaultByID := make(map[string]openai.Model, len(openai.DefaultModels))
+		for _, dm := range openai.DefaultModels {
+			defaultByID[dm.ID] = dm
+		}
+
+		requestedModels := make([]string, 0, len(mapping))
+		for rawModel := range mapping {
+			requestedModel := strings.TrimSpace(rawModel)
+			if requestedModel == "" || strings.Contains(requestedModel, "*") {
+				continue
 			}
-			if !found {
-				models = append(models, openai.Model{
-					ID:          requestedModel,
-					Object:      "model",
-					Type:        "model",
-					DisplayName: requestedModel,
-				})
+			if !account.IsModelSupported(requestedModel) {
+				continue
+			}
+			requestedModels = append(requestedModels, requestedModel)
+		}
+		if len(requestedModels) == 0 {
+			respond(openai.DefaultModels)
+			return
+		}
+		sort.Strings(requestedModels)
+
+		models := make([]openai.Model, 0, len(requestedModels))
+		seen := make(map[string]struct{}, len(requestedModels))
+		for _, requestedModel := range requestedModels {
+			if _, exists := seen[requestedModel]; exists {
+				continue
+			}
+			seen[requestedModel] = struct{}{}
+			if dm, found := defaultByID[requestedModel]; found {
+				models = append(models, dm)
+			} else {
+				models = append(models, openai.Model{ID: requestedModel, Object: "model", Type: "model", DisplayName: requestedModel})
 			}
 		}
 		respond(models)
 		return
 	}
-
 	// Handle Gemini accounts
 	if account.IsGemini() {
 		// Consumer Google One OAuth still uses the legacy Gemini CLI / Code
